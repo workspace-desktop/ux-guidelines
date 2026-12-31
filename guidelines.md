@@ -177,7 +177,7 @@ This is how Settings could use its bar.
 
 **M11. If the menu isn't in the header bar, a button with three dots takes its place as soon as something doesn't fit.** It has the things from H14, step 5 and 6. Otherwise they would be gone from the window.
 
-**M12. Entries that differ in only a word or two share a submenu.** "Open in split" leads to Right, Left, Top and Bottom instead of taking four entries. The name of the submenu says what is in it. "More" says nothing.
+**M12. Entries that differ in only a word or two share a submenu.** "Open in split" leads to Right, Left, Top and Bottom instead of taking four entries. The name of the submenu says what is in it. "More" says nothing. In a main menu with groups, they stay in their group, because submenus are only one level deep, see M2.
 
 **M13. A submenu opens beside its menu if there is room. If not, it opens in place: the menu shows the entries of the submenu, with "Back" at the top.** Beside is the first choice, because people still see where they came from. In place always fits, also in a narrow window. "Back" appears right where the person clicked, so a wrong click is easy to take back. The Left key and Escape go back too. The second click of a double click does nothing, because it would hit an entry nobody has read yet.
 
@@ -275,7 +275,7 @@ This is how Settings could use its bar.
 
 These rules are for questions in which the system asks whether an app may do something. Password windows are different: the password field has the focus, Enter submits it, and nothing typed before the window appeared goes into it.
 
-**P1. For the first 500 ms, clicks and keys can't answer the question, and its controls look inactive.** People may be clicking or typing when it appears. Each new click or typed key starts the time again, but after 2 seconds in total the wait ends. A held key, Tab and the arrow keys don't start it again. A press that began during the wait never counts.
+**P1. For the first 500 ms, clicks and keys can't answer the question, and its controls look inactive.** People may be clicking or typing when it appears. Escape and a click outside don't close it yet either, because they may be meant for the window behind it. Each new click or typed key starts the time again, but after 2 seconds in total the wait ends. A held key, Tab and the arrow keys don't start it again. A press that began during the wait never counts.
 
 **P2. The focus is on the text of the question and not on a button.** Screen readers then read the question first, and Enter or Space answers nothing by accident. Tab reaches "Don't allow" before the button that allows. If the person didn't cause the question, it doesn't take the keyboard away from the window they type in.
 

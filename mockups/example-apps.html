@@ -81,7 +81,7 @@ td,th{padding:0 12px;white-space:nowrap}
 td{height:32px;cursor:default}
 td:first-child{max-width:0;width:60%;overflow:hidden;text-overflow:ellipsis}
 td svg{vertical-align:-4px;margin-right:8px}
-tr.on td{background:var(--sel);box-shadow:inset 0 1px var(--edge),inset 0 -1px var(--edge)}
+tr.on td{background:var(--sel)}tr.on{outline:1px solid var(--edge);outline-offset:-1px}
 pre{margin:0;padding:10px 14px;font:13px/1.6 var(--font-mono,monospace)}
 .menu{position:absolute;z-index:6;width:240px;padding:6px;background:var(--bg);border:1px solid var(--edge);border-radius:10px;box-shadow:0 6px 20px #0006}
 .menu button{display:flex;align-items:center;gap:10px;width:100%;height:32px;padding:0 10px;border-radius:7px;text-align:left;white-space:nowrap}
@@ -392,8 +392,9 @@ function askNow(){early=0;first=Date.now();S.ask='wait';render();$('.ask').focus
 function arm(){clearTimeout(timer);timer=setTimeout(()=>{S.ask='ready';render();$('.ask').focus({preventScroll:true})},Math.max(0,Math.min(500,2000-(Date.now()-first))))}
 function tooEarly(){early++;arm()}
 /* A press that began during the wait never counts, even if it ends later. */
-let pressedEarly=false;document.addEventListener('pointerdown',()=>pressedEarly=S.app==='ask'&&S.ask==='wait',true);
-document.addEventListener('keydown',()=>pressedEarly=false,true);
+let pressedEarly=false;let held=false;document.addEventListener('pointerdown',()=>{held=true;pressedEarly=S.app==='ask'&&S.ask==='wait'},true);
+for(const n of ['pointerup','pointercancel'])document.addEventListener(n,()=>held=false,true);
+document.addEventListener('keydown',()=>{if(!held)pressedEarly=false},true);
 function answered(t){clearTimeout(timer);S.ask=null;render();$('#early').textContent=t+(early?` ${early} early ${early>1?'clicks or keys were':'click or key was'} ignored.`:'')}
 function thumb(){const m=$('.main'),t=$('.track');if(!m||!t)return;const h=m.clientHeight,all=m.scrollHeight;t.firstChild.hidden=all<=h;const len=Math.max(40,h*h/all);t.firstChild.style.cssText=`height:${len}px;top:${m.scrollTop/(all-h||1)*(h-len)}px`}
 document.addEventListener('pointerdown',e=>{const t=e.target.closest('.track');if(!t)return;const m=$('.main'),bar=t.firstChild,box=t.getBoundingClientRect(),f=box.height/t.offsetHeight,len=bar.offsetHeight;
@@ -456,7 +457,7 @@ document.addEventListener('click',e=>{
   if($('.main'))$('.main').scrollTop=S.go??scroll;
 });
 document.addEventListener('keydown',e=>{
-  if(S.app==='ask'&&S.ask==='wait'){if(e.key==='Escape')return answered(CLOSED);if(/^(Tab|Arrow|Shift|Control|Alt)/.test(e.key))return;e.preventDefault();if(!e.repeat)tooEarly();return}
+  if(S.app==='ask'&&S.ask==='wait'){if(/^(Tab|Arrow|Shift|Control|Alt)/.test(e.key))return;e.preventDefault();if(!e.repeat)tooEarly();return}
   if(e.key!=='Escape')return;
   if(S.app==='ask'&&S.ask)return answered(CLOSED);
   if(S.menu!==null&&S.sub)return backOut();
