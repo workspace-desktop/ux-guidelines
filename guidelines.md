@@ -33,8 +33,8 @@ The striped part is the grab area from H9.
 **H3. The order is always the same.** From the start of the row to its end:
 
 1. Sidebar button
-2. Search for the whole app, see L1
-3. Back and forward, if there is no second row
+2. Search button for the whole app, see L1
+3. Back, forward and up, if the app has them and no second row
 4. Tabs. Apps without tabs have a page switcher or the title here
 5. Grab area
 6. Actions, the most used one first
@@ -46,7 +46,7 @@ People find a control by its place before they read its icon. Tabs come and go, 
 
 **H4. The bar is 42 px high and its buttons are 34 px high.** Then windows next to each other line up, and the shell already uses these sizes. Both grow with the text size.
 
-**H5. An icon stands alone only if it is one of these: back, forward, up, search, add, close, pin, sidebar, main menu, more, window buttons.** Other actions show an icon and a word. Few icons are understood without one.
+**H5. An icon stands alone only if it is one of these: back, forward, up, search, add, close, pin, sidebar, main menu, more, to the top, to the bottom, window buttons.** Other actions show an icon and a word. Few icons are understood without one.
 
 **H6. Every control in the bar has a tooltip with its name and its shortcut. It also appears when the control gets the keyboard focus.** That explains the icons and teaches the shortcuts. A dimmed control says there what is missing, such as "Choose a file first".
 
@@ -79,12 +79,11 @@ People find a control by its place before they read its icon. Tabs come and go, 
 **H14. The bar gives up space in this order:**
 
 1. Free space shrinks, down to the grab area.
-2. Tabs shrink from 210 to 120 px, and search fields a little too. A long title ends in three dots and has a tooltip.
-3. The search field for the whole app becomes a button in the same place.
-4. Tabs leave the row until there is room for two. The tab button from T7 shows all of them. Pinned tabs leave last.
-5. A page switcher becomes a button with the name of the page.
-6. Actions move to the top of the main menu, the last one first. They keep their icon, their word and their shortcut.
-7. The room for tabs shrinks to one tab. Then new tab and forward move to the main menu too.
+2. Tabs shrink from 210 to 120 px. A long title ends in three dots and has a tooltip.
+3. Tabs leave the row until there is room for two. The tab button from T7 shows all of them. Pinned tabs leave last.
+4. A page switcher becomes a button with the name of the page.
+5. Actions move to the top of the main menu, the last one first. They keep their icon, their word and their shortcut.
+6. The room for tabs shrinks to one tab. Then new tab and forward move to the main menu too.
 
 Things that shrink go before things that leave, and tabs leave before actions, because the tab button is right there. Actions never turn into icons without words, because people would have to guess. If something that left fits again, it comes back. Only the width of the window decides what fits, never the number of tabs or which one is open. Otherwise buttons would come and go while people work. The second row follows the same order, and its path field shrinks first. If its search becomes a button, the field opens in place of the row.
 
@@ -102,7 +101,7 @@ This is how Settings could use its bar.
 
 **N1. Only the person changes the size of a window.** If a page needs more room than another one, it scrolls. A window that jumps while people switch pages moves the thing they wanted to click.
 
-**N2. A control has the same size in every state.** A button that switches between "Icons" and "List" has room for the longer word from the start, and a counter has room for three digits. Text doesn't become bold when something is chosen, because bold text is wider.
+**N2. A control has the same size in every state.** A button that switches between "Icons" and "List" has room for the longer word from the start, a counter has room for three digits, and the icons for play and pause sit in buttons of the same size. Otherwise the target gets smaller although the button still does the same job. A button may only change its size if it becomes something else, such as the search button that becomes a text field. Text doesn't become bold when something is chosen, because bold text is wider.
 
 **N3. What comes and goes has its own place, or it opens over the content.** Messages, errors, a clear button and a scroll bar never push other things aside.
 
@@ -112,21 +111,23 @@ This is how Settings could use its bar.
 
 **B1. An app that shows lists, files or long pages has a bottom bar. It is 38 px high and always visible.** It gives a visible place to things that would otherwise be only a key or a menu entry. An app such as Settings, which has nothing to put there, has none.
 
-**B2. The order is always the same:** the filter, then information such as the number of items, then the buttons "Top" and "Bottom", then controls for the view such as the size of icons. All of it is about the page above it, so people look for it there.
+**B2. The order is always the same:** the filter, then information such as the number of items, then the two buttons that jump to the top and to the bottom, then controls for the view such as the size of icons. All of it is about the page above it, so people look for it there.
 
 **B3. Everything in it is also in the main menu.** The bottom edge of a window can be below the edge of the screen.
 
-**B4. In a narrow window, the information gets shorter first, then the filter shrinks to 120 px.** The buttons stay with their words.
+**B4. In a narrow window, the information gets shorter first, then the filter shrinks to 120 px.** The buttons stay.
 
 ## Search and filter
 
-**L1. The search for the whole app is always at the top left, next to the sidebar button. Ctrl+K opens it.** People learn one place and can count on it in every app. The list of results opens right below it.
+**L1. The search for the whole app is always at the top left, next to the sidebar button. Ctrl+K opens it.** It is a button with a magnifying glass at every width. People learn one place and can count on it in every app.
 
 **L2. It finds everything the app has: pages, places, open tabs, files, settings and commands.** Each result says what it is. A command runs right from the list, so people can find it without knowing its menu.
 
 **L3. A search for less than the whole app says what it searches, such as "Search this folder".** It is at the end of the second row. A bare "Search" there would look like the one from L1.
 
 **L4. A filter shortens the list that is already open. It is at the start of the bottom bar, and Ctrl+F goes there.** In a text, "Find in file" has this place. While a filter is on, the bar says how many items it shows, such as "3 of 17", and has a button to clear it. Otherwise people think their files are gone.
+
+**L5. A click turns this button into the text field.** The magnifying glass stays where it was, and the text cursor is in the field. The field takes the room of the other controls in the bar, so there is enough room to type. The sidebar button, the grab area and the window buttons stay. The results open right below. A close button, Escape or a click somewhere else ends the search, and everything is back in its old place.
 
 ## Tabs and sidebars
 
@@ -142,7 +143,7 @@ This is how Settings could use its bar.
 
 **T6. A line between two panes can be grabbed over a width of at least 8 px, even if it looks thinner.** A thin line alone is hard to hit. When it has the focus, the arrow keys move it.
 
-**T7. Right before the main menu is a button with the number of tabs. It opens an overview of all of them.** The overview shows a picture and the name of each tab, and has a search, a close button, a pin button and a button for a new tab. It helps with many tabs, and in a narrow window it is the way to those that don't fit. The button is always there, even if all tabs fit or only one is open, because people also use it to see what is in each tab.
+**T7. Right before the main menu is a button with the number of tabs. It opens an overview of all of them.** The overview shows a picture and the name of each tab, and has a search, a close button, a pin button and a button for a new tab. All tabs are in one grid, the pinned ones first, and the pictures grow to fill the width. The search field is only as wide as a name needs, about 280 px. It helps with many tabs, and in a narrow window it is the way to those that don't fit. The button is always there, even if all tabs fit or only one is open, because people also use it to see what is in each tab.
 
 **T8. A tab can be pinned.** Pinned tabs come first, are narrower and show a pin. They have no close button, because people pin what they want to keep. They are still there after a restart. Pinning is in the right-click menu, in the main menu and in the overview.
 
@@ -172,7 +173,7 @@ This is how Settings could use its bar.
 
 **M10. An app describes its menu once, and the desktop or the toolkit draws it.** Then the three places can't differ. If nothing at the top of the screen shows the menu, the app shows it itself, so it never gets lost.
 
-**M11. If the menu isn't in the header bar, a button with three dots takes its place as soon as something doesn't fit.** It has the things from H14, step 6 and 7. Otherwise they would be gone from the window.
+**M11. If the menu isn't in the header bar, a button with three dots takes its place as soon as something doesn't fit.** It has the things from H14, step 5 and 6. Otherwise they would be gone from the window.
 
 **M12. Entries that differ in only a word or two share a submenu.** "Open in split" leads to Right, Left, Top and Bottom instead of taking four entries. The name of the submenu says what is in it. "More" says nothing.
 
@@ -200,7 +201,7 @@ This is how Settings could use its bar.
 
 **K3. The first shortcut of an action uses keys that every keyboard has in the same way.** These are letters, digits, arrows, comma, period, plus and minus together with Ctrl, Shift or Alt. Tab, Enter, Space, Backspace, Delete and Escape also work alone. Characters such as `[` and `/` need extra keys on a German keyboard. Super belongs to the desktop.
 
-**K4. Long lists and pages have buttons that jump to the top and to the bottom.** They are in the bottom bar and have words. Home and End do the same, but few people use them.
+**K4. Long lists and pages have buttons that jump to the top and to the bottom.** They are in the bottom bar. Their arrows point to a line, and their tooltips name the keys. Home and End do the same, but few people use them.
 
 **K5. Tab reaches every control in reading order. A toolbar, a row of tabs, a sidebar or a list is one stop, and the arrow keys move inside it.** Otherwise people press Tab dozens of times to get to the content.
 

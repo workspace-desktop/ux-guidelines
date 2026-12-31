@@ -118,21 +118,23 @@ pre{margin:0;padding:10px 14px;font:13px/1.6 var(--font-mono,monospace)}
 .tab.pin{flex:0 0 auto;min-width:0;max-width:110px}.tab.pin>button:first-child{display:flex;align-items:center;gap:6px;padding-right:11px}
 .tab.pin svg{width:14px;height:14px}
 .menu button.on svg{flex:none}
-.gs{flex:0 1 180px;min-width:116px;color:var(--dim);cursor:text;text-align:left}.gs span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* The button becomes the field: the magnifying glass stays where it was. */
+.gsf{flex:1 1 560px;max-width:480px;padding:0 4px 0 7px;cursor:text}.gsf .b{height:26px;min-width:28px}
 .foot{display:flex;align-items:center;gap:6px;height:38px;padding:0 6px;border-top:1px solid var(--line);flex:none}
 .clear{width:24px;height:24px;margin-right:-6px;display:flex;align-items:center;justify-content:center;flex:none}.clear svg{width:12px;height:12px}
-.foot .field{height:28px;flex:0 1 220px;min-width:120px}.foot .b{height:28px}
+.foot .field{height:28px;flex:0 1 220px;min-width:120px}.foot .b{height:28px}.foot .jump{width:36px}
 .foot p{flex:1;margin:0;padding:0 6px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.res{width:340px;max-width:calc(100% - 12px);max-height:430px;overflow:auto}.res .field{margin-bottom:6px}
+.res{max-width:calc(100% - 12px);max-height:430px;overflow:auto}
 .res h4{margin:8px 10px 2px;font-size:12px;font-weight:600;color:var(--dim)}.res p{margin:8px 10px}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0 0 14px}.keys dt{font-weight:600}.keys dd{margin:0}
-.over2{position:absolute;inset:0;z-index:5;background:var(--soft);overflow:auto;padding:12px;}
-.over2 .top{display:flex;gap:8px;align-items:center;margin-bottom:12px}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.over2{position:absolute;inset:0;z-index:5;background:var(--soft);overflow:auto;scrollbar-gutter:stable;padding:12px}
+.over2 .top{display:flex;gap:8px;align-items:center;margin-bottom:12px}.over2 .top .path{flex:0 1 280px}.over2 .top i{flex:1 1 0;min-width:0;display:flex;justify-content:flex-end}.over2 .top i:last-child{min-width:34px}
+.cards{display:grid;gap:10px;justify-content:center}
 .card{position:relative;border:1px solid var(--edge);border-radius:9px;background:var(--bg);overflow:hidden}
 .card.on{background:var(--sel);box-shadow:0 0 0 2px var(--fg)}
 .card>button:first-child{display:block;width:100%;text-align:left;padding:8px 10px}
 .card .pic{display:block;height:74px;margin-bottom:6px;border:1px solid var(--line);border-radius:5px;padding:5px 7px;font-size:8px;line-height:12px;color:var(--dim);overflow:hidden}
+.big .pic{height:134px;font-size:11px;line-height:18px}
 .card b{font-weight:500;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding-right:58px;line-height:24px}
 .card .do{position:absolute;right:4px;bottom:5px;display:flex}
 .card .do button{width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:7px}.card .do button:hover{background:var(--line)}
@@ -168,10 +170,10 @@ const A={
  files:{label:'File manager',side:['Home','Pictures','Documents','Downloads','Trash'],tabs:['Home','Pictures','Projects','Downloads'],row2:1,
   acts:[['new','folder','New folder','Ctrl+Shift+N'],['view','grid','Icons','Ctrl+2'],['trash','trash','Move to trash','Delete']],search:'Search this folder',filter:'Filter this list',
   menu:{File:['New folder|Ctrl+Shift+N','New document','Open|Enter','Open in new tab|Ctrl+Enter','Open in new window','Open terminal here|F4','Duplicate','Create link','Add to quick access','Add to starred','Move to trash|Delete','Delete permanently...|Shift+Delete','Properties|Alt+Enter'],Edit:['Undo|Ctrl+Z','Cut|Ctrl+X','Copy|Ctrl+C','Paste|Ctrl+V','Copy path','Copy name','Copy to other pane','Move to other pane','Rename|F2','Select all|Ctrl+A','Invert selection|Ctrl+I'],Go:['Back|Alt+Left','Forward|Alt+Right','Up one folder|Alt+Up','Edit path|Ctrl+L','Search everything|Ctrl+K','Search this folder'],View:['Icons or list|Ctrl+2','Show or hide sidebar','Filter this list|Ctrl+F','Hidden files|Ctrl+H','Open in right split','Open in left split','Open in top split','Open in bottom split','Go to top','Go to bottom'],Tabs:['New tab|Ctrl+T','Close tab|Ctrl+W','Reopen closed tab|Ctrl+Shift+T','Show all tabs|Ctrl+Shift+O','Pin or unpin tab','Move tab left','Move tab right'],Tools:['Find duplicates','Compress...','Compare folders','Open scripts folder','Settings'],Help:['Keyboard shortcuts','About']},
-  hint:['<b>Right-click menu:</b> right click a folder, a file or the empty space below. <b>Open in split</b>, <b>Create</b>, <b>Add to</b> and <b>Tools</b> lead to more. The two buttons above show both ways to open them.','<b>Move the window:</b> hold any button in the header bar and pull. The button then does nothing. Tabs move themselves instead.','<b>Tabs:</b> the number button at the right shows all of them with a picture. A right click pins one. A pinned tab stays in front, keeps its folder and has no close button.','<b>Three searches, three places:</b> top left searches the whole app, commands too. Top right searches this folder. The filter at the bottom shortens the list you see.','<b>Menu:</b> the three places show the same menu. The buttons that don\'t fit get their own button if the menu isn\'t in the window bar.','Click a file, then <b>Move to trash</b>. You get an undo offer instead of a question.','Make the window narrow and open the menu. The buttons that left the bar are at the top.']},
+  hint:['<b>Right-click menu:</b> right click a folder, a file or the empty space below. <b>Open in split</b>, <b>Create</b>, <b>Add to</b> and <b>Tools</b> lead to more. The two buttons above show both ways to open them.','<b>Move the window:</b> hold any button in the header bar and pull. The button then does nothing. Tabs move themselves instead.','<b>Tabs:</b> the number button at the right shows all of them with a picture. A right click pins one. A pinned tab stays in front, keeps its folder and has no close button.','<b>Three searches, three places:</b> the magnifying glass at the top left becomes a text field and searches the whole app, commands too. Top right searches this folder. The filter at the bottom shortens the list you see.','<b>Menu:</b> the three places show the same menu. The buttons that don\'t fit get their own button if the menu isn\'t in the window bar.','Click a file, then <b>Move to trash</b>. You get an undo offer instead of a question.','Make the window narrow and open the menu. The buttons that left the bar are at the top.']},
  editor:{label:'Text editor',side:['letters','ideas.md','notes.md','todo.md'],tabs:['notes.md','todo.md','ideas.md'],acts:[['save','save','Save','Ctrl+S']],filter:'Find in file',
   menu:{File:['New|Ctrl+N','Open...|Ctrl+O','Save|Ctrl+S','Save as...','Print...|Ctrl+P'],Edit:['Undo|Ctrl+Z','Redo|Ctrl+Shift+Z','Search everything|Ctrl+K','Find in file|Ctrl+F','Replace...|Ctrl+R'],View:['Show or hide sidebar','Line numbers','Wrap lines','Go to top','Go to bottom'],Tabs:['New tab|Ctrl+T','Close tab|Ctrl+W','Reopen closed tab|Ctrl+Shift+T','Show all tabs|Ctrl+Shift+O','Pin or unpin tab','Move tab left','Move tab right'],Tools:['Check spelling','Count words','Settings'],Help:['Keyboard shortcuts','About']},
-  hint:['The search at the top left is in the same place in every app. Try <b>pin</b> or <b>print</b>: it finds commands too.','<b>Top</b> and <b>Bottom</b> have buttons in the bottom bar, so nobody needs the Home and End keys.']},
+  hint:['<b>Search:</b> click the magnifying glass at the top left. The button becomes the text field. Try <b>pin</b> or <b>print</b>: it finds commands too.','Two buttons in the bottom bar jump to the top and the bottom, so nobody needs the Home and End keys.']},
  settings:{label:'Settings',side:['Network','Displays','Sound','Keyboard','Mouse','Notifications','Apps','Users','Updates'],nav:1,title:1,acts:[],
   menu:{'':['Back|Alt+Left','Forward|Alt+Right','Search everything|Ctrl+K','Show or hide sidebar','Reset this page...','Keyboard shortcuts','Help','About Settings']},
   hint:['The search at the top left is in the same place as in the other apps, also in a narrow window.','Settings has no bottom bar, because it would have nothing to put there.','Switches show a check mark, so on and off look different without color.']},
@@ -203,7 +205,7 @@ const act=([k,i,t,s])=>btn(k,i,isOff(k)?t+': choose a file first':`${t} (${s})`,
 const narrow=()=>S.w<640;
 /* A row gives up space step by step, until it fits. The steps follow rule H14. */
 function fit(row,steps,draw,moved){
-  const first={gs:true,room:244,search:true,switcher:true,acts:99,add:true,fwd:true};let st;
+  const first={room:244,search:true,switcher:true,acts:99,add:true,fwd:true};let st;
   const fits=list=>{st={...first};list.forEach(f=>f(st));row.innerHTML=draw(st);return row.scrollWidth<=row.clientWidth};
   let used=[];while(!fits(used)&&used.length<steps.length)used=steps.slice(0,used.length+1);
   /* What fits again comes back, the most important first. */
@@ -230,7 +232,7 @@ function render(){
   /* A text button has room for its longest text from the start. */
   const fixed=(now,texts)=>`<span class="fix">${texts.map(t=>`<span ${t===now?'':'class="no" aria-hidden="true"'}>${t}</span>`).join('')}</span>`;
   const inBar=!a.row2;
-  const steps=[s=>s.gs=false];
+  const steps=[];
   if(a.pages)steps.push(s=>s.switcher=false);
   if(inBar)for(let n=a.acts.length-1;n>=0;n--)steps.push(s=>s.acts=n);
   if(T)steps.push(s=>s.room=120);
@@ -247,7 +249,7 @@ function render(){
   }else if(two)two.innerHTML=btn('end','stop',S.sel<0?'End process: choose a process first':'End process',{t:'End process',c:'w',off:S.sel<0});
   fit(bar,steps,s=>
     (a.side?btn('side','side',sideShown?'Hide sidebar':'Show sidebar',{c:S.over?'open':''}):'')
-    +(s.gs?`<button class="field gs" data-a="gs" title="Search everything (Ctrl+K)">${ic('search')}<span>Search all</span></button>`:btn('gs','search','Search everything (Ctrl+K)',{c:S.gs?'open':''}))
+    +btn('gs','search','Search everything (Ctrl+K)')
     +(a.nav?btn('back','back','Back (Alt+Left)')+(s.fwd?btn('fwd','fwd','Forward (Alt+Right)',{off:1}):''):'')
     +(T?`<div class="tabs" style="min-width:${s.room}px"></div>`:'')
     +(a.pages?(s.switcher?'<div class="sw">'+a.pages.map((p,i)=>`<button data-a="page:${i}" class="${i===S.page?'on':''}" aria-pressed="${i===S.page}">${p}</button>`).join('')+'</div>':btn('pages','','Choose a page',{l:'Page: '+a.pages[S.page],t:fixed(a.pages[S.page],a.pages),e:ic('down'),c:'w'+(S.menu==='pages'?' open':'')})):'')
@@ -258,7 +260,9 @@ function render(){
     +(mb||gl?(top.length||inBar&&s.acts<a.acts.length||!s.fwd&&a.nav||T&&!s.add?btn('menu','more','More buttons',{c:S.menu==='main'?'open':''}):''):btn('menu','menu','Main menu',{c:S.menu==='main'?'open':''}))+wbs(),
   s=>{if(inBar){top.push(...a.acts.slice(s.acts))}
     if(!s.fwd)top.push(['fwd','fwd','Forward','Alt+Right']);if(T&&!s.add)top.push(['add','add','New tab','Ctrl+T'])});
-  if(T){const area=bar.querySelector('.tabs');let n=un,showPins=true;area.innerHTML=drawTabs(n,showPins);
+  /* While people search, the field takes the row. All other controls are back in their places afterwards. */
+  if(S.gs)bar.innerHTML=(a.side?btn('side','side',sideShown?'Hide sidebar':'Show sidebar'):'')+field('Search everything','gsf','g').replace('</label>',btn('gs','x','Close the search (Escape)')+'</label>')+'<div class="grab"></div>'+wbs();
+  else if(T){const area=bar.querySelector('.tabs');let n=un,showPins=true;area.innerHTML=drawTabs(n,showPins);
     while(area.scrollWidth>area.clientWidth){if(n>least)n--;else if(showPins)showPins=false;else break;area.innerHTML=drawTabs(n,showPins)}}
   // body
   const q=S.q.toLowerCase(),fq=S.f.toLowerCase(),hit=t=>t.toLowerCase().includes(q)&&t.toLowerCase().includes(fq);
@@ -273,7 +277,7 @@ function render(){
   if(S.app==='settings')main=`<div class="set">${TOG.map((t,i)=>{const k=S.place+'-'+i,on=S.tog[k]??i%3===0;return`<div><span>${t}</span><button class="tog" role="switch" aria-checked="${on}" aria-label="${t}" data-a="tog:${k}:${on?'':1}"><i>${on?ic('check'):''}</i></button></div>`}).join('')}</div>`;
   if(S.app==='monitor')main=S.page?`<div class="pad">${a.pages[S.page]}: not part of this example</div>`:`<table><tr><th>Name</th><th>Processor</th><th>Memory</th></tr>${procs.map((p,i)=>hit(p[0])?`<tr data-a="sel:${i}" class="${S.sel===i?'on':''}"><td>${p[0]}</td><td>${p[1]}</td><td>${p[2]}</td></tr>`:'').join('')}</table>`;
   if(S.app==='monitor')count=`${procs.filter(p=>hit(p[0])).length} processes`;
-  const foot=win.querySelector('.foot');if(foot)foot.innerHTML=field(a.filter,'','f').replace('</label>',`<button class="clear" data-a="unfilter" title="Clear the filter" aria-label="Clear the filter" ${S.f?'':'style="visibility:hidden"'}>${ic('x')}</button></label>`)+`<p role="status">${count}</p>`+btn('totop','top','Go to the top of the list',{t:'Top'})+btn('tobottom','bottom','Go to the bottom of the list',{t:'Bottom'});
+  const foot=win.querySelector('.foot');if(foot)foot.innerHTML=field(a.filter,'','f').replace('</label>',`<button class="clear" data-a="unfilter" title="Clear the filter" aria-label="Clear the filter" ${S.f?'':'style="visibility:hidden"'}>${ic('x')}</button></label>`)+`<p role="status">${count}</p>`+btn('totop','top','Go to the top (Home)',{c:'jump'})+btn('tobottom','bottom','Go to the bottom (End)',{c:'jump'});
   win.querySelector('.body').innerHTML=(side&&(sideShown||narrow()&&S.over)?`<div class="side ${narrow()?'over':''}">${side}</div>`:'')+`<div class="main" tabindex="0">${main}</div><div class="track" data-a="track"><i></i></div>`;
   $('.main').onscroll=thumb;thumb();
   // menus
@@ -298,8 +302,9 @@ function render(){
   if(S.menu==='pages')pop(a.pages.map((t,i)=>`<button data-a="page:${i}" class="${i===S.page?'on':''}">${t}${i===S.page?`<kbd>${ic('check')}</kbd>`:''}</button>`).join(''),'top:44px;left:6px');
   if(typeof S.menu==='number')pop(a.menu[groups[S.menu]].map(row).join(''),`top:${gl?-6:76}px;left:${Math.min(S.w-246,(win.querySelector(`[data-a="mb:${S.menu}"]`)||{offsetLeft:6}).offsetLeft)}px`);
   if(S.all&&T){const c=T.map((t,i)=>[t,i]).filter(([t])=>t.toLowerCase().includes(S.o.toLowerCase())),card=([t,i])=>`<div class="card ${i===S.tab?'on':''}"><button data-a="tab:${i}" title="${t}">${`<span class="pic" aria-hidden="true">${S.app==='files'?rows.slice(i%5,i%5+6).map(f=>f.n).join('<br>'):'# '+t+'<br><br>- Water the plants<br>- Call the dentist<br>- Fix the bike'}</span>`}<b>${t}</b></button><span class="do"><button data-a="pin:${i}" title="${i<pins?'Unpin':'Pin'}" aria-label="${i<pins?'Unpin':'Pin'} ${t}">${ic('pin')}</button>${i<pins||T.length<2?'':`<button data-a="close:${i}" title="Close" aria-label="Close ${t}">${ic('x')}</button>`}</span></div>`;
-    const P=c.filter(([,i])=>i<pins),U=c.filter(([,i])=>i>=pins);
-    win.querySelector('.body').insertAdjacentHTML('beforeend',`<div class="over2"><div class="top">${field('Search open tabs','path','o')}${btn('add','add','New tab (Ctrl+T)',{t:'New tab',c:'w'})}${btn('all','x','Close')}</div>${P.length?`<div class="cards">${P.map(card).join('')}</div>`:''}<div class="cards">${U.map(card).join('')}</div>${c.length?'':'No open tab has this name.'}</div>`)}
+    /* One grid for all, pinned first. The rows are as even as possible. The size depends on all tabs, so it stays the same while people search. */
+    const most=Math.max(1,Math.floor((S.w-38)/160)),lines=Math.ceil(T.length/most),cols=Math.ceil(T.length/lines);
+    win.querySelector('.body').insertAdjacentHTML('beforeend',`<div class="over2"><div class="top"><i></i>${field('Search open tabs','path','o')}${btn('add','add','New tab (Ctrl+T)',{t:'New tab',c:'w'})}<i>${btn('all','x','Close')}</i></div><div class="cards ${lines===1?'big':''}" style="grid-template-columns:repeat(${cols},minmax(0,240px))">${c.map(card).join('')}</div>${c.length?'':'No open tab has this name.'}</div>`)}
   if(S.gs){const g=S.g.toLowerCase(),seen=new Set(),groupsOut=[
       ['Commands',Object.entries(a.menu).flatMap(([m,l])=>l.map(x=>x.split('|')).filter(([t])=>t!=='Search everything').map(([t,k])=>[t,'say:'+t,k||m])),'fwd'],
       [S.app==='settings'?'Pages':'Places',(a.side||a.pages).map((t,i)=>[t,(a.side?'place:':'page:')+i,'']),'folder'],
@@ -307,7 +312,7 @@ function render(){
       [S.app==='files'?'Files':S.app==='monitor'?'Processes':'On this page',S.app==='files'?rows.map((f,i)=>[f.n,'sel:'+i,f.d?'Folder':f.s]):S.app==='monitor'?procs.map((x,i)=>[x[0],'sel:'+i,x[1]]):S.app==='settings'?TOG.map((t,i)=>[t,'place:'+S.place,a.side[S.place]]):[],'file']];
     if(g)groupsOut.push(groupsOut.shift());
     const html=groupsOut.map(([h,l,i])=>{const m=l.filter(([t])=>t.toLowerCase().includes(g)),n=g?4:h==='Commands'?3:2;return m.length?`<h4>${h}</h4>`+m.slice(0,n).map(([t,k,x])=>`<button data-a="${k}" ${k.startsWith('say:')&&dead(t)?'aria-disabled="true"':''}>${t}<kbd>${x}</kbd></button>`).join('')+(m.length>n&&g?`<p>${m.length-n} more</p>`:''):''}).join('');
-    pop(field('Search everything','path','g')+(html||'<p>Nothing found. Try another word.</p>'),`top:44px;left:${Math.min(win.querySelector('[data-a=gs]').offsetLeft,S.w-348)}px`);win.lastElementChild.classList.add('res')}
+    const box=win.querySelector('.gsf');pop(html||'<p>Nothing found. Try another word.</p>',`top:44px;left:${box.offsetLeft}px;width:${Math.max(340,box.offsetWidth)}px`).classList.add('res')}
   if(S.keys)win.insertAdjacentHTML('beforeend',`<div class="veil"><div class="ask" role="dialog" tabindex="-1" aria-label="Keyboard and mouse"><h3>Keyboard and mouse</h3><dl class="keys">${[['Super+drag','Move the window, from any place in it'],['Hold a button and pull','Move the window by its header bar'],['Right click a tab','Pin, move or close it'],['Ctrl+K','Search everything'],['Ctrl+F',a.filter||'Not used in this app']].map(([k,t])=>`<dt>${k}</dt><dd>${t}</dd>`).join('')}</dl><div class="two">${btn('keys','','Close',{t:'Close',c:'w'})}</div></div></div>`);
   if(S.toast)win.insertAdjacentHTML('beforeend',`<div class="toast" role="status">${S.toast.t}${S.toast.undo?btn('undo','','Undo (Ctrl+Z)',{t:'Undo',c:'w'}):''}${btn('untoast','x','Close message')}</div>`);
   if(S.app==='monitor'&&S.ask)win.insertAdjacentHTML('beforeend',`<div class="veil"><div class="ask" role="alertdialog" tabindex="-1" aria-label="End ${procs[S.sel][0]}?"><h3>End ${procs[S.sel][0]}?</h3><p>Work that isn't saved will be lost.</p><div class="two">${btn('cancel','','Cancel',{t:'Cancel',c:'w'})}${btn('really','','End process',{t:'End process',c:'w'})}</div></div></div>`);
@@ -370,7 +375,7 @@ document.addEventListener('click',e=>{
   if(S.app==='ask'&&S.ask==='ready'&&pressedEarly){pressedEarly=false;early++;return}
   if(S.app==='ask'&&S.ask==='ready'&&e.target.closest('#win')&&!e.target.closest('.ask'))return answered(CLOSED);
   const b=e.target.closest('#win [data-a]');
-  if(!b){if((S.menu!==null||S.gs||S.over&&!e.target.closest('.side'))&&!e.target.closest('.menu')){S.menu=null;S.gs=false;S.over=false;render()}return}
+  if(!b){if((S.menu!==null||S.gs||S.over&&!e.target.closest('.side'))&&!e.target.closest('.menu,.gsf')){S.menu=null;S.gs=false;S.over=false;render()}return}
   if(b.getAttribute('aria-disabled')==='true'||e.detail>1&&b.closest('.menu'))return;
   const[k,...r]=b.dataset.a.split(':');
   if(k==='again')return askNow();
@@ -388,10 +393,11 @@ document.addEventListener('keydown',e=>{
   if(e.key!=='Escape')return;
   if(S.app==='ask'&&S.ask)return answered(CLOSED);
   if(S.menu!==null&&S.sub)return backOut();
-  S.menu=null;S.over=S.find=S.all=S.gs=S.keys=false;S.ask=null;S.q=S.f='';render()});
+  if(S.gs){S.gs=false;render();$('#win .bar [data-a=gs]').focus({preventScroll:true});return}
+  S.menu=null;S.over=S.find=S.all=S.keys=false;S.ask=null;S.q=S.f='';render()});
 function backOut(){const g=S.sub;S.sub=null;render();document.querySelector(`#win [data-a="sub:${g}"]`)?.focus({preventScroll:true})}
 /* Arrow keys: up and down move, right opens a submenu, left goes back. */
-document.addEventListener('keydown',e=>{const m=e.target.closest?.('.menu:not(.res)');if(!m||!/^Arrow/.test(e.key))return;e.preventDefault();
+document.addEventListener('keydown',e=>{if(e.target.id==='g'&&e.key==='ArrowDown'){e.preventDefault();$('.res button')?.focus({preventScroll:true});return}const m=e.target.closest?.('.menu');if(!m||!/^Arrow/.test(e.key))return;e.preventDefault();
   const l=[...m.querySelectorAll('button')],i=l.indexOf(e.target),f=x=>x?.focus({preventScroll:true});
   if(e.key==='ArrowDown')f(l[(i+1)%l.length]);if(e.key==='ArrowUp')f(l[i<1?l.length-1:i-1]);if(e.key==='ArrowLeft'&&S.sub)backOut();
   if(e.key==='ArrowRight'&&e.target.getAttribute('aria-haspopup')){if(!$('.fly'))e.target.click();f($('.fly button')||$('.menu.in button:not(.back)'))}});
