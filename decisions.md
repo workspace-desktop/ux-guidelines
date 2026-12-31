@@ -2,7 +2,7 @@
 
 The [guidelines](guidelines.md) already assume the recommendation of each point. An answer like "1 yes, 4 no" is enough.
 
-You can try points 2, 4, 5, 6, 8, 11, 12, 14, 15, 16 and 17 in the [example apps](mockups/example-apps.html). Download the file and open it in a browser.
+You can try points 2, 4, 5, 6, 8, 11, 12, 14, 15, 16, 17 and 18 in the [example apps](mockups/example-apps.html). Download the file and open it in a browser.
 
 ## Decided on 2026-12-31
 
@@ -20,7 +20,8 @@ You can try points 2, 4, 5, 6, 8, 11, 12, 14, 15, 16 and 17 in the [example apps
 - Settings has no sidebar and no second list of its pages in the header bar. It shows all pages at once and uses the width of the window. (F6 to F9)
 - The window buttons can be on the left. Then the whole frame of the window is mirrored, also the bottom bar. (H18, H19)
 - The sidebar has its own setting with three choices: match the header bar, always on the left or always on the right. (T11)
-- Lists of files have free space between the entries, so people can always right click the background. (S7)
+- Lists of files have free space between the entries, so people can always right click the background. An entry looks plain until the pointer is on it or it is chosen. (S7)
+- People can place buttons of their own in the row below the header bar and in the bottom bar. (H20)
 - Nothing is a secret. (Principle 1, K9)
 
 The points below keep their numbers.
@@ -110,7 +111,7 @@ The menu of a folder in Filespace has 19 entries today. The example has 14:
 - Rename, Create, Add to, Tools
 - Move to trash, Properties
 
-**Recommendation for the rest:** One choice for files and folders together, as in the example. "Tools" has the terminal, the scripts and "Change this menu".
+**Recommendation for the rest:** One choice for files and folders together, as in the example. M16 has a list of what each right-click menu has at first, also for free space, tabs, the sidebar and text. Please check if something you use every day is missing at the top level. "Tools" has the terminal, the scripts and "Change this menu".
 
 ## 15. How does the new Settings start?
 
@@ -138,6 +139,16 @@ Decided: there are gaps between the entries.
 - 6 px between rows, a strip of 32 px next to them and 64 px below the last one. The gaps alone would be too thin to hit every time.
 - A row is 28 px high and the gap comes on top. That is 34 px per file. Filespace uses 30, 36 or 42 px today, depending on the chosen density, so the gap can come out of the row there and no file less fits on the screen. In the densest view, the rows would be 24 px high.
 - A right click on free space keeps the chosen files. Today, Filespace forgets them. With gaps, that would happen by accident more often.
+
+## 18. Which buttons can people place, and where?
+
+Decided: they can place buttons in the row below the header bar and in the bottom bar.
+
+**Recommendation for the rest:**
+
+- The header bar stays the same for everyone. It is the one place that looks alike in all apps.
+- Each app has its own choice, because the commands differ.
+- At first, the bottom bar has no such buttons, and the row below the header bar in the file manager has New folder, Icons or List, and Move to trash.
 
 ## Where I would push back
 

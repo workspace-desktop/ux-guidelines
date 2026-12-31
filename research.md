@@ -20,7 +20,7 @@ Where the [guidelines](guidelines.md) come from. All pages were read on 2026-12-
 | Scroll bars | Usually appear while scrolling | Not mentioned | Not mentioned | None of them, see S1 |
 | Show progress after | No number | 3 seconds | 1 second | KDE |
 | Capital letters | Title case, alerts in sentence case | Header case for controls | Title case for controls | None of them. Sentence case is easier to translate and matches our writing rules |
-| Toolbar people can change | Yes | Not mentioned | Settings are welcome, but don't replace a good default | Apple and KDE. A toolbar people can change is an extra |
+| Toolbar people can change | Yes | Not mentioned | Settings are welcome, but don't replace a good default | Apple and KDE. People can change the second row and the bottom bar, but not the header bar, see H20 |
 
 "Not mentioned" means that we didn't find it on the pages we read.
 

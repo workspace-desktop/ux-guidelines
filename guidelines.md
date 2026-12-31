@@ -50,6 +50,15 @@ People find a control by its place before they read its icon. Tabs come and go, 
 
 **H6. Every control in the bar has a tooltip with its name and its shortcut. It also appears when the control gets the keyboard focus.** That explains the icons and teaches the shortcuts. A dimmed control says there what is missing, such as "Choose a file first".
 
+**H20. People can place buttons of their own in the second row and in the bottom bar.** Everybody uses other commands all day, and a button is faster than a menu.
+
+- Every command of the main menu can be a button, unless it has a fixed place in the window already. A button has an icon and a word, or only a word if the command has no icon.
+- In the second row, they are where the actions are. In the bottom bar, they are between the information and the jump buttons. An app without a second row offers the bottom bar only.
+- The header bar can't be changed. It is the same in every app, and it needs its free room for tabs and for grabbing the window. Back, the path, the search, the filter and the jump buttons stay where they are too.
+- A right click on either bar opens "Change the buttons". It is also in the main menu. The dialog says for every command whether it is at the top, at the bottom or off, changes the order with two arrow buttons, and has a button that brings the first state back.
+- A right click on such a button moves it, puts it into the other bar or removes it. Nobody has to drag anything.
+- What doesn't fit goes to the main menu, the last one first, as in H14. If more than six don't fit, they share a submenu there.
+
 ### What stays out
 
 **H7. These don't go in the header bar:**
@@ -124,11 +133,11 @@ This is how Settings could use its bar.
 
 **B1. An app that shows lists, files or long pages has a bottom bar. It is 38 px high and always visible.** It gives a visible place to things that would otherwise be only a key or a menu entry. An app such as Settings, which has nothing to put there, has none.
 
-**B2. The order is always the same:** the filter, then information such as the number of items, then the two buttons that jump to the top and to the bottom, then controls for the view such as the size of icons. All of it is about the page above it, so people look for it there.
+**B2. The order is always the same:** the filter, then information such as the number of items, then the buttons people placed there, see H20, then the two buttons that jump to the top and to the bottom, then controls for the view such as the size of icons. All of it is about the page above it, so people look for it there.
 
 **B3. Everything in it is also in the main menu.** The bottom edge of a window can be below the edge of the screen.
 
-**B4. In a narrow window, the information gets shorter first, then the filter shrinks to 120 px.** The buttons stay.
+**B4. In a narrow window, the information gets shorter first, then the filter shrinks to 120 px, then the buttons people placed there leave.** They go to the main menu, see H20. The jump buttons stay. The information has room for its longest text from the start, so no button leaves only because someone chose a file.
 
 ## Search and filter
 
@@ -202,6 +211,23 @@ This is how Settings could use its bar.
 
 **M15. People can choose what is directly in a long right-click menu.** Everybody uses other commands all day. The entry "Change this menu" is in the menu itself and in the main menu. It lists every command, says where the ones that aren't chosen are, and has a button that brings the first state back. Nothing gets lost, because the submenus and the main menu keep every command.
 
+**M16. The same kind of thing has the same right-click menu in every app.** The groups always come in this order: open, clipboard, change, then delete and properties. This is what each menu has at first:
+
+| Right click on | Entries |
+| --- | --- |
+| A folder | Open, Open in new tab, Open in new window, Open in split. Cut, Copy, Paste, Copy path. Rename, Create, Add to, Tools. Move to trash, Properties |
+| A file | Open, Open with. Cut, Copy, Paste, Copy path. Rename, Create, Add to starred, Tools. Move to trash, Properties |
+| Free space in a folder | New folder, New document. Paste, Select all. View, Sort and group. Open terminal here, Properties |
+| Something in the trash | Restore. Cut, Copy. Delete permanently, Properties |
+| Free space in the trash | Empty trash. Select all, Properties |
+| A place in the sidebar | Open in new tab, Open in new window. Move up, Move down. Rename, Remove from sidebar, Properties. A drive also has Eject |
+| A tab | Pin, Move left, Move right, Duplicate. Close, Close others |
+| Free space in the header bar | Move, Resize, Minimize, Maximize, Close |
+| The second row or the bottom bar | Change the buttons. On a button people placed there, also Move left, Move right, Move to the other bar, Remove |
+| Text | Cut, Copy, Paste, Select all |
+
+"Open in split", "Open with", "Create", "Add to", "Tools", "View", "Sort and group" and "Close others" are submenus. "Tools" has what few people need every day: the terminal, scripts, Copy name and "Change this menu". An entry that isn't in this table gets in only if it is about the clicked thing and people use it every day. Everything else belongs in a submenu or only in the main menu.
+
 ## Features and settings
 
 **F1. A pull request that removes, hides or moves a feature says so, and says where to find it now.** Features should never disappear without a word.
@@ -258,7 +284,7 @@ This is how Settings could use its bar.
 
 **S7. If the background of a list has its own right-click menu, there is always free space to click, even when the list is full.** In a file manager, that menu has "New folder" and "Paste". The free space is in three places:
 
-- Between the entries, 6 px in a list and 12 px between icons. Every entry has a faint background, so people can see where it ends.
+- Between the entries, 6 px in a list and 12 px between icons. An entry gets a background only under the pointer or when it is chosen. That shows where it ends, and the list stays calm.
 - Next to the entries, a strip at least 24 px wide over the whole height. A gap of 6 px is hard to hit, and this strip is easy.
 - Below the last entry, at least 64 px.
 
@@ -333,6 +359,7 @@ The Workspace shell uses GTK 4 without libadwaita. Filespace uses egui.
 | F6 to F8, settings | `Gtk.FlowBox` for the icons. Plain GTK has no box that puts groups side by side only if there is room, so this needs the same container as H13 | The width is known in every frame, so this is ordinary code |
 | M7, menus past the window | Works, a popover is a surface of its own | Not built in. Menus scroll inside the window until [filespace#117](https://github.com/workspace-desktop/filespace/issues/117) is solved |
 | S1 to S3, scroll bars | Turn off the `gtk-overlay-scrolling` setting, set sizes in CSS | `ScrollStyle` has all the sizes |
+| H20, own buttons | No ready part for this in GTK 4. A box with buttons, filled from a saved list of command names | The same, drawn from a saved list. The commands have names in the code already |
 | S7, free space in lists | None of the shell's lists has a menu for its background so far | Filespace already has the menu for free space, but its rows touch each other. The rows have to be drawn a little smaller than their places |
 | C4, names for screen readers | Built in for most widgets. Icon buttons need a name | Controls painted by hand have no name until the code sets one with `widget_info` |
 | P1 to P7, permission questions | Waiting and P7 belong in the compositor, see [workspace#168](https://github.com/workspace-desktop/workspace/issues/168) | Doesn't apply, the system asks |
