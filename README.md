@@ -2,7 +2,7 @@
 
 How the apps of Workspace should look and behave. The shell and its extensions are not part of this.
 
-This is a draft. Silas hasn't agreed to it yet, and it has no license yet.
+This is the first version. Some points are still open, and it has no license yet.
 
 - [guidelines.md](guidelines.md) has the rules, each with its reason. Start here if you design, build or review something.
 - [decisions.md](decisions.md) lists what Silas needs to decide, with a recommendation for each point.

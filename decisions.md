@@ -24,6 +24,7 @@ You can try points 2, 4, 5, 6, 8, 11, 12, 14, 15, 16, 17 and 18 in the [example 
 - Lists of files have free space between the entries, so people can always right click the background. An entry looks plain until the pointer is on it or it is chosen. (S7)
 - People can place buttons of their own in the row below the header bar and in the bottom bar. (H20)
 - Nothing is a secret. (Principle 1, K9)
+- Every app is written in Rust with egui before its first release. The alpha of a brand-new app may use JavaScript and GTK 4 if Rust isn't practical, the beta moves it to Rust, and a release candidate only gets fixes. (V1 to V4)
 
 The points below keep their numbers.
 
@@ -151,7 +152,29 @@ Decided: they can place buttons in the row below the header bar and in the botto
 - Each app has its own choice, because the commands differ.
 - At first, the bottom bar has no such buttons, and the row below the header bar in the file manager has New folder, Icons or List, and Move to trash.
 
+## 19. How do apps get to Rust and egui?
+
+Decided: every new app is Rust with egui before its first release.
+
+**Recommendation for the rest:**
+
+- Build a shared starter part in Rust first, with the header bar, the bottom bar, the search, menus outside the window, the focus ring and the settings of the desktop. A new app then looks right from its first day, and JavaScript is rarely needed. The menu code of filespace#141 is a good first piece.
+- Settings, Workspace Monitor, Setup, Check and Shot use JavaScript today, together about 51,000 lines. Settings alone has 38,000. V1 doesn't force them to move at once. I would move Workspace Monitor first, because it is small and shows what the starter part lacks. Settings needs new pages for point 15 anyway, so that is the right moment to move it.
+
+Slow builds are less of a problem than expected while working on an app. I changed one line and measured until the program was built again:
+
+| Program | First build | After a small change |
+| --- | --- | --- |
+| Small egui window, 40 lines | 73 s | 0.7 to 1.2 s |
+| File picker of Workspace, 7,500 lines of Rust with egui | 17 s | 0.9 to 1.2 s |
+
+These are builds for development, on this computer while it was busy. The small one optimizes its libraries, the file picker doesn't. Builds for a release take longer, and I didn't measure those. The app also has to start again after each change.
+
+Changing an egui app while it runs is possible with extra tools, but they are young. My one try with `hot-lib-reloader` built, but it didn't start, and I stopped there. I wouldn't depend on it.
+
 ## Where I would push back
+
+**A JavaScript alpha means writing the app twice.** The beta then goes into a rewrite instead of into testing. With builds of about one second, I would use JavaScript only if a try in egui really gets stuck.
 
 **A full header bar still needs a free spot.** I first wrote that nobody can grab a window whose bar is full. That was wrong, because pulling on a button works. I would still keep the 48 px from H9. Pulling on a button is one of those things people can't see, and tabs only move themselves.
 

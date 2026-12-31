@@ -1,8 +1,8 @@
 # Guidelines
 
-Draft from 2026-12-31. Silas hasn't agreed to it yet. The open points are in [decisions.md](decisions.md). [research.md](research.md) says where the rules come from, and which source we follow where they disagree.
+First version from 2026-12-31. The points that are still open are in [decisions.md](decisions.md). [research.md](research.md) says where the rules come from, and which source we follow where they disagree.
 
-These rules are for the apps of Workspace, such as Settings, Workspace Monitor and Filespace. They aren't for the shell itself, such as the bar, the dock and the launcher, or for its extensions. The shell is going to change: extensions will use an API that works with any language, without GTK and JavaScript. The one exception is the part about permission questions, because the system asks those on behalf of apps. No rule depends on a toolkit or a language.
+These rules are for the apps of Workspace, such as Settings, Workspace Monitor and Filespace. They aren't for the shell itself, such as the bar, the dock and the launcher, or for its extensions. The shell is going to change: extensions will use an API that works with any language, without GTK and JavaScript. The one exception is the part about permission questions, because the system asks those on behalf of apps. The rules for how an app looks and behaves don't depend on a toolkit. [Stages of a new app](#stages-of-a-new-app) says which toolkit an app uses.
 
 Each rule has a number, so a review can say "breaks H9". Sizes are logical pixels, before the scale of the screen. An app that breaks a rule says why in its pull request.
 
@@ -197,7 +197,7 @@ This is how Settings could use its bar.
 
 **M7. A menu always opens in its full size, also when it has to leave the window for that. It is never squeezed into the window with a scroll bar.** This goes for right-click menus, the main menu, submenus and drop-down lists, in every app and from its first version on. A menu in a small scroll area hides commands, is ugly and is slow to use. Only the edge of the screen limits a menu: it moves to stay on the screen, and it scrolls only if it is taller than the screen.
 
-A toolkit that draws menus inside the window, as egui does, is no excuse. The app then opens the menu as a surface of its own, see [the table](#what-the-toolkits-cant-do). Drawing it inside the window is only allowed if the desktop refuses that surface.
+A toolkit that draws menus inside the window, as egui does, is no excuse. The app then opens the menu as a surface of its own, see [the table](#what-the-toolkits-can-and-cant-do). Drawing it inside the window is only allowed if the desktop refuses that surface.
 
 **M8. Submenus open on a click, not only when the pointer rests on them.** Waiting for a menu is slow, and a shaky hand loses it again.
 
@@ -344,29 +344,57 @@ These rules are for questions in which the system asks whether an app may do som
 
 **P7. No other window can cover the question, and the app that asks can't press its buttons.** The wait from P1 starts again when the question moves or comes back to the front. On-screen keyboards and other aids keep working.
 
-## What the toolkits can't do
+## Stages of a new app
 
-The Workspace shell uses GTK 4 without libadwaita. Filespace uses egui.
+**V1. Every app is written in Rust with egui before its first release.** One language and one toolkit for all apps means that a part built once, such as the header bar, works everywhere.
 
-| Rule | GTK 4 | egui |
+**V2. A new app starts in Rust with egui if that is practical.** Otherwise its alpha may use JavaScript and GTK 4, to try out ideas quickly. That is only for the first alpha of a brand-new app. Later versions of an app never go back to JavaScript.
+
+**V3. In the beta, a JavaScript app becomes a Rust app.** The beta ends when no JavaScript and no GTK is left.
+
+**V4. A release candidate only gets fixes.** It gets no new features, not even small ones.
+
+**V5. The rules in this document count from the first alpha.** An alpha may lack features. But a control that breaks a rule gets copied into the Rust version, and people get used to it.
+
+## What the toolkits can and can't do
+
+egui is for every app that gets released, GTK 4 only for alphas. The table comes from reading the code of egui 0.36.2 and GTK 4.24, not from trying each point. "Own code" means that the app has to do it, best in a part that all apps share.
+
+egui can keep nearly all rules. These are the gaps that own code in an app doesn't easily close:
+
+- **Text from right to left**, such as Arabic and Hebrew, doesn't work, also not in 0.38.1.
+- **Menus outside the window** need the code from [filespace#141](https://github.com/workspace-desktop/filespace/pull/141), see M7 below.
+- **Dialogs can't be attached to their window.** Draw them inside the window instead.
+
+New apps should start with egui 0.38.1 and not with 0.36.2. It adds arrow keys in menus, the missing roles for screen readers, the fonts of the system and color emoji. It also fixes windows on Wayland that redraw without a pause while a text field is in use. Check first that it builds with the Rust version of every system we support.
+
+| Rule | egui | GTK 4 |
 | --- | --- | --- |
-| H3, order | `Gtk.HeaderBar` puts its title in the center. Put an own title at the start and an empty one in the center | All drawn by hand, no limit |
-| H9 to H11, moving the window | `Gtk.HeaderBar` and `Gtk.WindowHandle` handle dragging and double clicks. The free area needs an own empty widget | `ViewportCommand::StartDrag` moves the window. The areas have to be built |
-| H11, window menu | GTK asks the compositor to show it. Workspace's own compositor doesn't answer that yet | egui has no command for it. The app has to draw the menu itself |
-| H10, buttons that move the window | Built in. A button counts when it is released, and the bar takes over once the pointer moves | The app has to notice the pull, start the move and drop the click |
-| H18 and H19, mirrored window | GTK only moves the window buttons, with the setting `gtk-decoration-layout`. The app has to put the rest in the other order | Filespace already follows the side of the window buttons. The rest is drawn by hand, so the order is free |
-| T7 to T10, overview and pinned tabs | libadwaita has both. Without it, they have to be built | Have to be built. Filespace can lock a tab already, which is close to T9 |
-| M9 and M10, place of the menu | An app can hand its menu to the desktop, and GTK hides it in the window if the setting `gtk-shell-shows-menubar` is on. Workspace has to read and draw it | The app has to hand out its menu with its own code |
-| N1 and N2, sizes | A window grows by itself if a page needs more. Put pages into a `Gtk.ScrolledWindow`. A `Gtk.Stack` with `hhomogeneous` keeps room for the widest text | Give the control a fixed smallest size, measured from its longest text |
-| H13 to H17, narrow windows | A window can't get smaller than its content asks for, and plain GTK 4 has no breakpoints. They are in libadwaita. The shell needs a small shared container that reports its width and allows less | The width is known in every frame, so this is ordinary code |
-| M13, submenus | `Gtk.PopoverMenu` can do both, with the flags `NESTED` for beside and `SLIDING` for in place. The app has to measure the room and choose | Beside is built in. In place needs own code |
-| F6 to F8, settings | `Gtk.FlowBox` for the icons. Plain GTK has no box that puts groups side by side only if there is room, so this needs the same container as H13 | The width is known in every frame, so this is ordinary code |
-| M7, menus past the window | Works, a popover is a surface of its own | Not built in: egui draws menus inside the window and squeezes them. Never leave it like that. [filespace#141](https://github.com/workspace-desktop/filespace/pull/141) gives a menu a surface of its own on Wayland and X11, and other apps should use the same code. Its drop-down lists still stay in the window |
-| S1 to S3, scroll bars | Turn off the `gtk-overlay-scrolling` setting, set sizes in CSS | `ScrollStyle` has all the sizes |
-| H20, own buttons | No ready part for this in GTK 4. A box with buttons, filled from a saved list of command names | The same, drawn from a saved list. The commands have names in the code already |
-| S7, free space in lists | None of the shell's lists has a menu for its background so far | Filespace already has the menu for free space, but its rows touch each other. The rows have to be drawn a little smaller than their places |
-| C4, names for screen readers | Built in for most widgets. Icon buttons need a name | Controls painted by hand have no name until the code sets one with `widget_info` |
-| P1 to P7, permission questions | Waiting and P7 belong in the compositor, see [workspace#168](https://github.com/workspace-desktop/workspace/issues/168) | Doesn't apply, the system asks |
+| H3, order | All drawn by hand, no limit | `Gtk.HeaderBar` puts its title in the center. Put an own title at the start and an empty one in the center |
+| H6, tooltips with the keyboard | Own code. A dimmed control has to stay reachable with Tab | Own code. The documentation promises it, but the code doesn't do it |
+| H9 to H11, moving the window | `ViewportCommand::StartDrag` moves the window. The areas have to be built | `Gtk.HeaderBar` and `Gtk.WindowHandle` do it. The free area needs an own empty widget |
+| H10, buttons that move the window | A little own code starts the move. egui drops the click by itself after 6 points | Built in |
+| H11, double click | Always 0.3 s, unless the app reads the setting of the desktop and passes it on | Built in, with the time of the desktop |
+| H11, window menu | With the mouse, winit can ask the compositor for it. With the keyboard, the app needs its own menu | The same. Workspace's own compositor doesn't answer the request yet |
+| H13, text at 200% | `zoom_factor` makes everything larger. Reading the setting of the desktop is own code | Follows the setting of the desktop |
+| H13 to H17, narrow windows | The width is known in every frame, so this is ordinary code | A window can't get smaller than its content asks for, and plain GTK 4 has no breakpoints. This needs an own container that reports its width |
+| H18 and H19, mirrored window | Drawn by hand, so the order is free. Filespace already follows the side of the window buttons | Only moves the window buttons, with the setting `gtk-decoration-layout`. The rest is own code |
+| H20, own buttons | Own code, drawn from a saved list of commands | The same |
+| T7 to T10, overview and pinned tabs | Own code. Filespace can lock a tab already, which is close to T9 | libadwaita has both. Without it, own code |
+| M7, menus past the window | egui draws menus inside the window and squeezes them. Never leave it like that. filespace#141 gives a menu a surface of its own on Wayland and X11. The code is only in Filespace so far, so it has to become a shared part. Its drop-down lists still stay in the window | Built in |
+| M9 and M10, place of the menu | The app has to hand out its menu with its own code | An app can hand its menu to the desktop. Workspace has to read and draw it |
+| M13, submenus | Beside is built in, in place is own code. In 0.36.2, arrow keys don't work in menus, and Escape closes all levels at once | `Gtk.PopoverMenu` can do both, with the flags `NESTED` and `SLIDING`. The app has to choose |
+| F6 to F8, settings | The width is known in every frame, so this is ordinary code | `Gtk.FlowBox` for the icons. The groups need the same container as H13 |
+| K5, one stop for Tab | Own code | Built in for lists, own code for toolbars |
+| K6, focus ring | Own code | Built in, 2 px |
+| K7, focus goes back | Own code. A dialog doesn't take the focus when it opens either | Built in for popovers |
+| S1 to S3, scroll bars | `ScrollStyle` has the sizes. Space that stays empty without a bar is own code | The normal sizes already fit. Turn off `gtk-overlay-scrolling` and show the bars always |
+| S6, letting go elsewhere | Partly built in. A press that lasts longer than 0.8 s doesn't count as a click, so buttons need own code | Built in |
+| S7, free space in lists | Filespace already has the menu for free space, but its rows touch each other. Draw them a little smaller than their places | Own code. None of the lists in Workspace has it so far |
+| N1 and N2, sizes | Windows keep their size. Give a control a fixed smallest size, measured from its longest text | A window grows by itself if a page needs more, so put pages into a `Gtk.ScrolledWindow`. A `Gtk.Stack` with `hhomogeneous` keeps room for the widest text |
+| C4, names for screen readers | Controls painted by hand need a name from `widget_info`. 0.36.2 also has no roles for menus, tabs, lists and dialogs | Built in for most widgets. Icon buttons need a name |
+| C5, less motion | A little own code that reads the setting | Built in, but some movements of the theme take 300 ms and have to be shortened |
+| P1 to P7, permission questions | Doesn't apply, the system asks | Waiting and P7 belong in the compositor, see [workspace#168](https://github.com/workspace-desktop/workspace/issues/168) |
 
 Some apps draw no header bar of their own. The plain bar that Workspace draws for them can't follow H1 and H4, because the desktop doesn't know their controls. See [decisions.md](decisions.md).
 
