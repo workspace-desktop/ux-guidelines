@@ -73,11 +73,11 @@ The `AGENTS.md` of Workspace says that chosen, pressed and hovered controls look
 
 ## 9. Which license for this repository?
 
-**Recommendation:** CC BY 4.0. Everyone may use and change the text if they name the source. Text under it can be used in Workspace, which is GPLv3, and in Filespace, which is Apache 2.0. CC BY-SA 4.0 would force changed versions to stay under the same license, but then its text doesn't fit into Filespace. This is not legal advice.
+Decided: CC BY 4.0. Everyone may use and change the text if they name the source. It fits into Workspace, which is GPLv3, and into Filespace, which is Apache 2.0. The license for the code of the starter kit is still open, see point 19.
 
 ## 10. Make the repository public?
 
-**Recommendation:** Yes, after you agree to the text and a license file is in place. Before that, others can't use it anyway.
+Decided: yes.
 
 ## 11. Does a pinned tab keep its folder?
 
