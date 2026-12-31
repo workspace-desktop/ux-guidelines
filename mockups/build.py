@@ -7,12 +7,12 @@ HERE = pathlib.Path(__file__).resolve().parent
 # Per picture: heading, window width, height to show, settings of the page
 PICTURES = {
     "header-files": [
-        ("Wide window, 1000 px", 1000, 300, "app=files&grab=1"),
+        ("Wide window, 1000 px", 1000, 402, "app=files&grab=1"),
         ("Narrow window, 480 px, with the main menu open", 480, 490, "app=files&grab=1&menu=main"),
     ],
     "header-settings": [
-        ("Wide window, 800 px", 800, 300, "app=settings&grab=1"),
-        ("Narrow window, 480 px", 480, 300, "app=settings&grab=1"),
+        ("Wide window, 800 px", 800, 402, "app=settings&grab=1"),
+        ("Narrow window, 480 px", 480, 402, "app=settings&grab=1"),
     ],
     "permission": [
         ("First 500 ms: nothing reacts", 480, 402, "app=ask&state=wait"),

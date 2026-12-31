@@ -8,11 +8,13 @@ These rules are for Workspace and its apps, such as Settings, Workspace Monitor 
 
 ## Principles
 
-1. Show what people do most. Keep everything else one visible click away.
-2. A narrow window moves features to another place and never drops them.
-3. Everything works with the mouse alone and with the keyboard alone.
-4. Color is never the only sign.
-5. A mistake can be undone, and an accident never counts as an answer.
+1. Nothing is a secret. People don't use what they can't see, and many never try the keys on their keyboard. A key or a gesture is an extra, never the only way.
+2. Show what people do most. Keep everything else one visible click away.
+3. The same thing is in the same place in every app.
+4. A narrow window moves features to another place and never drops them.
+5. Everything works with the mouse alone and with the keyboard alone.
+6. Color is never the only sign.
+7. A mistake can be undone, and an accident never counts as an answer.
 
 ## Header bars
 
@@ -30,12 +32,12 @@ The striped part is the grab area from H9.
 
 **H3. The order is always the same.** From the start of the row to its end:
 
-1. Sidebar button, then a search that only filters the sidebar
-2. Back and forward, if there is no second row
-3. Tabs with the button for a new tab, a page switcher, or the title
-4. Grab area
-5. Actions, the most used one first
-6. Search
+1. Sidebar button
+2. Search for the whole app, see L1
+3. Back and forward, if there is no second row
+4. Tabs, the tab button from T7 and the button for a new tab. Apps without tabs have a page switcher or the title here
+5. Grab area
+6. Actions, the most used one first
 7. Main menu
 8. Window buttons
 
@@ -43,7 +45,7 @@ People find a control by its place before they read its icon. The grab area is i
 
 **H4. The bar is 42 px high and its buttons are 34 px high.** Then windows next to each other line up, and the shell already uses these sizes. Both grow with the text size.
 
-**H5. An icon stands alone only if it is one of these: back, forward, up, search, add, close, sidebar, main menu, window buttons.** Other actions show an icon and a word. Few icons are understood without one.
+**H5. An icon stands alone only if it is one of these: back, forward, up, search, add, close, pin, sidebar, main menu, more, window buttons.** Other actions show an icon and a word. Few icons are understood without one.
 
 **H6. Every control in the bar has a tooltip with its name and its shortcut. It also appears when the control gets the keyboard focus.** That explains the icons and teaches the shortcuts. A dimmed control says there what is missing, such as "Choose a file first".
 
@@ -55,16 +57,17 @@ People find a control by its place before they read its icon. The grab area is i
 - Progress and messages. They come and go and would move the controls.
 - Actions that can't be undone. People click here fast and often. Such an action goes in the second row or next to the thing it changes, and it asks first.
 - Settings that people change once. They take space from things people need daily.
+- A search or filter for only the open page. See the part about search for its place.
 
 **H8. Controls don't move or vanish when the selection changes.** What can't be used now is dimmed and stays in place, so people don't hit the wrong button. The controls may change when people switch to another page or tab.
 
 ### Where you grab the window
 
-**H9. There is always a free area of at least 48 px across the full height of the bar.** Nothing covers it, not even many tabs. Without it, a full bar leaves nowhere to hold the window. In a split window, one such area for the whole bar is enough. No source names a size, so 48 px is our own number, twice the smallest target that WCAG allows.
+**H9. There is always a free area of at least 48 px across the full height of the bar.** Nothing covers it, not even many tabs. Buttons move the window too, see H10, but most people don't know that, and tabs only move themselves. In a split window, one such area for the whole bar is enough. No source names a size, so 48 px is our own number, twice the smallest target that WCAG allows.
 
-**H10. The title and the gaps move the window too.** People try the title first. A single tab looks and works like a title. With two or more tabs, dragging a tab moves the tab.
+**H10. The title, the gaps and the buttons move the window too.** If someone holds a button and pulls, the window moves and the button does nothing. GNOME apps do this, and it makes nearly the whole bar a handle. Tabs, text fields and sliders keep their own dragging. A single tab looks and works like a title.
 
-**H11. In these places, a double click maximizes or restores the window, and a right click opens the window menu.** It has Move, Resize, Minimize, Maximize and Close, so nobody needs to drag. The keyboard opens it too. A right click on a tab opens the menu of the tab, even if there is only one.
+**H11. In these places, a double click maximizes or restores the window, and a right click opens the window menu.** It has Move, Resize, Minimize, Maximize and Close, so nobody needs to drag. Next to Move it says "Super+drag", because that works anywhere in the window and nobody can guess it. The keyboard opens the menu too. A right click on a tab opens the menu of the tab, even if there is only one.
 
 **H12. In a maximized window, controls react up to the edge of the screen.** If Close is the last button, a click in the very corner closes the window. The edge stops the pointer, so these are the easiest targets on the screen.
 
@@ -75,28 +78,48 @@ People find a control by its place before they read its icon. The grab area is i
 **H14. The bar gives up space in this order:**
 
 1. Free space shrinks, down to the grab area.
-2. Tabs shrink from 210 to 120 px, and a search field from 200 to 140 px. A long title ends in three dots and has a tooltip.
-3. Tabs that don't fit go into a list. A button with the number of tabs opens it. At least three tabs stay.
-4. A page switcher becomes a button with the name of the page.
-5. The search field becomes a button. The field then opens in the second row, in place of what is there. A search that filters the sidebar moves into the sidebar.
+2. Tabs shrink from 210 to 120 px, and search fields a little too. A long title ends in three dots and has a tooltip.
+3. The search field for the whole app becomes a button in the same place.
+4. Tabs leave the row until two are left. The tab button from T7 shows all of them. Pinned tabs stay.
+5. A page switcher becomes a button with the name of the page.
 6. Actions move to the top of the main menu, the last one first. They keep their icon, their word and their shortcut.
-7. New tab and forward move there too. Then only the open tab stays, next to the button from step 3.
+7. New tab and forward move there too. Then only the open tab stays, and pinned tabs leave last.
 
-Things that shrink go before things that leave. Actions never turn into icons without words, because people would have to guess. The second row follows the same order, and its path field shrinks first.
+Things that shrink go before things that leave, and tabs leave before actions, because the tab button is right there. Actions never turn into icons without words, because people would have to guess. The second row follows the same order, and its path field shrinks first. If its search becomes a button, the field opens in place of the row.
 
-**H15. These never leave the window:** window buttons, grab area, main menu, sidebar button, back, the open tab or title, and the buttons that open the lists from H14. Without them, people can't find the rest.
+**H15. These never leave the window:** window buttons, grab area, sidebar button, search for the whole app, back, the open tab or title, the tab button and the main menu. Without them, people can't find the rest. The main menu may be somewhere else, see M9.
 
-**H16. Navigation and actions don't move to the bottom when the window gets narrow.** That is for thumbs, and people would have to look for them in a new place. A bar that is always at the bottom is fine, such as the controls of a music player.
+**H16. The controls of the header bar don't move to the bottom when the window gets narrow.** That is for thumbs, and people would have to look for them in a new place. The bottom bar has its own controls at every width.
 
 **H17. The width of the window decides, not the width of the screen.** Otherwise a small window on a large screen keeps the wide layout.
 
 ![The header bar of Settings in a wide and in a narrow window](mockups/header-settings.png)
 
-This is how Settings could use its bar. In the narrow window, the sidebar button opens the list of pages with its search.
+This is how Settings could use its bar.
+
+## Bottom bar
+
+**B1. An app that shows lists, files or long pages has a bottom bar. It is 38 px high and always visible.** It gives a visible place to things that would otherwise be only a key or a menu entry. An app such as Settings, which has nothing to put there, has none.
+
+**B2. The order is always the same:** the filter, then information such as the number of items, then the buttons "Top" and "Bottom", then controls for the view such as the size of icons. All of it is about the page above it, so people look for it there.
+
+**B3. Everything in it is also in the main menu.** The bottom edge of a window can be below the edge of the screen.
+
+**B4. In a narrow window, the information gets shorter first, then the filter shrinks to 120 px.** The buttons stay with their words.
+
+## Search and filter
+
+**L1. The search for the whole app is always at the top left, next to the sidebar button. Ctrl+K opens it.** People learn one place and can count on it in every app. The list of results opens right below it.
+
+**L2. It finds everything the app has: pages, places, open tabs, files, settings and commands.** Each result says what it is. A command runs right from the list, so people can find it without knowing its menu.
+
+**L3. A search for less than the whole app says what it searches, such as "Search this folder".** It is at the end of the second row. A bare "Search" there would look like the one from L1.
+
+**L4. A filter shortens the list that is already open. It is at the start of the bottom bar, and Ctrl+F goes there.** In a text, "Find in file" has this place. While a filter is on, the bar says how many items it shows, such as "3 of 17", and has a button to clear it. Otherwise people think their files are gone.
 
 ## Tabs and sidebars
 
-**T1. With two or more tabs, every tab shows its close button all the time.** Buttons that appear only under the pointer are easy to miss.
+**T1. With two or more tabs, every tab shows its close button all the time.** Buttons that appear only under the pointer are easy to miss. Pinned tabs have none, see T8.
 
 **T2. Everything that dragging a tab can do is also in its right-click menu and in the main menu.** Dragging is hard or impossible for some people.
 
@@ -108,9 +131,17 @@ This is how Settings could use its bar. In the narrow window, the sidebar button
 
 **T6. A line between two panes can be grabbed over a width of at least 8 px, even if it looks thinner.** A thin line alone is hard to hit. When it has the focus, the arrow keys move it.
 
+**T7. Next to the tabs is a button with the number of tabs. It opens an overview of all of them.** The overview shows a picture and the name of each tab, and has a search, a close button, a pin button and a button for a new tab. It helps with many tabs, and in a narrow window it is the way to those that don't fit. The button is there from the second tab on.
+
+**T8. A tab can be pinned.** Pinned tabs come first, are narrower and show a pin. They have no close button, because people pin what they want to keep. They are still there after a restart. Pinning is in the right-click menu, in the main menu and in the overview.
+
+**T9. A pinned tab keeps its page.** If someone opens another folder from it, a new tab opens. Otherwise the pinned folder would be gone after one click.
+
+**T10. A pinned tab shows only an icon if the icons in this app differ, such as those of websites. Otherwise it shows a short name.** In a file manager, every tab would show the same folder.
+
 ## Menus and commands
 
-**M1. The main menu lists every command of the app.** It is the one place where people can look up what the app can do. A search for commands is a good addition, but doesn't replace the list.
+**M1. The main menu lists every command of the app.** It is the one place where people can look up what the app can do. The search from L2 finds the same commands, but it only helps people who know what to look for.
 
 **M2. Up to 15 entries stay in one list. A longer menu is split into groups such as File, Edit, View and Tools, one level deep.** Submenus inside submenus are hard to reach with a mouse. A group also has at most 15 entries. If it gets longer, make another group.
 
@@ -125,6 +156,12 @@ This is how Settings could use its bar. In the narrow window, the sidebar button
 **M7. A menu can reach past the edge of its window. It scrolls only if it is taller than the screen.** If the toolkit can't do that, the menu scrolls inside the window, and its scroll bar is always visible. Otherwise a small window hides commands.
 
 **M8. Submenus open on a click, not only when the pointer rests on them.** Waiting for a menu is slow, and a shaky hand loses it again.
+
+**M9. The person chooses where the main menu is: as a button in the header bar, as a menu bar in the window, or as a menu bar at the top of the screen.** One setting changes it for all apps, and a desktop profile such as Infinite Loop can set it. The button is the default, because it takes no extra row. All three show the same menu.
+
+**M10. An app describes its menu once, and the desktop or the toolkit draws it.** Then the three places can't differ. If nothing at the top of the screen shows the menu, the app shows it itself, so it never gets lost.
+
+**M11. If the menu isn't in the header bar, a button with three dots takes its place as soon as something doesn't fit.** It has the things from H14, step 6 and 7. Otherwise they would be gone from the window.
 
 ## Features and settings
 
@@ -146,7 +183,7 @@ This is how Settings could use its bar. In the narrow window, the sidebar button
 
 **K3. The first shortcut of an action uses keys that every keyboard has in the same way.** These are letters, digits, arrows, comma, period, plus and minus together with Ctrl, Shift or Alt. Tab, Enter, Space, Backspace, Delete and Escape also work alone. Characters such as `[` and `/` need extra keys on a German keyboard. Super belongs to the desktop.
 
-**K4. Long lists have visible commands for "Go to top" and "Go to bottom" in the main menu.** People without the Home and End keys need them too.
+**K4. Long lists and pages have buttons that jump to the top and to the bottom.** They are in the bottom bar and have words. Home and End do the same, but few people use them.
 
 **K5. Tab reaches every control in reading order. A toolbar, a row of tabs, a sidebar or a list is one stop, and the arrow keys move inside it.** Otherwise people press Tab dozens of times to get to the content.
 
@@ -154,7 +191,9 @@ This is how Settings could use its bar. In the narrow window, the sidebar button
 
 **K7. When a menu, a dialog or an open sidebar closes, the focus goes back to where it was.** Otherwise the next key goes somewhere unexpected.
 
-**K8. One page lists all shortcuts and lets people change them. The main menu opens it.** Hands and keyboards differ.
+**K8. One page lists all shortcuts and lets people change them. The main menu opens it.** Hands and keyboards differ. The page also lists what the mouse can do, such as Super+drag and holding a button to move the window.
+
+**K9. A way that people can't see is named next to the way they can see.** The menu says "Move" and next to it "Super+drag", and a tooltip names the shortcut. That is how people find out.
 
 ## Scroll bars and click areas
 
@@ -229,6 +268,9 @@ The Workspace shell uses GTK 4 without libadwaita. Filespace uses egui.
 | H3, order | `Gtk.HeaderBar` puts its title in the center. Put an own title at the start and an empty one in the center | All drawn by hand, no limit |
 | H9 to H11, moving the window | `Gtk.HeaderBar` and `Gtk.WindowHandle` handle dragging and double clicks. The free area needs an own empty widget | `ViewportCommand::StartDrag` moves the window. The areas have to be built |
 | H11, window menu | GTK asks the compositor to show it. Workspace's own compositor doesn't answer that yet | egui has no command for it. The app has to draw the menu itself |
+| H10, buttons that move the window | Built in. A button counts when it is released, and the bar takes over once the pointer moves | The app has to notice the pull, start the move and drop the click |
+| T7 to T10, overview and pinned tabs | libadwaita has both. Without it, they have to be built | Have to be built. Filespace can lock a tab already, which is close to T9 |
+| M9 and M10, place of the menu | An app can hand its menu to the desktop, and GTK hides it in the window if the setting `gtk-shell-shows-menubar` is on. Workspace has to read and draw it | The app has to hand out its menu with its own code |
 | H13 to H17, narrow windows | A window can't get smaller than its content asks for, and plain GTK 4 has no breakpoints. They are in libadwaita. The shell needs a small shared container that reports its width and allows less | The width is known in every frame, so this is ordinary code |
 | M7, menus past the window | Works, a popover is a surface of its own | Not built in. Menus scroll inside the window until [filespace#117](https://github.com/workspace-desktop/filespace/issues/117) is solved |
 | S1 to S3, scroll bars | Turn off the `gtk-overlay-scrolling` setting, set sizes in CSS | `ScrollStyle` has all the sizes |
@@ -241,8 +283,9 @@ Some apps draw no header bar of their own. The plain bar that Workspace draws fo
 
 1. Make the window 480 px wide. Can you still reach everything?
 2. Open 20 tabs. Can you still grab the window?
-3. Take a gray screenshot. Can you tell what is chosen and what is wrong?
-4. Put the mouse away. Then put the keyboard away. Does everything work both times?
-5. Set the text to 200% in a window of 960 × 720 px. Is anything cut off?
-6. Find each new command in the main menu.
-7. For a permission question, press Enter and click quickly while it opens. Nothing may happen.
+3. Is there anything that only a key, a gesture or a hidden button can do?
+4. Take a gray screenshot. Can you tell what is chosen and what is wrong?
+5. Put the mouse away. Then put the keyboard away. Does everything work both times?
+6. Set the text to 200% in a window of 960 × 720 px. Is anything cut off?
+7. Find each new command in the main menu and with the search at the top left.
+8. For a permission question, press Enter and click quickly while it opens. Nothing may happen.

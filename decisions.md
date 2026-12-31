@@ -2,19 +2,36 @@
 
 The [guidelines](guidelines.md) already assume the recommendation of each point. An answer like "1 yes, 4 no" is enough.
 
-You can try points 2, 3, 4, 5, 6 and 8 in the [example apps](mockups/example-apps.html). Download the file and open it in a browser.
+You can try points 2, 4, 5, 6, 8, 11 and 12 in the [example apps](mockups/example-apps.html). Download the file and open it in a browser.
+
+## Decided on 2026-12-31
+
+- The main menu can be a button, a menu bar in the window or a menu bar at the top of the screen. (M9)
+- Tabs shrink first, then buttons leave. (H14)
+- Scroll bars aren't thin. (S1, S2)
+- Holding a button and pulling moves the window. (H10)
+- Tabs have an overview and can be pinned. (T7, T8)
+- The search for the whole app is at the top left in every app. (L1)
+- Apps have a bottom bar with the filter and the jump buttons. (B1, B2)
+- Nothing is a secret. (Principle 1, K9)
+
+The points below keep their numbers.
 
 ## 1. Same height for all header bars?
 
 **Recommendation:** Yes, 42 px, as in the shell. Filespace goes from 46 to 42 px. Its buttons are 34 px high already and still fit. The other way round works too, but more windows would have to change.
 
-## 2. One main menu with every command?
+## 2. Where is the main menu at first?
 
-**Recommendation:** Yes, and no menu bar with File, Edit and View across the window. The menu button before the window buttons opens a list with these groups. A menu bar would show the groups all the time, but it takes a row of its own or fills the header bar. In Filespace this is real work: it has 138 commands, and its main menu has 11 entries.
+Decided: people can choose between the three places.
 
-## 3. Scroll bars always visible?
+**Recommendation for the rest:** One setting for all apps, not one per app. The button is the default, and Infinite Loop turns on the bar at the top of the screen. In Filespace, the menu itself is real work: the app has 138 commands, and its main menu has 11 entries.
 
-**Recommendation:** Yes, as the default in every app. [workspace#178](https://github.com/workspace-desktop/workspace/issues/178) asks for an option that turns this on. It would become an option that turns it off.
+## 3. Can people turn wide scroll bars off?
+
+Decided: they are wide and always visible.
+
+**Recommendation for the rest:** Keep one setting for the whole desktop that makes them thin, for people with small screens. It is off. [workspace#178](https://github.com/workspace-desktop/workspace/issues/178) would become that setting.
 
 ## 4. Smallest window size?
 
@@ -50,10 +67,28 @@ The `AGENTS.md` of Workspace says that chosen, pressed and hovered controls look
 
 **Recommendation:** Yes, after you agree to the text and a license file is in place. Before that, others can't use it anyway.
 
+## 11. Does a pinned tab keep its folder?
+
+**Recommendation:** Yes. Opening another folder from it opens a new tab. Filespace has "Lock Tab" for this today. Pinning would include it, and locking alone could stay for tabs that shouldn't be first.
+
+## 12. Three searches in the file manager?
+
+The top left searches the whole app, the second row searches this folder, and the bottom bar filters the list.
+
+**Recommendation:** Start with all three, each with a name that says what it searches. "Search this folder" also looks into the folders inside, the filter doesn't. If people still mix them up, the filter can take over with a button "Also in subfolders", as Filespace does today with "Expand".
+
+## 13. What belongs into API 2 for the global menu bar?
+
+I take API 2 to be the next version of the extension API, which is 1 today. [workspace#177](https://github.com/workspace-desktop/workspace/issues/177) collects ideas for it.
+
+**Recommendation:** An extension gets the menu of the window in front as a list of entries with name, shortcut, state and submenus, hears about changes, and can run an entry. It doesn't need to know which toolkit the app uses. Workspace reads the two ways that Linux apps already use, the one of GTK and the one of KDE, so other apps work too. The bar of Infinite Loop is the first user. Without a menu from the app, it keeps showing Minimize, Maximize and Close as it does today.
+
+A menu can contain private things, such as names of recent files. So an extension should need a permission for it.
+
 ## Where I would push back
 
-**"Header bars that do stuff" has a limit.** If tabs and buttons fill the whole bar, nobody can grab the window. That is why H9 keeps 48 px free, even if a tab gets shorter for it.
+**A full header bar still needs a free spot.** I first wrote that nobody can grab a window whose bar is full. That was wrong, because pulling on a button works. I would still keep the 48 px from H9. Pulling on a button is one of those things people can't see, and tabs only move themselves.
 
-**"Never hide anything" doesn't work word for word.** If all 138 commands of Filespace had a button, nobody would find the important ones. The guidelines keep the part that matters: nothing gets removed, frequent things are visible, and the rest is in one complete list.
+**"No secrets" doesn't mean a button for everything.** With 138 buttons in Filespace, nobody would find the important ones. The guidelines keep the part that matters: frequent things have a button, everything is in one complete list, and the search at the top left finds it.
 
-**Bars and buttons that always stay visible cost space.** Permanent scroll bars take at least 12 px per list. I think that is worth it on a desktop, and people who disagree get the option from point 3.
+**Bars and buttons that always stay visible cost space.** Permanent scroll bars take at least 12 px per list. I think that is worth it on a desktop, and point 3 is the way out for people who disagree.

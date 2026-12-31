@@ -8,11 +8,12 @@ Where the [guidelines](guidelines.md) come from. All pages were read on 2026-12-
 | --- | --- | --- | --- | --- |
 | Amount in the header bar | Several groups, people can change them | A small number of controls | Text on most buttons, the rest overflows | Apple, with words from KDE. A desktop has the room |
 | Full list of commands | Menu bar with every command | Main menu for the app itself, second menu for the page | Main menu up to about 15 entries, otherwise a menu bar | Apple's complete list in GNOME's place, with KDE's limit |
-| Place of the main menu | Top of the screen | Above the sidebar, or at the end | On the toolbar | Always before the window buttons |
+| Place of the main menu | Top of the screen | Above the sidebar, or at the end | On the toolbar, or a menu bar | People choose, see M9. As a button, it is before the window buttons |
 | Narrow window | Overflow menu, the sidebar folds away | The page switcher moves to the bottom, other controls can too | Toolbar moves to the bottom, no status bar | Apple. The bottom is for phones |
 | Where design starts | Large displays, for the Mac | The smallest screen | The desktop. Phones get a layout of their own | Apple and KDE |
 | Icons and words | Icons | One of the two, not both | Words on most buttons | KDE, until space runs out |
 | Shortcuts in right-click menus | Leave them out | Not mentioned | Not mentioned | Show them, see M6 |
+| Search | In the toolbar or the sidebar | A button that opens a search bar | Not compared | Always at the top left. The same place in every app was more important to us |
 | Commands in right-click menus that can't be used | Hide | Not mentioned | Not mentioned | Apple |
 | Closing tabs | Not mentioned | Entry in the right-click menu | Visible close buttons | Both, see T1 and T2 |
 | Scroll bars | Usually appear while scrolling | Not mentioned | Not mentioned | None of them, see S1 |
@@ -43,7 +44,7 @@ Pages: [header bars](https://developer.gnome.org/hig/patterns/containers/header-
 - A header bar holds navigation, the title or a page switcher, and menus in one row. Some of it stays empty, so people can move the window. [H2, H9]
 - Every control in a header bar has a tooltip. [H6]
 - Design starts with the smallest screen, and phones count. A page switcher moves to the bottom edge in a narrow window. [We don't follow this, see H16]
-- Search is hidden until someone opens it. [We only do this when space runs out, see H14]
+- Search is hidden until someone opens it. [We don't follow this, see L1]
 - Menus don't have submenus inside submenus. [M2]
 - Actions don't depend on hovering or on a double click alone. [S5]
 - Undo is better than asking. Enter doesn't trigger an action that destroys something. [Q1, Q4]
@@ -85,6 +86,9 @@ The W3C also describes how controls work with the keyboard, in the [ARIA pattern
 ## Toolkits
 
 - GTK: [`GtkWindowHandle`](https://docs.gtk.org/gtk4/class.WindowHandle.html) moves the window and handles double and right clicks. The setting [`gtk-overlay-scrolling`](https://docs.gtk.org/gtk4/property.Settings.gtk-overlay-scrolling.html) turns floating scroll bars off for a whole app.
+- GTK buttons [count when they are released](https://gitlab.gnome.org/GNOME/gtk/-/blob/main/gtk/gtkbutton.c). [`GtkWindowHandle`](https://gitlab.gnome.org/GNOME/gtk/-/blob/main/gtk/gtkwindowhandle.c) starts to move the window as soon as the pointer has moved a few pixels. That is why pulling on a button in a header bar moves the window. [H10]
+- Global menus: GTK apps can hand their menu to the desktop with a request in the [GTK shell protocol](https://gitlab.gnome.org/GNOME/gtk/-/blob/main/gdk/wayland/protocol/gtk-shell.xml). The setting [`gtk-shell-shows-menubar`](https://docs.gtk.org/gtk4/property.Settings.gtk-shell-shows-menubar.html) tells the app that the desktop shows it. KDE has its own [app menu protocol](https://invent.kde.org/libraries/plasma-wayland-protocols/-/blob/master/src/protocols/appmenu.xml), which points to a menu in the dbusmenu format. The tray of Workspace already reads that format. [M9, M10]
+- libadwaita: [`AdwTabOverview`](https://gnome.pages.gitlab.gnome.org/libadwaita/doc/main/class.TabOverview.html) shows all tabs with pictures and has a search. [`AdwTabButton`](https://gnome.pages.gitlab.gnome.org/libadwaita/doc/main/class.TabButton.html) shows the number of tabs and opens it. [Pinned tabs](https://gnome.pages.gitlab.gnome.org/libadwaita/doc/main/method.TabView.set_page_pinned.html) come first, show only an icon and can't be closed by default. [T7 to T10]
 - egui: [`ViewportCommand`](https://docs.rs/egui/latest/egui/viewport/enum.ViewportCommand.html) has `StartDrag`. [`ScrollStyle`](https://docs.rs/egui/latest/egui/style/struct.ScrollStyle.html) sets the size of scroll bars and whether they float.
 
 ## Our own numbers
@@ -94,6 +98,7 @@ No source gives these. They are a starting point, and trying them on a real scre
 | Number | Why |
 | --- | --- |
 | 42 px bar, 34 px buttons | The Workspace shell uses them already |
+| 38 px bottom bar | Filespace uses it already |
 | 48 px grab area | Twice the smallest target of WCAG |
 | 960 × 720 px for text at 200% | Twice the smallest window, and it fits on small laptops |
 | 2 s until the wait of a permission question ends | Four times the normal wait. Without an end, a shaky hand could never answer |
