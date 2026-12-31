@@ -1,0 +1,188 @@
+# Decisions for Silas
+
+The [guidelines](guidelines.md) already assume the recommendation of each point. An answer like "1 yes, 4 no" is enough.
+
+You can try points 2, 4, 5, 6, 8, 11, 12, 14, 15, 16, 17 and 18 in the [example apps](mockups/example-apps.html). Download the file and open it in a browser.
+
+## Decided on 2026-12-31
+
+- The main menu can be a button, a menu bar in the window or a menu bar at the top of the screen. The button is the default. A menu bar that only appears under the mouse is rejected, because people would have to guess that it is there. (M9)
+- Tabs shrink first, then buttons leave. (H14)
+- Scroll bars aren't thin. (S1, S2)
+- Holding a button and pulling moves the window. (H10)
+- Tabs can be pinned and have an overview. Its button is always there, right before the main menu. All tabs are in one grid without gaps. (T7, T8)
+- Buttons don't move or change their size, and windows keep theirs. (N1 to N4)
+- Chosen things have no colored line at the edge. (C2)
+- The search for the whole app is a button at the top left in every app. It becomes a text field, and the results fill the window. (L1, L5, L6)
+- Apps have a bottom bar with the filter and the jump buttons. These need no words. (B1, B2, H5)
+- Right-click menus are short, and similar entries share a submenu. It opens beside the menu or in place with a way back. (M5, M12, M13)
+- Menus open in full size and leave the window if they have to. They never scroll inside a small window. (M7)
+- People can change the right-click menu for files. (M15)
+- Settings has no sidebar and no second list of its pages in the header bar. It shows all pages at once and uses the width of the window. (F6 to F9)
+- The window buttons can be on the left. Then the whole frame of the window is mirrored, also the bottom bar. (H18, H19)
+- The sidebar has its own setting with three choices: match the header bar, always on the left or always on the right. (T11)
+- Lists of files have free space between the entries, so people can always right click the background. An entry looks plain until the pointer is on it or it is chosen. (S7)
+- People can place buttons of their own in the row below the header bar and in the bottom bar. (H20)
+- Dialogs can be moved and never lock or dim the window behind them, because people may have to read something there to decide. That goes for permission questions too: a click outside no longer closes them. (Q7, P3)
+- Nothing is a secret. (Principle 1, K9)
+- Every app is written in Rust with egui before its first release. The alpha of a brand-new app may use JavaScript and GTK 4 if Rust isn't practical, the beta moves it to Rust, and a release candidate only gets fixes. (V1 to V4)
+
+The points below keep their numbers.
+
+## 1. Same height for all header bars?
+
+**Recommendation:** Yes, 42 px, as in the shell. Filespace goes from 46 to 42 px. Its buttons are 34 px high already and still fit. The other way round works too, but more windows would have to change.
+
+## 2. Where is the main menu at first?
+
+Decided: people can choose between the three places.
+
+**Recommendation for the rest:** One setting for all apps, not one per app. The button is the default, and Infinite Loop turns on the bar at the top of the screen. In Filespace, the menu itself is real work: the app has 138 commands, and its main menu has 11 entries.
+
+## 3. Can people turn wide scroll bars off?
+
+Decided: they are wide and always visible.
+
+**Recommendation for the rest:** Keep one setting for the whole desktop that makes them thin, for people with small screens. It is off. [workspace#178](https://github.com/workspace-desktop/workspace/issues/178) would become that setting.
+
+## 4. Smallest window size?
+
+**Recommendation:** 480 × 360 px. Two windows then fit next to each other on every laptop. Filespace needs at least 800 × 480 px today, so it can't fill half of a 1366 px screen. Smaller than 480 px is for phones, and we don't design for those. Dialogs may be smaller.
+
+## 5. Should a permission question also wait if you caused it yourself?
+
+[workspace#168](https://github.com/workspace-desktop/workspace/issues/168) leaves out windows that you just opened yourself.
+
+**Recommendation:** Keep that for normal windows, but let permission questions always wait 500 ms. A double click that starts a program would otherwise answer its question with the second click. Reading the question takes longer than the wait. After 2 seconds the wait ends in any case, so nobody gets stuck.
+
+## 6. A second sign for chosen controls?
+
+The `AGENTS.md` of Workspace says that chosen, pressed and hovered controls look different through color only. That clashes with your wish that color is never the only sign.
+
+**Recommendation:** Change that sentence. Controls keep their corner radius, as they do now. A chosen control also gets an outline all around or a check mark. Its text doesn't become bold, because that changes its size. Pressed and hovered can stay a matter of color, because the person is doing it at that moment.
+
+## 7. Capital letters in labels?
+
+**Recommendation:** "New folder" instead of "New Folder" everywhere. That matches the headings in our writing rules, and translators don't need to know English title rules. Filespace mixes both today.
+
+## 8. What about apps without a header bar of their own?
+
+[workspace#158](https://github.com/workspace-desktop/workspace/issues/158) is about these. Workspace can't know which tabs or buttons such an app has.
+
+**Recommendation:** Give them a plain bar of 32 px with the title and the window buttons. This is the only exception to "no empty title bars". A bar without use should at least be small.
+
+## 9. Which license for this repository?
+
+**Recommendation:** CC BY 4.0. Everyone may use and change the text if they name the source. Text under it can be used in Workspace, which is GPLv3, and in Filespace, which is Apache 2.0. CC BY-SA 4.0 would force changed versions to stay under the same license, but then its text doesn't fit into Filespace. This is not legal advice.
+
+## 10. Make the repository public?
+
+**Recommendation:** Yes, after you agree to the text and a license file is in place. Before that, others can't use it anyway.
+
+## 11. Does a pinned tab keep its folder?
+
+**Recommendation:** Yes. Opening another folder from it opens a new tab. Filespace has "Lock Tab" for this today. Pinning would include it, and locking alone could stay for tabs that shouldn't be first.
+
+## 12. Three searches in the file manager?
+
+Decided: the search at the top left finds everything the app is for. In the file manager, it searches the whole computer. (L2)
+
+The second row searches this folder, and the bottom bar filters the list.
+
+**Recommendation:** Start with all three, each with a name that says what it searches. "Search this folder" also looks into the folders inside, the filter doesn't. If people still mix them up, the filter can take over with a button "Also in subfolders", as Filespace does today with "Expand".
+
+The name stays "Search everything". "Search anything" says what people can type, but not where the app looks. The field itself says that, for example "Search this computer".
+
+The search of the whole computer is new work, see [filespace#142](https://github.com/workspace-desktop/filespace/issues/142). Filespace only searches the open folder and the folders inside it today, and I found no index of all files. Without an index, every search has to read all folders again, which can take long on a large drive.
+
+## 13. What belongs into API 2 for the global menu bar?
+
+API 2 is the next version of the extension API. An extension describes what it shows as plain data, the shell draws it, and clicks come back as messages. So an extension can be written in any language. There is a first version from November on the branch `feature/extension-api-v2` of the older repository `Workspace`. Today's `workspace` doesn't have it yet. [workspace#177](https://github.com/workspace-desktop/workspace/issues/177) collects more ideas.
+
+**Recommendation:** An extension gets the menu of the window in front as a list of entries with name, shortcut, state and submenus, hears about changes, and can run an entry. That is plain data too, so it fits API 2, and the extension doesn't need to know which toolkit the app uses. M10 asks apps for the same: they describe their menu once, as data. Workspace reads the two ways that Linux apps already use, the one of GTK and the one of KDE, so other apps work too. The bar of Infinite Loop is the first user. Without a menu from the app, it keeps showing Minimize, Maximize and Close as it does today.
+
+A menu can contain private things, such as names of recent files. So an extension should need a permission for it.
+
+## 14. The short menu for files
+
+Decided: people can change it, "Copy path" is directly in it, and "Delete permanently" is only in the trash, in the main menu and on Shift+Delete. Someone who wants it in the menu for files too can add it there. (M14, M15)
+
+The menu of a folder in Filespace has 19 entries today. The example has 14:
+
+- Open, Open in new tab, Open in new window, Open in split
+- Cut, Copy, Paste, Copy path
+- Rename, Create, Add to, Tools
+- Move to trash, Properties
+
+**Recommendation for the rest:** One choice for files and folders together, as in the example. M16 has a list of what each right-click menu has at first, also for free space, tabs, the sidebar and text. Please check if something you use every day is missing at the top level. "Tools" has the terminal, the scripts and "Change this menu".
+
+## 15. How does the new Settings start?
+
+Decided: no sidebar. All pages are visible at once, as in the old System Preferences of macOS. (F6 to F9)
+
+**Recommendation for the rest:** Settings always opens with all pages, not with the last one. Then people always start from the same place. The window keeps its size on every page. The old macOS changed it on each page, which would break N1.
+
+All 39 pages fit without scrolling into a window of 1000 × 560 px, and the window of Settings is 1040 × 700 px at first. The groups and names can stay as they are. The pages themselves are the larger part of the work, because each one has to use its width.
+
+## 16. Window buttons on the left: what else moves?
+
+Decided: the header bar and the bottom bar are mirrored, and the sidebar has its own setting. Settings already has the choice of the side, under Appearance, and Filespace follows it. Today it only moves the window buttons.
+
+**Recommendation for the rest:**
+
+- Infinite Loop puts the window buttons on the left, because people who choose it expect that. The other profiles keep them on the right.
+- Apps by others can't be mirrored. GTK apps, Firefox and Chromium read the same setting and only move their window buttons.
+
+## 17. How much free space do lists of files get?
+
+Decided: there are gaps between the entries.
+
+**Recommendation for the rest:**
+
+- 6 px between rows, a strip of 32 px next to them and 64 px below the last one. The gaps alone would be too thin to hit every time.
+- A row is 28 px high and the gap comes on top. That is 34 px per file. Filespace uses 30, 36 or 42 px today, depending on the chosen density, so the gap can come out of the row there and no file less fits on the screen. In the densest view, the rows would be 24 px high.
+- A right click on free space keeps the chosen files. Today, Filespace forgets them. With gaps, that would happen by accident more often.
+
+## 18. Which buttons can people place, and where?
+
+Decided: they can place buttons in the row below the header bar and in the bottom bar.
+
+**Recommendation for the rest:**
+
+- The header bar stays the same for everyone. It is the one place that looks alike in all apps.
+- Each app has its own choice, because the commands differ.
+- At first, the bottom bar has no such buttons, and the row below the header bar in the file manager has New folder, Icons or List, and Move to trash.
+
+## 19. How do apps get to Rust and egui?
+
+Decided: every new app is Rust with egui before its first release.
+
+**Recommendation for the rest:**
+
+- Build a shared starter kit in Rust first, with the header bar, the bottom bar, the search, menus outside the window, the focus ring and the settings of the desktop. A new app then looks right from its first day, and JavaScript is rarely needed. The menu code of filespace#141 is a good first piece.
+- The kit goes into this repository, next to the rules, with a small example app in egui. Then one pull request changes a rule, the code for it and the example together, and they can't drift apart. The example app replaces the HTML example once it can show the same things. Apps use the kit as a Git dependency. It can still get its own repository later.
+- Two things have to happen before an app uses the kit. This repository has to be public (point 10), because Filespace and Workspace are public and nobody else could build them otherwise. And the code needs its own license. I recommend Apache 2.0, because it fits into Filespace, which is Apache 2.0, and into Workspace, which is GPLv3. CC BY from point 9 is for text only.
+- Settings, Workspace Monitor, Setup, Check and Shot use JavaScript today, together about 51,000 lines. Settings alone has 38,000. V1 doesn't force them to move at once. I would move Workspace Monitor first, because it is small and shows what the kit lacks. Settings needs new pages for point 15 anyway, so that is the right moment to move it.
+
+Slow builds are less of a problem than expected while working on an app. I changed one line and measured until the program was built again:
+
+| Program | First build | After a small change |
+| --- | --- | --- |
+| Small egui window, 40 lines | 73 s | 0.7 to 1.2 s |
+| File picker of Workspace, 7,500 lines of Rust with egui | 17 s | 0.9 to 1.2 s |
+
+These are builds for development, on this computer while it was busy. The small one optimizes its libraries, the file picker doesn't. Builds for a release take longer, and I didn't measure those. The app also has to start again after each change.
+
+Changing an egui app while it runs is possible with extra tools, but they are young. My one try with `hot-lib-reloader` built, but it didn't start, and I stopped there. I wouldn't depend on it.
+
+## Where I would push back
+
+**A JavaScript alpha means writing the app twice.** The beta then goes into a rewrite instead of into testing. With builds of about one second, I would use JavaScript only if a try in egui really gets stuck.
+
+**A full header bar still needs a free spot.** I first wrote that nobody can grab a window whose bar is full. That was wrong, because pulling on a button works. I would still keep the 48 px from H9. Pulling on a button is one of those things people can't see, and tabs only move themselves.
+
+**"No secrets" doesn't mean a button for everything.** With 138 buttons in Filespace, nobody would find the important ones. The guidelines keep the part that matters: frequent things have a button, everything is in one complete list, and the search at the top left finds it.
+
+**The old macOS settings had a weakness too.** Some people had trouble finding a page among the icons, see [research.md](research.md). The example has two answers to that: groups with names, and a search that marks the right icon. Going from one page to another takes two clicks instead of one.
+
+**Bars and buttons that always stay visible cost space.** Permanent scroll bars take at least 12 px per list. I think that is worth it on a desktop, and point 3 is the way out for people who disagree.
