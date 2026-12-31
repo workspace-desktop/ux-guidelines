@@ -11,8 +11,8 @@ PICTURES = {
         ("Narrow window, 480 px, with the main menu open", 480, 490, "app=files&grab=1&menu=main"),
     ],
     "header-settings": [
-        ("Wide window, 800 px", 800, 402, "app=settings&grab=1"),
-        ("Narrow window, 480 px", 480, 402, "app=settings&grab=1"),
+        ("Wide window with all settings, 1000 px", 1000, 562, "app=settings&grab=1"),
+        ("Narrow window with one page, 480 px", 480, 562, "app=settings&grab=1&pane=Displays"),
     ],
     "permission": [
         ("First 500 ms: nothing reacts", 480, 402, "app=ask&state=wait"),

@@ -2,7 +2,7 @@
 
 The [guidelines](guidelines.md) already assume the recommendation of each point. An answer like "1 yes, 4 no" is enough.
 
-You can try points 2, 4, 5, 6, 8, 11, 12 and 14 in the [example apps](mockups/example-apps.html). Download the file and open it in a browser.
+You can try points 2, 4, 5, 6, 8, 11, 12, 14 and 15 in the [example apps](mockups/example-apps.html). Download the file and open it in a browser.
 
 ## Decided on 2026-12-31
 
@@ -13,9 +13,11 @@ You can try points 2, 4, 5, 6, 8, 11, 12 and 14 in the [example apps](mockups/ex
 - Tabs can be pinned and have an overview. Its button is always there, right before the main menu. All tabs are in one grid without gaps. (T7, T8)
 - Buttons don't move or change their size, and windows keep theirs. (N1 to N4)
 - Chosen things have no colored line at the edge. (C2)
-- The search for the whole app is a button at the top left in every app. It becomes a text field. (L1, L5)
+- The search for the whole app is a button at the top left in every app. It becomes a text field, and the results fill the window. (L1, L5, L6)
 - Apps have a bottom bar with the filter and the jump buttons. These need no words. (B1, B2, H5)
 - Right-click menus are short, and similar entries share a submenu. It opens beside the menu or in place with a way back. (M5, M12, M13)
+- People can change the right-click menu for files. (M15)
+- Settings has no sidebar. It shows all pages at once and uses the width of the window. (F6 to F9)
 - Nothing is a secret. (Principle 1, K9)
 
 The points below keep their numbers.
@@ -88,25 +90,33 @@ I take API 2 to be the next version of the extension API, which is 1 today. [wor
 
 A menu can contain private things, such as names of recent files. So an extension should need a permission for it.
 
-## 14. Is this the right short menu for files?
+## 14. The short menu for files
 
-The menu of a folder in Filespace has 19 entries today. The example has 13:
+Decided: people can change it, "Copy path" is directly in it, and "Delete permanently" is only in the trash, in the main menu and on Shift+Delete. (M14, M15)
+
+The menu of a folder in Filespace has 19 entries today. The example has 14:
 
 - Open, Open in new tab, Open in new window, Open in split
-- Cut, Copy, Paste
+- Cut, Copy, Paste, Copy path
 - Rename, Create, Add to, Tools
 - Move to trash, Properties
 
-"Create" has Duplicate, Link and Archive. "Add to" has Quick access and Starred. "Tools" has the path, the terminal and the scripts. These commands now take one click more. The terminal and the path are the two that some people use all day.
+**Recommendation for the rest:** One choice for files and folders together, as in the example. "Tools" has the terminal, the scripts and "Change this menu".
 
-**Recommendation:** Start with this list. If you miss the terminal or the path, move them back up. There is room for two more entries.
+## 15. How does the new Settings start?
 
-"Delete permanently" leaves the right-click menu, because it is right below "Move to trash" today. It stays in the main menu and on Shift+Delete. This is the only command that leaves, so please say if you want it back. (M14)
+Decided: no sidebar. All pages are visible at once, as in the old System Preferences of macOS. (F6 to F9)
+
+**Recommendation for the rest:** Settings always opens with all pages, not with the last one. Then people always start from the same place. The window keeps its size on every page. The old macOS changed it on each page, which would break N1.
+
+All 39 pages fit without scrolling into a window of 1000 × 560 px, and the window of Settings is 1040 × 700 px at first. The groups and names can stay as they are. The pages themselves are the larger part of the work, because each one has to use its width.
 
 ## Where I would push back
 
 **A full header bar still needs a free spot.** I first wrote that nobody can grab a window whose bar is full. That was wrong, because pulling on a button works. I would still keep the 48 px from H9. Pulling on a button is one of those things people can't see, and tabs only move themselves.
 
 **"No secrets" doesn't mean a button for everything.** With 138 buttons in Filespace, nobody would find the important ones. The guidelines keep the part that matters: frequent things have a button, everything is in one complete list, and the search at the top left finds it.
+
+**The old macOS settings had a weakness too.** Some people had trouble finding a page among the icons, see [research.md](research.md). The example has three answers to that: groups with names, a search that marks the right icon, and a button in the header bar that lists all pages. Without these three, I would keep the sidebar.
 
 **Bars and buttons that always stay visible cost space.** Permanent scroll bars take at least 12 px per list. I think that is worth it on a desktop, and point 3 is the way out for people who disagree.

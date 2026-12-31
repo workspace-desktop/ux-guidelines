@@ -32,7 +32,7 @@ The striped part is the grab area from H9.
 
 **H3. The order is always the same.** From the start of the row to its end:
 
-1. Sidebar button
+1. Sidebar button. An app with a start page and no sidebar has the button to that page here, see F6
 2. Search button for the whole app, see L1
 3. Back, forward and up, if the app has them and no second row
 4. Tabs. Apps without tabs have a page switcher or the title here
@@ -46,7 +46,7 @@ People find a control by its place before they read its icon. Tabs come and go, 
 
 **H4. The bar is 42 px high and its buttons are 34 px high.** Then windows next to each other line up, and the shell already uses these sizes. Both grow with the text size.
 
-**H5. An icon stands alone only if it is one of these: back, forward, up, search, add, close, pin, sidebar, main menu, more, to the top, to the bottom, window buttons.** Other actions show an icon and a word. Few icons are understood without one.
+**H5. An icon stands alone only if it is one of these: back, forward, up, search, add, close, pin, sidebar, start page, main menu, more, to the top, to the bottom, window buttons.** Other actions show an icon and a word. Few icons are understood without one.
 
 **H6. Every control in the bar has a tooltip with its name and its shortcut. It also appears when the control gets the keyboard focus.** That explains the icons and teaches the shortcuts. A dimmed control says there what is missing, such as "Choose a file first".
 
@@ -127,7 +127,9 @@ This is how Settings could use its bar.
 
 **L4. A filter shortens the list that is already open. It is at the start of the bottom bar, and Ctrl+F goes there.** In a text, "Find in file" has this place. While a filter is on, the bar says how many items it shows, such as "3 of 17", and has a button to clear it. Otherwise people think their files are gone.
 
-**L5. A click turns this button into the text field.** The magnifying glass stays where it was, and the text cursor is in the field. The field takes the room of the other controls in the bar, so there is enough room to type. The sidebar button, the grab area and the window buttons stay. The results open right below. A close button, Escape or a click somewhere else ends the search, and everything is back in its old place.
+**L5. A click turns this button into the text field.** The magnifying glass stays where it was, and the text cursor is in the field. The field takes the room of the other controls in the bar, so there is enough room to type. The sidebar button, the grab area and the window buttons stay. A close button, Escape or a click somewhere else ends the search, and everything is back in its old place.
+
+**L6. The results fill the window below the bar. They don't hang from the field as a small list.** There is room for all of them, sorted by kind, with the place of each one next to it. The page stays as it was and comes back when the search ends. An app with tabs has a button "Keep in a tab" there, for people who want to work through the results. Opening a tab for every search would leave tabs behind that nobody asked for.
 
 ## Tabs and sidebars
 
@@ -179,7 +181,9 @@ This is how Settings could use its bar.
 
 **M13. A submenu opens beside its menu if there is room. If not, it opens in place: the menu shows the entries of the submenu, with "Back" at the top.** Beside is the first choice, because people still see where they came from. In place always fits, also in a narrow window. "Back" appears right where the person clicked, so a wrong click is easy to take back. The Left key and Escape go back too. The second click of a double click does nothing, because it would hit an entry nobody has read yet.
 
-**M14. A command that deletes for good isn't in a right-click menu.** It would be right next to "Move to trash", and one slip can't be undone. It is in the main menu with its shortcut, and it asks first.
+**M14. A command that deletes for good isn't in the right-click menu at first, except in the trash.** It would be right next to "Move to trash", and one slip can't be undone. It is in the main menu with its shortcut, and it asks first. In the trash, deleting is what people come for, so "Delete permanently" and "Restore" are in the menu there.
+
+**M15. People can choose what is directly in a long right-click menu.** Everybody uses other commands all day. The entry "Change this menu" is in the menu itself and in the main menu. It lists every command, says where the ones that aren't chosen are, and has a button that brings the first state back. Nothing gets lost, because the submenus and the main menu keep every command.
 
 ## Features and settings
 
@@ -192,6 +196,14 @@ This is how Settings could use its bar.
 **F4. If a page is long, show the common part and a visible button such as "More options for printing".** The button names what it opens, so nobody has to guess.
 
 **F5. Settings apply at once.** People see the effect right away and don't have to look for a save button. A change that can lock someone out, such as the screen resolution, reverts by itself unless they confirm it.
+
+**F6. An app with many pages of settings starts with all of them at once, as icons with names in groups. It has no sidebar.** Settings has 39 pages. A sidebar shows a part of them, needs scrolling and takes width from every page. That is a layout for phones, where only one column fits. The first button in the header bar leads back to all pages. The button with the name of the open page lists the others, so nobody has to go back first. A sidebar is right for places people switch between all day, such as folders.
+
+**F7. While people search, the pages that have a match are marked, and the others fade.** People learn where a setting is and find it without searching the next time. The matching settings are listed above. Choosing one opens its page and marks the setting there.
+
+**F8. A page of settings uses the width of the window.** Groups are side by side if there is room. A control is right next to its name. If the name is at the left edge and the switch at the right one, people lose the line on the way.
+
+**F9. Settings use the controls of a desktop:** a checkbox for on and off, radio buttons for a few choices, a list for many. All choices of a radio group are visible without a click. The words next to a checkbox can be clicked too.
 
 ## Keyboard
 
@@ -292,6 +304,7 @@ The Workspace shell uses GTK 4 without libadwaita. Filespace uses egui.
 | N1 and N2, sizes | A window grows by itself if a page needs more. Put pages into a `Gtk.ScrolledWindow`. A `Gtk.Stack` with `hhomogeneous` keeps room for the widest text | Give the control a fixed smallest size, measured from its longest text |
 | H13 to H17, narrow windows | A window can't get smaller than its content asks for, and plain GTK 4 has no breakpoints. They are in libadwaita. The shell needs a small shared container that reports its width and allows less | The width is known in every frame, so this is ordinary code |
 | M13, submenus | `Gtk.PopoverMenu` can do both, with the flags `NESTED` for beside and `SLIDING` for in place. The app has to measure the room and choose | Beside is built in. In place needs own code |
+| F6 to F8, settings | `Gtk.FlowBox` for the icons. Plain GTK has no box that puts groups side by side only if there is room, so this needs the same container as H13 | The width is known in every frame, so this is ordinary code |
 | M7, menus past the window | Works, a popover is a surface of its own | Not built in. Menus scroll inside the window until [filespace#117](https://github.com/workspace-desktop/filespace/issues/117) is solved |
 | S1 to S3, scroll bars | Turn off the `gtk-overlay-scrolling` setting, set sizes in CSS | `ScrollStyle` has all the sizes |
 | C4, names for screen readers | Built in for most widgets. Icon buttons need a name | Controls painted by hand have no name until the code sets one with `widget_info` |
@@ -308,6 +321,7 @@ Some apps draw no header bar of their own. The plain bar that Workspace draws fo
 5. Take a gray screenshot. Can you tell what is chosen and what is wrong?
 6. Put the mouse away. Then put the keyboard away. Does everything work both times?
 7. Set the text to 200% in a window of 960 × 720 px. Is anything cut off?
-8. Right click a few things in a window of 480 px. Are there at most 15 entries, and does every submenu fit?
-9. Find each new command in the main menu and with the search at the top left.
-10. For a permission question, press Enter and click quickly while it opens. Nothing may happen.
+8. Search for something with Ctrl+K. Do the results fill the window, and is the page as before when you close them?
+9. Right click a few things in a window of 480 px. Are there at most 15 entries, and does every submenu fit?
+10. Find each new command in the main menu and with the search at the top left.
+11. For a permission question, press Enter and click quickly while it opens. Nothing may happen.
