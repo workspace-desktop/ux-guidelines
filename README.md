@@ -2,4 +2,15 @@
 
 How Workspace and its apps should look and behave.
 
-The guidelines are being researched and are not written yet.
+This is a draft. Silas hasn't agreed to it yet, and it has no license yet.
+
+- [guidelines.md](guidelines.md) has the rules, each with its reason. Start here if you design, build or review something.
+- [decisions.md](decisions.md) lists what Silas needs to decide, with a recommendation for each point.
+- [research.md](research.md) says where the rules come from, with links.
+- [mockups](mockups) has the pictures. `python3 mockups/source/build.py` draws them again and needs Chromium.
+
+## Changing a rule
+
+Open a pull request that changes the rule and its reason together. Keep the numbers of the other rules, because reviews refer to them. A new rule gets the next free number in its section.
+
+Write in your own words and link to the source. Don't copy text or pictures from other guidelines.
