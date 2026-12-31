@@ -353,19 +353,19 @@ These rules are for questions in which the system asks whether an app may do som
 
 ## Stages of a new app
 
-**V1. Every app is written in Rust with egui before its first release.** One language and one toolkit for all apps means that a part built once, such as the header bar, works everywhere.
+**V1. Every new app is written in Rust with egui.** One language and one toolkit for all apps means that a part built once, such as the header bar, works everywhere.
 
-**V2. A new app starts in Rust with egui if that is practical.** Otherwise its alpha may use JavaScript and GTK 4, to try out ideas quickly. That is only for the first alpha of a brand-new app. Later versions of an app never go back to JavaScript.
+**V2. That starts with the prototype.** A prototype in JavaScript means writing the app twice. While you work on an egui app, a small change takes about one second to build, so JavaScript saves little time.
 
-**V3. In the beta, a JavaScript app becomes a Rust app.** The beta ends when no JavaScript and no GTK is left.
+V3 is gone. It was about moving a new app from JavaScript to Rust.
 
 **V4. A release candidate only gets fixes.** It gets no new features, not even small ones.
 
-**V5. The rules in this document count from the first alpha.** An alpha may lack features. But a control that breaks a rule gets copied into the Rust version, and people get used to it.
+**V5. The rules in this document count from the first alpha.** An alpha may lack features. But a control that breaks a rule gets copied, and people get used to it.
 
 ## What the toolkits can and can't do
 
-egui is for every app that gets released, GTK 4 only for alphas. The table comes from reading the code of egui 0.36.2 and GTK 4.24, not from trying each point. "Own code" means that the app has to do it, best in a part that all apps share.
+egui is for every new app. GTK 4 is in the table because some of today's apps still use it. The table comes from reading the code of egui 0.36.2 and GTK 4.24, not from trying each point. "Own code" means that the app has to do it, best in a part that all apps share.
 
 egui can keep nearly all rules. These are the two gaps that own code in an app doesn't easily close:
 
