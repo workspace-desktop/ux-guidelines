@@ -32,7 +32,7 @@ The striped part is the grab area from H9.
 
 **H3. The order is always the same.** From the start of the row to its end:
 
-1. Sidebar button. An app with a start page and no sidebar has the button to that page here, see F6
+1. Sidebar button. If the sidebar is on the other side, its button is right before the tab button in step 7, see T11. An app with a start page and no sidebar has the button to that page here, see F6
 2. Search button for the whole app, see L1
 3. Back, forward and up, if the app has them and no second row
 4. Tabs. Apps without tabs have a page switcher or the title here
@@ -74,12 +74,12 @@ People find a control by its place before they read its icon. Tabs come and go, 
 
 ### Window buttons on the left
 
-**H18. People choose whether the window buttons are on the right or on the left. On the left, the whole frame of the window is mirrored.** That is the header bar, the second row, the sidebar and the bottom bar. If only the three buttons move, they push everything else aside, and one side gets crowded while the other one is empty. In a mirrored window, everything keeps its distance to the window buttons, so it is as easy to find as before.
+**H18. People choose whether the window buttons are on the right or on the left. On the left, the whole frame of the window is mirrored.** That is the header bar, the second row and the bottom bar. The sidebar comes along, unless the person chose a side for it, see T11. If only the three buttons move, they push everything else aside, and one side gets crowded while the other one is empty. In a mirrored window, everything keeps its distance to the window buttons, so it is as easy to find as before.
 
 **H19. These aren't mirrored:**
 
 - Text, lists, forms and pictures. The scroll bar stays at the end of its list.
-- Tabs, titles and the path. They read from left to right. In a mirrored bar, they start right after the buttons on the left, and the grab area follows them. New tabs still open at the end, so the others don't move.
+- Tabs, titles and the path. They read from left to right. In a mirrored bar, they start after the last button on the left, which is the one for a new tab or an action. The grab area follows them. New tabs still open at the end, so the others don't move.
 - Back, forward and up, and the two jump buttons. They swap sides as a group and keep their order, because the arrows point that way.
 - The buttons in a dialog.
 
@@ -132,7 +132,7 @@ This is how Settings could use its bar.
 
 ## Search and filter
 
-**L1. The search for the whole app is always at the top left, next to the sidebar button. Ctrl+K opens it.** In a mirrored window, it is at the top right. It is a button with a magnifying glass at every width. People learn one place and can count on it in every app.
+**L1. The search for the whole app is always at the top left, next to the sidebar button. Ctrl+K opens it.** In a mirrored window, it is at the top right. If the sidebar button is on the other side, the search is alone in the corner. It is a button with a magnifying glass at every width. People learn one place and can count on it in every app.
 
 **L2. It finds everything people come to this app for, not only what is open or already on the computer.** In an app store, that is every app in the store, such as all of Flathub, and not only the installed ones. In the file manager, that is every file on the computer and on connected drives. In Settings, it is every single setting. In a text editor, it is the open files, the text in them and the files used lately. Pages, places, open tabs and commands are included in every app. Each result says what it is and where it is. A command runs right from the list, so people can find it without knowing its menu. The command is called "Search everything" in every app, and the empty field says what that means there, such as "Search this computer" or "Search all settings".
 
@@ -140,7 +140,7 @@ This is how Settings could use its bar.
 
 **L4. A filter shortens the list that is already open. It is at the start of the bottom bar, and Ctrl+F goes there.** In a text, "Find in file" has this place. While a filter is on, the bar says how many items it shows, such as "3 of 17", and has a button to clear it. Otherwise people think their files are gone.
 
-**L5. A click turns this button into the text field.** The magnifying glass stays where it was, and the text cursor is in the field. The field takes the room of the other controls in the bar, so there is enough room to type. The sidebar button, the grab area and the window buttons stay. A close button, Escape or a click somewhere else ends the search, and everything is back in its old place.
+**L5. A click turns this button into the text field.** The magnifying glass stays where it was, and the text cursor is in the field. The field takes the room of the other controls in the bar, so there is enough room to type. The button before it, the grab area and the window buttons stay. A sidebar button on the other side leaves during the search, because the results cover the sidebar anyway. A close button, Escape or a click somewhere else ends the search, and everything is back in its old place.
 
 **L6. The results fill the window below the bar. They don't hang from the field as a small list.** There is room for all of them, sorted by kind, with the place of each one next to it. The page stays as it was and comes back when the search ends. An app with tabs has a button "Keep in a tab" there, for people who want to work through the results. Opening a tab for every search would leave tabs behind that nobody asked for.
 
@@ -168,6 +168,8 @@ This is how Settings could use its bar.
 
 **T10. A pinned tab shows only an icon if the icons in this app differ, such as those of websites. Otherwise it shows a short name.** In a file manager, every tab would show the same folder.
 
+**T11. People choose the side of the sidebar: it matches the header bar, is always on the left or is always on the right.** Matching is the default, so the sidebar moves with the window buttons, see H18. Some people want it on one side, no matter where the window buttons are. One setting changes it for all apps. The sidebar button is always in the half of the header bar where the sidebar opens. If an app also has a pane with details, that pane is on the side across from the sidebar.
+
 ## Menus and commands
 
 **M1. The main menu lists every command of the app.** It is the one place where people can look up what the app can do. The search from L2 finds the same commands, but it only helps people who know what to look for.
@@ -178,7 +180,7 @@ This is how Settings could use its bar.
 
 **M4. In the main menu, commands that can't be used now are dimmed, not removed.** People can learn that the command exists, and the others keep their places.
 
-**M5. A right-click menu shows only what fits the clicked thing, and at most 15 entries.** A folder can open in a new tab, a file can't. People have to read a long menu from top to bottom every time, and it covers what they clicked. The most used commands are at the top level, the rest is in submenus. Cut, Copy and Paste always stay and are dimmed. On an empty space, Paste is enough. Everything in it can also be reached another way, because many people never right-click.
+**M5. A right-click menu shows only what fits the clicked thing, and at most 15 entries.** A folder can open in a new tab, a file can't. People have to read a long menu from top to bottom every time, and it covers what they clicked. The most used commands are at the top level, the rest is in submenus. Cut, Copy and Paste always stay and are dimmed. On an empty space, Paste is enough, and in the trash there is no Paste. Everything in it can also be reached another way, because many people never right-click.
 
 **M6. Menus show the shortcut next to the command, right-click menus too.** That is how people learn keys they don't know.
 
@@ -254,6 +256,14 @@ This is how Settings could use its bar.
 
 **S6. A click counts when the button goes up on the same control it went down on.** People can still change their mind and move away.
 
+**S7. If the background of a list has its own right-click menu, there is always free space to click, even when the list is full.** In a file manager, that menu has "New folder" and "Paste". The free space is in three places:
+
+- Between the entries, 6 px in a list and 12 px between icons. Every entry has a faint background, so people can see where it ends.
+- Next to the entries, a strip at least 24 px wide over the whole height. A gap of 6 px is hard to hit, and this strip is easy.
+- Below the last entry, at least 64 px.
+
+**S8. A near miss costs nothing.** With gaps, people sometimes click next to an entry. A right click there opens the menu of the background and keeps what is chosen. A click with Ctrl or Shift changes nothing. Only a plain click on free space ends the choice. Otherwise someone who has just chosen 40 files would have to start again.
+
 ## Meaning and looks
 
 **C1. Every state has a second sign besides color, such as an outline, a shape, an icon or a word.** Some people can't tell the colors apart. A chosen tab, an error and a kind of star can all be told apart in a gray screenshot.
@@ -323,6 +333,7 @@ The Workspace shell uses GTK 4 without libadwaita. Filespace uses egui.
 | F6 to F8, settings | `Gtk.FlowBox` for the icons. Plain GTK has no box that puts groups side by side only if there is room, so this needs the same container as H13 | The width is known in every frame, so this is ordinary code |
 | M7, menus past the window | Works, a popover is a surface of its own | Not built in. Menus scroll inside the window until [filespace#117](https://github.com/workspace-desktop/filespace/issues/117) is solved |
 | S1 to S3, scroll bars | Turn off the `gtk-overlay-scrolling` setting, set sizes in CSS | `ScrollStyle` has all the sizes |
+| S7, free space in lists | None of the shell's lists has a menu for its background so far | Filespace already has the menu for free space, but its rows touch each other. The rows have to be drawn a little smaller than their places |
 | C4, names for screen readers | Built in for most widgets. Icon buttons need a name | Controls painted by hand have no name until the code sets one with `widget_info` |
 | P1 to P7, permission questions | Waiting and P7 belong in the compositor, see [workspace#168](https://github.com/workspace-desktop/workspace/issues/168) | Doesn't apply, the system asks |
 
@@ -334,11 +345,11 @@ Some apps draw no header bar of their own. The plain bar that Workspace draws fo
 2. Open 20 tabs. Can you still grab the window?
 3. Is there anything that only a key, a gesture or a hidden button can do?
 4. Switch through all pages, tabs and states. Does any button or the window move or change its size?
-5. Put the window buttons on the left. Is the whole frame mirrored, with Close in the corner?
+5. Put the window buttons on the left. Is the whole frame mirrored, with Close in the corner? Try the sidebar on both sides too.
 6. Take a gray screenshot. Can you tell what is chosen and what is wrong?
 7. Put the mouse away. Then put the keyboard away. Does everything work both times?
 8. Set the text to 200% in a window of 960 × 720 px. Is anything cut off?
 9. Search for something with Ctrl+K. Do the results fill the window, and is the page as before when you close them?
-10. Right click a few things in a window of 480 px. Are there at most 15 entries, and does every submenu fit?
+10. Right click a few things in a window of 480 px. Are there at most 15 entries, and does every submenu fit? Can you reach the menu of the background in a full list?
 11. Find each new command in the main menu and with the search for the whole app.
 12. For a permission question, press Enter and click quickly while it opens. Nothing may happen.
