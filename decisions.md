@@ -17,7 +17,7 @@ You can try points 2, 4, 5, 6, 8, 11, 12, 14 and 15 in the [example apps](mockup
 - Apps have a bottom bar with the filter and the jump buttons. These need no words. (B1, B2, H5)
 - Right-click menus are short, and similar entries share a submenu. It opens beside the menu or in place with a way back. (M5, M12, M13)
 - People can change the right-click menu for files. (M15)
-- Settings has no sidebar. It shows all pages at once and uses the width of the window. (F6 to F9)
+- Settings has no sidebar and no second list of its pages in the header bar. It shows all pages at once and uses the width of the window. (F6 to F9)
 - Nothing is a secret. (Principle 1, K9)
 
 The points below keep their numbers.
@@ -117,6 +117,6 @@ All 39 pages fit without scrolling into a window of 1000 × 560 px, and the wind
 
 **"No secrets" doesn't mean a button for everything.** With 138 buttons in Filespace, nobody would find the important ones. The guidelines keep the part that matters: frequent things have a button, everything is in one complete list, and the search at the top left finds it.
 
-**The old macOS settings had a weakness too.** Some people had trouble finding a page among the icons, see [research.md](research.md). The example has three answers to that: groups with names, a search that marks the right icon, and a button in the header bar that lists all pages. Without these three, I would keep the sidebar.
+**The old macOS settings had a weakness too.** Some people had trouble finding a page among the icons, see [research.md](research.md). The example has two answers to that: groups with names, and a search that marks the right icon. Going from one page to another takes two clicks instead of one.
 
 **Bars and buttons that always stay visible cost space.** Permanent scroll bars take at least 12 px per list. I think that is worth it on a desktop, and point 3 is the way out for people who disagree.

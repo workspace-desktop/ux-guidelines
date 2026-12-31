@@ -197,7 +197,7 @@ This is how Settings could use its bar.
 
 **F5. Settings apply at once.** People see the effect right away and don't have to look for a save button. A change that can lock someone out, such as the screen resolution, reverts by itself unless they confirm it.
 
-**F6. An app with many pages of settings starts with all of them at once, as icons with names in groups. It has no sidebar.** Settings has 39 pages. A sidebar shows a part of them, needs scrolling and takes width from every page. That is a layout for phones, where only one column fits. The first button in the header bar leads back to all pages. The button with the name of the open page lists the others, so nobody has to go back first. A sidebar is right for places people switch between all day, such as folders.
+**F6. An app with many pages of settings starts with all of them at once, as icons with names in groups. It has no sidebar.** Settings has 39 pages. A sidebar shows a part of them, needs scrolling and takes width from every page. That is a layout for phones, where only one column fits. The first button in the header bar leads back to all pages. The name of the open page is next to it as plain text. A second list of all pages in the bar would only repeat what the first button shows. A sidebar is right for places people switch between all day, such as folders.
 
 **F7. While people search, the pages that have a match are marked, and the others fade.** People learn where a setting is and find it without searching the next time. The matching settings are listed above. Choosing one opens its page and marks the setting there.
 

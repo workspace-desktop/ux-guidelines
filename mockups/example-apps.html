@@ -48,7 +48,7 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke
 .tab.on{background:var(--bg);box-shadow:inset 0 0 0 1px var(--edge)}
 .title{font-weight:650;padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:60px;flex:0 1 auto}
 .fix{display:inline-grid;text-align:center}.fix>*{grid-area:1/1}.fix>.no{visibility:hidden}
-.count{width:62px}.short{max-width:146px}.short .fix{min-width:0;overflow:hidden}.short .fix>*{overflow:hidden;text-overflow:ellipsis}
+.count{width:62px}
 .grab{flex:1 0 48px;align-self:stretch}
 .showgrab .grab{background:repeating-linear-gradient(135deg,#0000 0 5px,var(--off) 5px 6px)}
 .sw{display:flex;border:1px solid var(--edge);border-radius:8px;flex:none;overflow:hidden}
@@ -192,7 +192,7 @@ const A={
   hint:['<b>Search:</b> click the magnifying glass at the top left. The button becomes the text field. Try <b>pin</b> or <b>print</b>: it finds commands too.','Two buttons in the bottom bar jump to the top and the bottom, so nobody needs the Home and End keys.']},
  settings:{label:'Settings',panes:1,nav:1,acts:[],
   menu:{'':['Back|Alt+Left','Forward|Alt+Right','All settings','Search everything|Ctrl+K','Reset this page...','Keyboard shortcuts','Help','About Settings']},
-  hint:['<b>All settings at once,</b> like the old System Preferences of macOS. These are the 39 pages that Settings has today. Try <b>Displays</b> and <b>Sound</b>, the other pages only have sample settings.','<b>From page to page:</b> the button with the name of the page lists all the others. The first button leads back to all settings.','<b>Search:</b> try <b>night</b> or <b>volume</b>. The pages that have it are marked, the others fade.','A page puts its groups side by side. The control is right next to its name, not at the other edge of the window.']},
+  hint:['<b>All settings at once,</b> like the old System Preferences of macOS. These are the 39 pages that Settings has today. Try <b>Displays</b> and <b>Sound</b>, the other pages only have sample settings.','<b>From page to page:</b> the first button in the bar always leads back to all settings.','<b>Search:</b> try <b>night</b> or <b>volume</b>. The pages that have it are marked, the others fade.','A page puts its groups side by side. The control is right next to its name, not at the other edge of the window.']},
  monitor:{label:'System monitor',pages:['Processes','Resources','Disks'],acts:[],filter:'Filter processes',row2p:1,
   menu:{'':['End process...','Search everything|Ctrl+K','Filter processes|Ctrl+F','Go to top','Go to bottom','Refresh faster','Refresh slower','Show all processes','Save a report...','Keyboard shortcuts','About System Monitor']},
   hint:['The page switcher sits in the header bar. It turns into one button when the window is narrow.','Choose a process and end it. This can\'t be undone, so the app asks, and Enter alone does nothing.']},
@@ -281,7 +281,6 @@ function render(){
   if(inBar)for(let n=a.acts.length-1;n>=0;n--)steps.push(s=>s.acts=n);
   if(T)steps.push(s=>s.room=120);
   if(T)steps.push(s=>s.add=false);
-  if(a.panes)steps.unshift(s=>s.short=1);
   if(a.nav)steps.push(s=>s.fwd=false);
   const findRow=()=>field(a.search,'path')+btn('find','x','Close search');
   if(a.row2){
@@ -298,7 +297,7 @@ function render(){
     +(a.nav?btn('back','back','Back (Alt+Left)',{off:dead('Back')})+(s.fwd?btn('fwd','fwd','Forward (Alt+Right)',{off:dead('Forward')}):''):'')
     +(T?`<div class="tabs" style="min-width:${s.room}px"></div>`:'')
     +(a.pages?(s.switcher?'<div class="sw">'+a.pages.map((p,i)=>`<button data-a="page:${i}" class="${i===S.page?'on':''}" aria-pressed="${i===S.page}">${p}</button>`).join('')+'</div>':btn('pages','','Choose a page',{l:'Page: '+a.pages[S.page],t:fixed(a.pages[S.page],a.pages),e:ic('down'),c:'w'+(S.menu==='pages'?' open':'')})):'')
-    +(a.panes?btn('pages','','Go to another page',{l:'Page: '+pane,t:fixed(pane,[...new Set([pane,'Privacy & security','System snapshots','Mouse & touchpad'])]),e:ic('down'),c:'w'+(s.short?' short':'')+(S.menu==='pages'?' open':'')}):'')
+    +(a.panes?`<span class="title" title="${pane}">${pane}</span>`:'')
     +'<div class="grab"></div>'
     +(inBar?a.acts.slice(0,s.acts).map(act).join(''):'')
     +(T?(s.add?btn('add','add','New tab (Ctrl+T)'):'')+btn('all','','Show all tabs (Ctrl+Shift+O)',{t:T.length+'',l:`Show all ${T.length} tabs`,e:ic('grid'),c:'w count'+(S.all?' open':'')}):'')
@@ -365,8 +364,7 @@ function render(){
   if(S.menu==='space')nest(spaceMenu(),{},S.at.x,S.at.y,236,1);
   if(S.menu==='ctx'){const t=S.at.t;
     nest(t===null?['Move|Super+drag','Resize','Minimize','Maximize','Close|Alt+F4'].map(n=>[n,'',false]):[[t<pins?'Unpin':'Pin','pin:'+t],['Move left','shift:'+t+':-1',t===0||t===pins],['Move right','shift:'+t+':1',t===T.length-1||t===pins-1],['Duplicate','dup:'+t,false],['Close|Ctrl+W','close:'+t,T.length<2]],{},S.at.x,S.at.y,200,1)}
-  if(S.menu==='pages'&&a.panes)nest(PANES.map(([g])=>[g,'sub:'+g]),Object.fromEntries(PANES.map(([g])=>[g,ALL.map((x,i)=>[x.n,'pane:'+i,i===S.place]).filter((_,i)=>ALL[i].g===g)])),win.querySelector('.bar [data-a=pages]').offsetLeft,44,226);
-  else if(S.menu==='pages')pop(a.pages.map((t,i)=>`<button data-a="page:${i}" class="${i===S.page?'on':''}">${t}${i===S.page?`<kbd>${ic('check')}</kbd>`:''}</button>`).join(''),'top:44px;left:6px');
+  if(S.menu==='pages')pop(a.pages.map((t,i)=>`<button data-a="page:${i}" class="${i===S.page?'on':''}">${t}${i===S.page?`<kbd>${ic('check')}</kbd>`:''}</button>`).join(''),'top:44px;left:6px');
   if(typeof S.menu==='number')pop(a.menu[groups[S.menu]].map(row).join(''),`top:${gl?-6:76}px;left:${Math.min(S.w-246,(win.querySelector(`[data-a="mb:${S.menu}"]`)||{offsetLeft:6}).offsetLeft)}px`);
   if(S.all&&T){const c=T.map((t,i)=>[t,i]).filter(([t])=>t.toLowerCase().includes(S.o.toLowerCase())),card=([t,i])=>`<div class="card ${i===S.tab?'on':''}"><button data-a="tab:${i}" title="${t}">${`<span class="pic" aria-hidden="true">${S.app==='files'?rows.slice(i%5,i%5+6).map(f=>f.n).join('<br>'):'# '+t+'<br><br>- Water the plants<br>- Call the dentist<br>- Fix the bike'}</span>`}<b>${t}</b></button><span class="do"><button data-a="pin:${i}" title="${i<pins?'Unpin':'Pin'}" aria-label="${i<pins?'Unpin':'Pin'} ${t}">${ic('pin')}</button>${i<pins||T.length<2?'':`<button data-a="close:${i}" title="Close" aria-label="Close ${t}">${ic('x')}</button>`}</span></div>`;
     /* One grid for all, pinned first. The rows are as even as possible. The size depends on all tabs, so it stays the same while people search. */
