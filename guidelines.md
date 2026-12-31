@@ -136,7 +136,7 @@ This is how Settings could use its bar.
 
 **L2. It finds everything people come to this app for, not only what is open or already on the computer.** In an app store, that is every app in the store, such as all of Flathub, and not only the installed ones. In the file manager, that is every file on the computer and on connected drives. In Settings, it is every single setting. In a text editor, it is the open files, the text in them and the files used lately. Pages, places, open tabs and commands are included in every app. Each result says what it is and where it is. A command runs right from the list, so people can find it without knowing its menu. The command is called "Search everything" in every app, and the empty field says what that means there, such as "Search this computer" or "Search all settings".
 
-**L3. A search for less than the whole app says what it searches, such as "Search this folder".** It is at the end of the second row. A bare "Search" there would look like the one from L1.
+**L3. A search for less than the whole app says what it searches, such as "Search this folder".** It is at the end of the second row. A bare "Search" there would look like the one from L1. If the field doesn't fit, its button keeps a word too, such as "This folder".
 
 **L4. A filter shortens the list that is already open. It is at the start of the bottom bar, and Ctrl+F goes there.** In a text, "Find in file" has this place. While a filter is on, the bar says how many items it shows, such as "3 of 17", and has a button to clear it. Otherwise people think their files are gone.
 

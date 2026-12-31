@@ -158,7 +158,7 @@ fieldset{border:0;margin:0 0 16px;padding:3px;min-width:0;break-inside:avoid}leg
 .card .do{position:absolute;right:4px;bottom:5px;display:flex}
 .card .do button{width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:7px}.card .do button:hover{background:var(--line)}
 .card .do svg{width:14px;height:14px}
-body.bare{overflow:hidden}.bare .ctl,.bare #hint{display:none}
+body.bare{overflow:hidden}.bare .ctl,.bare #hint{display:none}.bare [data-a=again]{visibility:hidden}
 </style>
 <body>
 <div class="ctl" id="apps" role="group" aria-label="Example app"></div>
@@ -206,7 +206,8 @@ const A={
  plain:{label:'App without own bar',hint:['Workspace draws this bar for apps that bring none. It can\'t know their buttons, so the bar is only lower than the others: 32 instead of 42 px.']}
 };
 const S={app:'files',w:0,tab:0,page:0,place:-1,hist:[-1],hi:0,set:{},mark:'',more:'',sel:-1,side:true,over:false,menu:null,sub:null,find:false,toast:null,q:'',ask:null,grid:false,closed:[],place2:'button',pins:{files:1,editor:0},all:false,f:'',g:'',o:'',gs:false,keys:false,fly:true,left:false,sb:'match',clip:false,up:null,change:false};
-let rows=[...names,...docs],timer,fresh=1;
+/* Files with bin are in the trash. */
+let rows=[...names,...docs,{n:'Old shopping list.md',s:'0.1 MB',bin:1},{n:'Blurry photo.jpg',s:'2.3 MB',bin:1}],timer,fresh=1;
 const tabs={files:[...A.files.tabs],editor:[...A.editor.tabs]};
 const procs='Browser,Compositor,File manager,Mail,Music player,Panel,Settings,Sound server,System monitor,Terminal,Text editor,Update service,Video call'.split(',').map((n,i)=>[n,(i*53%97/10).toFixed(1)+' %',(i*71%640+20)+' MB']);
 const btn=(act,icon,tip,o={})=>`<button class="b ${o.c||''}" data-a="${act}" title="${tip}" aria-label="${o.l||o.t||tip}" ${o.off?'aria-disabled="true"':''}>${icon?ic(icon):''}${o.t||''}${o.e||''}</button>`;
@@ -308,7 +309,7 @@ function render(){
     const st=[s=>s.search=false];for(let n=a.acts.length-1;n>=0;n--)st.push(s=>s.acts=n);
     fit(two,st,s=>btn('back','back','Back (Alt+Left)')+btn('fwd','fwd','Forward (Alt+Right)',{off:1})+btn('up','up','Up one folder (Alt+Up)')
       +`<button class="field path" data-a="say:Edit path" title="Edit path (Ctrl+L)"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${T[S.tab]==='Home'?'Home':kept!==null?'Results for '+kept:'Home / '+T[S.tab]}</span></button>`
-      +a.acts.slice(0,s.acts).map(act).join('')+(s.search?field(a.search):btn('find','search',a.search)),
+      +a.acts.slice(0,s.acts).map(act).join('')+(s.search?field(a.search):btn('find','search',a.search,{t:'This folder',c:'w'})),
     s=>{top.push(...a.acts.slice(s.acts));if(s.search)S.find=false;else if(S.q)S.find=true});
     if(S.find)two.innerHTML=findRow();
   }else if(two)two.innerHTML=btn('end','stop',S.sel<0?'End process: choose a process first':'End process',{t:'End process',c:'w',off:S.sel<0});
@@ -337,7 +338,7 @@ function render(){
       ...(a.panes?[['Pages',ALL.map((x,i)=>[x.n,'pane:'+i,x.g]),'grid'],['Settings',ALL.flatMap((x,i)=>FORMS[x.n]?form(x.n).flatMap(([h,l])=>[...(l.some(c=>c[1]===h)?[]:[[h,'pane:'+i,x.n]]),...l.filter(c=>c[1]).map(c=>[c[1],`pane:${i}:${c[1]}`,x.n+', '+h])]):[]),'check']]
         :[[a.side?'Places':'Pages',(a.side||a.pages).map((t,i)=>[t,(a.side?'place:':'page:')+i,a.label]),'folder']]),
       ...(T?[['Open tabs',T.map((t,i)=>[t,'tab:'+i,'Tab '+(i+1)]).filter(([t])=>!t.startsWith('Search: ')),'file']]:[]),
-      ...(S.app==='files'?[['Files',[...rows.map((f,i)=>[f.n,'hit:'+i,'Home']),...inside.map(([n,d])=>[n,'say:Show '+n,'Home / '+d]),...far.map(([n,d])=>[n,'say:Show '+n,d])],'file']]:S.app==='monitor'?[['Processes',procs.map((x,i)=>[x[0],'hit:'+i,x[1]]),'stop']]:S.app==='editor'?[['Text on this page',['Water the plants','Call the dentist','Fix the bike','Remember to bring the blue folder.'].map((x,i)=>[x,'say:Go to '+x,'Line '+(i+3)]),'file']]:[])];
+      ...(S.app==='files'?[['Files',[...rows.flatMap((f,i)=>f.bin?[]:[[f.n,'hit:'+i,'Home']]),...inside.map(([n,d])=>[n,'say:Show '+n,'Home / '+d]),...far.map(([n,d])=>[n,'say:Show '+n,d])],'file']]:S.app==='monitor'?[['Processes',procs.map((x,i)=>[x[0],'hit:'+i,x[1]]),'stop']]:S.app==='editor'?[['Text on this page',['Water the plants','Call the dentist','Fix the bike','Remember to bring the blue folder.'].map((x,i)=>[x,'say:Go to '+x,'Line '+(i+3)]),'file']]:[])];
     if(g)lists.push(lists.shift());if(S.app==='files'&&g)lists.unshift(lists.splice(lists.findIndex(([h])=>h==='Files'),1)[0]);let n=0;
     /* An empty search in Settings shows the icons only, not the same pages twice. */
     if(!g&&a.panes)lists.length=0;
@@ -350,7 +351,7 @@ function render(){
   const side=a.side?a.side.map((p,i)=>`<button data-a="place:${i}" class="${(S.app==='settings'?i===S.place:p===T[S.tab])?'on':''}">${S.app==='editor'?ic(i?'file':'folder'):''}${p}</button>`).join(''):'';
   let count='';
   let main='';
-  if(S.app==='files'){const r=rows.map((f,i)=>[f,i]).filter(([f,i])=>hit(f.n)&&(!inTrash()||i%4===1));count=S.sel<0||S.f?(S.f?`${r.length} of ${rows.length} items shown`:`${r.length} items`):`1 of ${r.length} chosen`;
+  if(S.app==='files'){const r=rows.map((f,i)=>[f,i]).filter(([f,i])=>hit(f.n)&&!!f.bin===inTrash());count=S.sel<0||S.f?(S.f?`${r.length} of ${rows.filter(f=>!!f.bin===inTrash()).length} items shown`:`${r.length} items`):`1 of ${r.length} chosen`;
     main=S.grid?`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px;padding:10px 32px 64px 10px">${r.map(([f,i])=>`<button data-a="sel:${i}" style="padding:10px 4px;border-radius:8px;${S.sel===i?'background:var(--sel);box-shadow:inset 0 0 0 1px var(--edge)':''}">${ic(f.d?'folder':'file')}<br>${f.n}</button>`).join('')}</div>`
     :`<div class="free"><table><tr><th>Name</th><th>Size</th></tr>${r.map(([f,i])=>`${GAP}<tr data-a="sel:${i}" class="${S.sel===i?'on':''}"><td>${ic(f.d?'folder':'file')}${f.n}</td><td>${f.s}</td></tr>`).join('')}${q&&!fq?inside.filter(([n])=>n.toLowerCase().includes(q)).map(([n,d])=>`${GAP}<tr><td>${ic('file')}${n}</td><td>in ${d}</td></tr>`).join(''):''}</table></div>`}
   if(S.app==='editor'){let found=0;const lines=Array.from({length:34},(_,i)=>['# '+T[S.tab],'','- Water the plants','- Call the dentist','- Fix the bike','Remember to bring the blue folder.'][i%6]);
@@ -451,9 +452,9 @@ const DO={
   change(){S.change=!S.change;if(S.change)setTimeout(()=>$('.change')?.focus({preventScroll:true}))},reset(){S.up=new Set(START)},
   home(){if(S.place>=0)go(-1)},pane(i,n=''){S.mark=n;go(+i)},more(h){S.more=h;return 1},keep(){const T=tabs[S.app];T.push('Search: '+S.g);S.tab=T.length-1;S.f=''},
   hit(i){if(tabs.files[S.tab]?.startsWith('Search: ')&&S.app==='files')DO.place(0);S.sel=+i;S.f='';S.go=Math.max(0,i*32-60)},view(){S.grid=!S.grid},undo(){const u=S.toast.undo;S.toast=null;u()},untoast(){S.toast=null},track(){return 1},
-  trash(){const i=S.sel,f=rows[i];rows.splice(i,1);S.sel=-1;toast(`Moved ${f.n} to the trash`,()=>rows.splice(i,0,f))},
+  trash(){const f=rows[S.sel];f.bin=1;S.sel=-1;toast(`Moved ${f.n} to the trash`,()=>f.bin=0)},
   end(){S.ask=1;setTimeout(()=>$('.ask')?.focus({preventScroll:true}))},cancel(){S.ask=null},really(){const i=S.sel,p=procs[i];procs.splice(i,1);S.sel=-1;S.ask=null;toast(`Ended ${p[0]}`)},
-  say(t){if(t==='Reopen closed tab')return reopen();const f={[CHANGE]:DO.change,'Back':DO.back,'Forward':DO.fwd,'All settings':DO.home,'Open':DO.open,'Open in new tab':()=>{const n=rows[S.sel];if(!n.d)return DO.open();tabs.files.push(n.n);S.tab=tabs.files.length-1;S.sel=-1},'Cut':()=>DO.clip('Cut'),'Copy':()=>DO.clip('Copied'),'New tab':DO.add,'Close tab':()=>tabs[S.app].length>1&&DO.close(S.tab),'Show all tabs':DO.all,'Pin or unpin tab':()=>DO.pin(S.tab),'Move tab left':()=>move(S.tab,S.tab-1),'Move tab right':()=>move(S.tab,S.tab+1),'Move to trash':DO.trash,'End process...':DO.end,'Icons or list':DO.view,'Show or hide sidebar':DO.side,'Go to top':()=>S.go=0,'Go to bottom':()=>S.go=1e6}[t];if(f){f();return}
+  say(t){if(t==='Reopen closed tab')return reopen();const f={[CHANGE]:DO.change,'Restore':()=>{const x=rows[S.sel];x.bin=0;S.sel=-1;toast(`Moved ${x.n} back to Home`,()=>x.bin=1)},'Back':DO.back,'Forward':DO.fwd,'All settings':DO.home,'Open':DO.open,'Open in new tab':()=>{const n=rows[S.sel];if(!n.d)return DO.open();tabs.files.push(n.n);S.tab=tabs.files.length-1;S.sel=-1},'Cut':()=>DO.clip('Cut'),'Copy':()=>DO.clip('Copied'),'New tab':DO.add,'Close tab':()=>tabs[S.app].length>1&&DO.close(S.tab),'Show all tabs':DO.all,'Pin or unpin tab':()=>DO.pin(S.tab),'Move tab left':()=>move(S.tab,S.tab-1),'Move tab right':()=>move(S.tab,S.tab+1),'Move to trash':DO.trash,'End process...':DO.end,'Icons or list':DO.view,'Show or hide sidebar':DO.side,'Go to top':()=>S.go=0,'Go to bottom':()=>S.go=1e6}[t];if(f){f();return}
    if(t==='Search everything')return DO.gs();if(t==='Keyboard shortcuts')return DO.keys();
    if(/^(Find in|Filter)/.test(t)){setTimeout(()=>$('#f')?.focus({preventScroll:true}));return}
    if(t==='Search this folder'){if($('#q'))setTimeout(()=>$('#q').focus({preventScroll:true}));else DO.find();return}

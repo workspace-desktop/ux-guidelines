@@ -101,7 +101,7 @@ A menu can contain private things, such as names of recent files. So an extensio
 
 ## 14. The short menu for files
 
-Decided: people can change it, "Copy path" is directly in it, and "Delete permanently" is only in the trash, in the main menu and on Shift+Delete. (M14, M15)
+Decided: people can change it, "Copy path" is directly in it, and "Delete permanently" is only in the trash, in the main menu and on Shift+Delete. Someone who wants it in the menu for files too can add it there. (M14, M15)
 
 The menu of a folder in Filespace has 19 entries today. The example has 14:
 
