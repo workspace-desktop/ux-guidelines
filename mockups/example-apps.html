@@ -116,7 +116,7 @@ pre{margin:0;padding:10px 14px;font:13px/1.6 var(--font-mono,monospace)}
 /* The button becomes the field: the magnifying glass stays where it was. */
 .gsf{flex:1 1 560px;max-width:480px;padding:0 4px 0 7px;cursor:text}.gsf .b{height:26px;min-width:28px}
 .foot{display:flex;align-items:center;gap:6px;height:38px;padding:0 6px;border-top:1px solid var(--line);flex:none}
-.clear{width:24px;height:24px;margin-right:-6px;display:flex;align-items:center;justify-content:center;flex:none}.clear svg{width:12px;height:12px}
+.clear{width:28px;height:28px;margin-right:-8px;display:flex;align-items:center;justify-content:center;flex:none}.clear svg{width:12px;height:12px}
 .foot .field{height:28px;flex:0 1 220px;min-width:120px}.foot .b{height:28px}.foot .jump{width:36px}
 .foot.try p{flex:none;overflow:visible}.foot .b{flex:none}
 .foot p{flex:1;margin:0;padding:0 6px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -283,8 +283,8 @@ function fit(row,steps,draw,moved){
   const first={room:244,search:true,switcher:true,acts:99,add:true,fwd:true};let st;
   const fits=list=>{st={...first};list.forEach(f=>f(st));row.innerHTML=draw(st);return row.scrollWidth<=row.clientWidth};
   let used=[];while(!fits(used)&&used.length<steps.length)used=steps.slice(0,used.length+1);
-  /* What fits again comes back, the most important first. */
-  for(const f of [...used].reverse()){const less=used.filter(x=>x!==f);if(fits(less))used=less}
+  /* What fits again comes back, the most important first. In the second row, the search stays a button as long as an action is missing. */
+  if(!row.classList.contains('row2'))for(const f of [...used].reverse()){const less=used.filter(x=>x!==f);if(fits(less))used=less}
   fits(used);
   moved(st);
 }
@@ -476,7 +476,7 @@ const DO={
   tab(i){S.tab=+i;S.all=false;S.q=S.f=''},add(){const T=tabs[S.app];T.push(S.app==='editor'?'new '+fresh++:['Music','Recipes','Invoices','Holidays'][fresh++%4]);S.tab=T.length-1;S.all=false},
   closeo(side,t){const T=tabs[S.app],l=others(side,t),was=[...T],cur=S.tab,n=S.closed.length;if(!l.length)return;for(const i of [...l].reverse())S.closed.push([S.app,i,T.splice(i,1)[0]]);
     const at=l.includes(cur)?+t:cur;S.tab=at-l.filter(i=>i<at).length;toast(`Closed ${l.length} tab${l.length>1?'s':''}`,()=>{tabs[S.app]=was;S.tab=cur;S.closed.length=n})},
-  close(i){const T=tabs[S.app];if(T.length<2)return;const[t]=T.splice(+i,1);S.closed.push([S.app,+i,t]);if(+i<S.pins[S.app])S.pins[S.app]--;if(S.tab>+i||S.tab>=T.length)S.tab--;toast(`Closed ${t}`,()=>reopen())},
+  close(i){const T=tabs[S.app];if(T.length<2)return;const[t]=T.splice(+i,1);const pin=+i<S.pins[S.app];S.closed.push([S.app,+i,t,pin]);if(pin)S.pins[S.app]--;if(S.tab>+i||S.tab>=T.length)S.tab--;toast(`Closed ${t}`,()=>reopen())},
   page(i){S.page=+i;S.sel=-1},place(i){const p=A[S.app].side[i];{const T=tabs[S.app],k=T.indexOf(p);if(k>=0)S.tab=k;else if(S.tab<S.pins[S.app]){T.push(p);S.tab=T.length-1}else T[S.tab]=p}S.over=false;S.q=''},
   find(){S.find=!S.find;S.q='';if(S.find)setTimeout(()=>$('#q')?.focus({preventScroll:true}))},sel(i){S.sel=S.sel===+i?-1:+i},
   change(){S.change=!S.change;if(S.change)setTimeout(()=>$('.change')?.focus({preventScroll:true}))},reset(){S.up=new Set(START)},cfg(){S.cfg=!S.cfg;S.b='';if(S.cfg)setTimeout(()=>$('.cfg')?.focus({preventScroll:true}))},ownreset(){S.bars[S.app]=JSON.parse(WAS)[S.app]},
@@ -495,7 +495,7 @@ const DO={
 };
 function go(p){if(p===S.place)return;S.hist=[...S.hist.slice(0,S.hi+1),p];S.hi++;S.place=p;S.go=0}
 function step(d){if(S.hist[S.hi+d]===undefined)return;S.hi+=d;S.place=S.hist[S.hi];S.mark='';S.go=0}
-function reopen(){const k=S.closed.findLastIndex(c=>c[0]===S.app);if(k<0)return toast('No closed tab to reopen');const[c]=S.closed.splice(k,1);const at=Math.max(c[1],S.pins[S.app]);tabs[S.app].splice(at,0,c[2]);S.tab=at}
+function reopen(){const k=S.closed.findLastIndex(c=>c[0]===S.app);if(k<0)return toast('No closed tab to reopen');const[c]=S.closed.splice(k,1);const n=S.pins[S.app],at=c[3]?Math.min(c[1],n):Math.max(c[1],n);if(c[3])S.pins[S.app]++;tabs[S.app].splice(at,0,c[2]);S.tab=at}
 function move(i,to){const T=tabs[S.app],n=S.pins[S.app];if(to<0||to>=T.length||(i<n)!==(to<n))return false;const[t]=T.splice(i,1);T.splice(to,0,t);if(S.tab===i)S.tab=to;else if(i<S.tab&&to>=S.tab)S.tab--;else if(i>S.tab&&to<=S.tab)S.tab++;return true}
 document.addEventListener('click',e=>{
   const p=e.target.closest('[data-app],[data-w],[data-menu],[data-fly],[data-left],[data-sb]');

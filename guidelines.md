@@ -366,7 +366,7 @@ egui can keep nearly all rules. These are the gaps that own code in an app doesn
 - **Menus outside the window** need the code from [filespace#141](https://github.com/workspace-desktop/filespace/pull/141), see M7 below.
 - **Dialogs can't be attached to their window.** Draw them inside the window instead.
 
-New apps should start with egui 0.38.1 and not with 0.36.2. It adds arrow keys in menus, the missing roles for screen readers, the fonts of the system and color emoji. It also fixes windows on Wayland that redraw without a pause while a text field is in use. Check first that it builds with the Rust version of every system we support.
+New apps should start with egui 0.38.1 and not with 0.36.2. It adds arrow keys in menus, the missing roles for screen readers, the fonts of the system and color emoji. It also fixes windows on Wayland that redraw without a pause while a text field is in use. It needs Rust 1.95, the same as 0.36.2. Ubuntu 26.04 has 1.93, which is why the file picker of Workspace uses 0.35. An app that is built on such a system needs a newer Rust than the one of the system.
 
 | Rule | egui | GTK 4 |
 | --- | --- | --- |
