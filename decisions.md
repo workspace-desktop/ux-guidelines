@@ -2,7 +2,7 @@
 
 The [guidelines](guidelines.md) already assume the recommendation of each point. An answer like "1 yes, 4 no" is enough.
 
-You can try points 2, 4, 5, 6, 8, 11, 12, 14 and 15 in the [example apps](mockups/example-apps.html). Download the file and open it in a browser.
+You can try points 2, 4, 5, 6, 8, 11, 12, 14, 15 and 16 in the [example apps](mockups/example-apps.html). Download the file and open it in a browser.
 
 ## Decided on 2026-12-31
 
@@ -18,6 +18,7 @@ You can try points 2, 4, 5, 6, 8, 11, 12, 14 and 15 in the [example apps](mockup
 - Right-click menus are short, and similar entries share a submenu. It opens beside the menu or in place with a way back. (M5, M12, M13)
 - People can change the right-click menu for files. (M15)
 - Settings has no sidebar and no second list of its pages in the header bar. It shows all pages at once and uses the width of the window. (F6 to F9)
+- The window buttons can be on the left. Then the whole frame of the window is mirrored, also the bottom bar. (H18, H19)
 - Nothing is a secret. (Principle 1, K9)
 
 The points below keep their numbers.
@@ -116,6 +117,16 @@ Decided: no sidebar. All pages are visible at once, as in the old System Prefere
 **Recommendation for the rest:** Settings always opens with all pages, not with the last one. Then people always start from the same place. The window keeps its size on every page. The old macOS changed it on each page, which would break N1.
 
 All 39 pages fit without scrolling into a window of 1000 × 560 px, and the window of Settings is 1040 × 700 px at first. The groups and names can stay as they are. The pages themselves are the larger part of the work, because each one has to use its width.
+
+## 16. Window buttons on the left: what else moves?
+
+Decided: the header bar and the bottom bar are mirrored. Settings already has the choice of the side, under Appearance, and Filespace follows it. Today it only moves the window buttons.
+
+**Recommendation for the rest:**
+
+- The sidebar moves to the right too. Its button is there, and a button far away from what it opens is confusing. macOS keeps its sidebar on the left, so some people may miss it there. If that bothers you, the sidebar and its button could stay on the left.
+- Infinite Loop puts the window buttons on the left, because people who choose it expect that. The other profiles keep them on the right.
+- Apps by others can't be mirrored. GTK apps, Firefox and Chromium read the same setting and only move their window buttons.
 
 ## Where I would push back
 

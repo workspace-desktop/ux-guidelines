@@ -42,7 +42,7 @@ The striped part is the grab area from H9.
 8. Main menu
 9. Window buttons
 
-People find a control by its place before they read its icon. Tabs come and go, so everything with a fixed place is before or after them, and the grab area takes up the difference. The button for a new tab doesn't follow the last tab. If someone moves the window buttons to the left, those go first and the rest keeps its order. Right-to-left languages mirror the row.
+People find a control by its place before they read its icon. Tabs come and go, so everything with a fixed place is before or after them, and the grab area takes up the difference. The button for a new tab doesn't follow the last tab. If the window buttons are on the left, the row is mirrored, see H18.
 
 **H4. The bar is 42 px high and its buttons are 34 px high.** Then windows next to each other line up, and the shell already uses these sizes. Both grow with the text size.
 
@@ -71,6 +71,19 @@ People find a control by its place before they read its icon. Tabs come and go, 
 **H11. In these places, a double click maximizes or restores the window, and a right click opens the window menu.** It has Move, Resize, Minimize, Maximize and Close, so nobody needs to drag. Next to Move it says "Super+drag", because that works anywhere in the window and nobody can guess it. The keyboard opens the menu too. A right click on a tab opens the menu of the tab, even if there is only one.
 
 **H12. In a maximized window, controls react up to the edge of the screen.** If Close is the last button, a click in the very corner closes the window. The edge stops the pointer, so these are the easiest targets on the screen.
+
+### Window buttons on the left
+
+**H18. People choose whether the window buttons are on the right or on the left. On the left, the whole frame of the window is mirrored.** That is the header bar, the second row, the sidebar and the bottom bar. If only the three buttons move, they push everything else aside, and one side gets crowded while the other one is empty. In a mirrored window, everything keeps its distance to the window buttons, so it is as easy to find as before.
+
+**H19. These aren't mirrored:**
+
+- Text, lists, forms and pictures. The scroll bar stays at the end of its list.
+- Tabs, titles and the path. They read from left to right. In a mirrored bar, they start right after the buttons on the left, and the grab area follows them. New tabs still open at the end, so the others don't move.
+- Back, forward and up, and the two jump buttons. They swap sides as a group and keep their order, because the arrows point that way.
+- The buttons in a dialog.
+
+Close is always in the corner of the window. On the left, minimize and maximize follow it, as on macOS. Right-to-left languages mirror the text too, and that is a matter of its own.
 
 ### When the window gets narrow
 
@@ -119,7 +132,7 @@ This is how Settings could use its bar.
 
 ## Search and filter
 
-**L1. The search for the whole app is always at the top left, next to the sidebar button. Ctrl+K opens it.** It is a button with a magnifying glass at every width. People learn one place and can count on it in every app.
+**L1. The search for the whole app is always at the top left, next to the sidebar button. Ctrl+K opens it.** In a mirrored window, it is at the top right. It is a button with a magnifying glass at every width. People learn one place and can count on it in every app.
 
 **L2. It finds everything people come to this app for, not only what is open or already on the computer.** In an app store, that is every app in the store, such as all of Flathub, and not only the installed ones. In the file manager, that is every file on the computer and on connected drives. In Settings, it is every single setting. In a text editor, it is the open files, the text in them and the files used lately. Pages, places, open tabs and commands are included in every app. Each result says what it is and where it is. A command runs right from the list, so people can find it without knowing its menu. The command is called "Search everything" in every app, and the empty field says what that means there, such as "Search this computer" or "Search all settings".
 
@@ -301,6 +314,7 @@ The Workspace shell uses GTK 4 without libadwaita. Filespace uses egui.
 | H9 to H11, moving the window | `Gtk.HeaderBar` and `Gtk.WindowHandle` handle dragging and double clicks. The free area needs an own empty widget | `ViewportCommand::StartDrag` moves the window. The areas have to be built |
 | H11, window menu | GTK asks the compositor to show it. Workspace's own compositor doesn't answer that yet | egui has no command for it. The app has to draw the menu itself |
 | H10, buttons that move the window | Built in. A button counts when it is released, and the bar takes over once the pointer moves | The app has to notice the pull, start the move and drop the click |
+| H18 and H19, mirrored window | GTK only moves the window buttons, with the setting `gtk-decoration-layout`. The app has to put the rest in the other order | Filespace already follows the side of the window buttons. The rest is drawn by hand, so the order is free |
 | T7 to T10, overview and pinned tabs | libadwaita has both. Without it, they have to be built | Have to be built. Filespace can lock a tab already, which is close to T9 |
 | M9 and M10, place of the menu | An app can hand its menu to the desktop, and GTK hides it in the window if the setting `gtk-shell-shows-menubar` is on. Workspace has to read and draw it | The app has to hand out its menu with its own code |
 | N1 and N2, sizes | A window grows by itself if a page needs more. Put pages into a `Gtk.ScrolledWindow`. A `Gtk.Stack` with `hhomogeneous` keeps room for the widest text | Give the control a fixed smallest size, measured from its longest text |
@@ -320,10 +334,11 @@ Some apps draw no header bar of their own. The plain bar that Workspace draws fo
 2. Open 20 tabs. Can you still grab the window?
 3. Is there anything that only a key, a gesture or a hidden button can do?
 4. Switch through all pages, tabs and states. Does any button or the window move or change its size?
-5. Take a gray screenshot. Can you tell what is chosen and what is wrong?
-6. Put the mouse away. Then put the keyboard away. Does everything work both times?
-7. Set the text to 200% in a window of 960 × 720 px. Is anything cut off?
-8. Search for something with Ctrl+K. Do the results fill the window, and is the page as before when you close them?
-9. Right click a few things in a window of 480 px. Are there at most 15 entries, and does every submenu fit?
-10. Find each new command in the main menu and with the search at the top left.
-11. For a permission question, press Enter and click quickly while it opens. Nothing may happen.
+5. Put the window buttons on the left. Is the whole frame mirrored, with Close in the corner?
+6. Take a gray screenshot. Can you tell what is chosen and what is wrong?
+7. Put the mouse away. Then put the keyboard away. Does everything work both times?
+8. Set the text to 200% in a window of 960 × 720 px. Is anything cut off?
+9. Search for something with Ctrl+K. Do the results fill the window, and is the page as before when you close them?
+10. Right click a few things in a window of 480 px. Are there at most 15 entries, and does every submenu fit?
+11. Find each new command in the main menu and with the search at the top left.
+12. For a permission question, press Enter and click quickly while it opens. Nothing may happen.
