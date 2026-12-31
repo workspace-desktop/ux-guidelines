@@ -14,6 +14,7 @@ Where the [guidelines](guidelines.md) come from. All pages were read on 2026-12-
 | Icons and words | Icons | One of the two, not both | Words on most buttons | KDE, until space runs out |
 | Shortcuts in right-click menus | Leave them out | Not mentioned | Not mentioned | Show them, see M6 |
 | Search | In the toolbar or the sidebar | A button that opens a search bar | Not compared | Always at the top left. The same place in every app was more important to us |
+| Length of a right-click menu | Short, a submenu if a word repeats | 3 to 12 entries, submenus 3 to 6 | Not mentioned | Up to 15, see M5. Files have more commands than most things |
 | Commands in right-click menus that can't be used | Hide | Not mentioned | Not mentioned | Apple |
 | Closing tabs | Not mentioned | Entry in the right-click menu | Visible close buttons | Both, see T1 and T2 |
 | Scroll bars | Usually appear while scrolling | Not mentioned | Not mentioned | None of them, see S1 |
@@ -30,6 +31,7 @@ Pages for the Mac: [toolbars](https://developer.apple.com/design/human-interface
 - A toolbar has a start, a middle and an end. The start and the end always stay visible. The middle moves into an overflow menu when space runs out. The designer decides what moves first. [H3, H14]
 - Everything in the toolbar is also in the menu bar, because people can hide or change the toolbar. [M1]
 - The menu bar shows commands that can't be used now as dimmed. A right-click menu leaves them out, except cut, copy and paste. [M4, M5]
+- A submenu makes sense when the same word is in more than two entries of a group. Submenus stay one level deep and short, because they hide what is in them. [M2, M12]
 - The title says what the window shows and isn't the name of the app. [H7]
 - The features stay the same when the window changes its size. [H13]
 - Nothing important goes to the bottom of a window, because that part is often off the screen. [H16]
@@ -45,7 +47,7 @@ Pages: [header bars](https://developer.gnome.org/hig/patterns/containers/header-
 - Every control in a header bar has a tooltip. [H6]
 - Design starts with the smallest screen, and phones count. A page switcher moves to the bottom edge in a narrow window. [We don't follow this, see H16]
 - Search is hidden until someone opens it. [We don't follow this, see L1]
-- Menus don't have submenus inside submenus. [M2]
+- Menus have 3 to 12 entries and submenus 3 to 6. There are no submenus inside submenus. [M2, M5]
 - Actions don't depend on hovering or on a double click alone. [S5]
 - Undo is better than asking. Enter doesn't trigger an action that destroys something. [Q1, Q4]
 - Colors come with another sign, such as a shape or a position. [C1]
@@ -87,6 +89,7 @@ The W3C also describes how controls work with the keyboard, in the [ARIA pattern
 
 - GTK: [`GtkWindowHandle`](https://docs.gtk.org/gtk4/class.WindowHandle.html) moves the window and handles double and right clicks. The setting [`gtk-overlay-scrolling`](https://docs.gtk.org/gtk4/property.Settings.gtk-overlay-scrolling.html) turns floating scroll bars off for a whole app.
 - GTK buttons [count when they are released](https://gitlab.gnome.org/GNOME/gtk/-/blob/main/gtk/gtkbutton.c). [`GtkWindowHandle`](https://gitlab.gnome.org/GNOME/gtk/-/blob/main/gtk/gtkwindowhandle.c) starts to move the window as soon as the pointer has moved a few pixels. That is why pulling on a button in a header bar moves the window. [H10]
+- Submenus: GTK can open them [beside the menu or in its place](https://docs.gtk.org/gtk4/flags.PopoverMenuFlags.html). [M13]
 - Global menus: GTK apps can hand their menu to the desktop with a request in the [GTK shell protocol](https://gitlab.gnome.org/GNOME/gtk/-/blob/main/gdk/wayland/protocol/gtk-shell.xml). The setting [`gtk-shell-shows-menubar`](https://docs.gtk.org/gtk4/property.Settings.gtk-shell-shows-menubar.html) tells the app that the desktop shows it. KDE has its own [app menu protocol](https://invent.kde.org/libraries/plasma-wayland-protocols/-/blob/master/src/protocols/appmenu.xml), which points to a menu in the dbusmenu format. The tray of Workspace already reads that format. [M9, M10]
 - libadwaita: [`AdwTabOverview`](https://gnome.pages.gitlab.gnome.org/libadwaita/doc/main/class.TabOverview.html) shows all tabs with pictures and has a search. [`AdwTabButton`](https://gnome.pages.gitlab.gnome.org/libadwaita/doc/main/class.TabButton.html) shows the number of tabs and opens it. [Pinned tabs](https://gnome.pages.gitlab.gnome.org/libadwaita/doc/main/method.TabView.set_page_pinned.html) come first, show only an icon and can't be closed by default. [T7 to T10]
 - egui: [`ViewportCommand`](https://docs.rs/egui/latest/egui/viewport/enum.ViewportCommand.html) has `StartDrag`. [`ScrollStyle`](https://docs.rs/egui/latest/egui/style/struct.ScrollStyle.html) sets the size of scroll bars and whether they float.

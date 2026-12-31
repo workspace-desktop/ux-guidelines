@@ -2,7 +2,7 @@
 
 The [guidelines](guidelines.md) already assume the recommendation of each point. An answer like "1 yes, 4 no" is enough.
 
-You can try points 2, 4, 5, 6, 8, 11 and 12 in the [example apps](mockups/example-apps.html). Download the file and open it in a browser.
+You can try points 2, 4, 5, 6, 8, 11, 12 and 14 in the [example apps](mockups/example-apps.html). Download the file and open it in a browser.
 
 ## Decided on 2026-12-31
 
@@ -10,9 +10,12 @@ You can try points 2, 4, 5, 6, 8, 11 and 12 in the [example apps](mockups/exampl
 - Tabs shrink first, then buttons leave. (H14)
 - Scroll bars aren't thin. (S1, S2)
 - Holding a button and pulling moves the window. (H10)
-- Tabs have an overview and can be pinned. (T7, T8)
+- Tabs can be pinned and have an overview. Its button is always there, right before the main menu. (T7, T8)
+- Buttons don't move or change their size, and windows keep theirs. (N1 to N4)
+- Chosen things have no colored line at the edge. (C2)
 - The search for the whole app is at the top left in every app. (L1)
 - Apps have a bottom bar with the filter and the jump buttons. (B1, B2)
+- Right-click menus are short, and similar entries share a submenu. It opens beside the menu or in place with a way back. (M5, M12, M13)
 - Nothing is a secret. (Principle 1, K9)
 
 The points below keep their numbers.
@@ -47,7 +50,7 @@ Decided: they are wide and always visible.
 
 The `AGENTS.md` of Workspace says that chosen, pressed and hovered controls look different through color only. That clashes with your wish that color is never the only sign.
 
-**Recommendation:** Change that sentence. Controls keep their corner radius, as they do now. A chosen control also gets a line, a check mark or bold text. Pressed and hovered can stay a matter of color, because the person is doing it at that moment.
+**Recommendation:** Change that sentence. Controls keep their corner radius, as they do now. A chosen control also gets an outline all around or a check mark. Its text doesn't become bold, because that changes its size. Pressed and hovered can stay a matter of color, because the person is doing it at that moment.
 
 ## 7. Capital letters in labels?
 
@@ -84,6 +87,21 @@ I take API 2 to be the next version of the extension API, which is 1 today. [wor
 **Recommendation:** An extension gets the menu of the window in front as a list of entries with name, shortcut, state and submenus, hears about changes, and can run an entry. It doesn't need to know which toolkit the app uses. Workspace reads the two ways that Linux apps already use, the one of GTK and the one of KDE, so other apps work too. The bar of Infinite Loop is the first user. Without a menu from the app, it keeps showing Minimize, Maximize and Close as it does today.
 
 A menu can contain private things, such as names of recent files. So an extension should need a permission for it.
+
+## 14. Is this the right short menu for files?
+
+The menu of a folder in Filespace has 19 entries today. The example has 13:
+
+- Open, Open in new tab, Open in new window, Open in split
+- Cut, Copy, Paste
+- Rename, Create, Add to, Tools
+- Move to trash, Properties
+
+"Create" has Duplicate, Link and Archive. "Add to" has Quick access and Starred. "Tools" has the path, the terminal and the scripts. These commands now take one click more. The terminal and the path are the two that some people use all day.
+
+**Recommendation:** Start with this list. If you miss the terminal or the path, move them back up. There is room for two more entries.
+
+"Delete permanently" leaves the right-click menu, because it is right below "Move to trash" today. It stays in the main menu and on Shift+Delete. This is the only command that leaves, so please say if you want it back. (M14)
 
 ## Where I would push back
 
