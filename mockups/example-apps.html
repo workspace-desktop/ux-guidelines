@@ -138,16 +138,16 @@ const docs='Budget 2027.ods,Cat on the sofa.jpg,Garden plan.pdf,Letter to the la
 const A={
  files:{label:'File manager',side:['Home','Pictures','Documents','Downloads','Trash'],tabs:['Home','Pictures','Projects','Downloads'],row2:1,
   acts:[['new','folder','New folder','Ctrl+Shift+N'],['view','grid','Icons','Ctrl+2'],['trash','trash','Move to trash','Delete']],search:'Search this folder',
-  menu:{File:['New folder|Ctrl+Shift+N','New document','Open in terminal','Properties|Alt+Enter'],Edit:['Undo|Ctrl+Z','Copy to other pane','Move to other pane','Rename','Select all|Ctrl+A','Invert selection|Ctrl+I'],View:['Icons|Ctrl+2','Hidden files|Ctrl+H','Split right','Go to top','Go to bottom'],Tabs:['New tab|Ctrl+T','Reopen closed tab|Ctrl+Shift+T','Move tab left','Move tab right'],Tools:['Find duplicates','Compress','Compare folders']},
+  menu:{File:['New folder|Ctrl+Shift+N','New document','Open in terminal','Move to trash|Delete','Properties|Alt+Enter'],Edit:['Undo|Ctrl+Z','Copy to other pane','Move to other pane','Rename','Select all|Ctrl+A','Invert selection|Ctrl+I','Search this folder|Ctrl+F'],Go:['Back|Alt+Left','Forward|Alt+Right','Up one folder|Alt+Up','Edit path|Ctrl+L'],View:['Icons or list|Ctrl+2','Show or hide sidebar','Hidden files|Ctrl+H','Split right','Go to top','Go to bottom'],Tabs:['New tab|Ctrl+T','Close tab|Ctrl+W','Reopen closed tab|Ctrl+Shift+T','Move tab left','Move tab right'],Tools:['Find duplicates','Compress','Compare folders']},
   hint:['Open many tabs with the plus sign. The number button lists the ones that no longer fit, and there is always room to grab the window.','Click a file, then <b>Move to trash</b>. You get an undo offer instead of a question.','Make the window narrow and open the menu. The buttons that left the bar are at the top.']},
  editor:{label:'Text editor',side:['letters','ideas.md','notes.md','todo.md'],tabs:['notes.md','todo.md','ideas.md'],acts:[['save','save','Save','Ctrl+S']],search:'Find in file',
-  menu:{File:['New|Ctrl+N','Open...|Ctrl+O','Save|Ctrl+S','Save as...','Print...|Ctrl+P'],Edit:['Undo|Ctrl+Z','Redo|Ctrl+Shift+Z','Replace...|Ctrl+R'],View:['Line numbers','Wrap lines','Go to top','Go to bottom'],Tools:['Check spelling','Count words']},
+  menu:{File:['New|Ctrl+N','Open...|Ctrl+O','Save|Ctrl+S','Save as...','Print...|Ctrl+P'],Edit:['Undo|Ctrl+Z','Redo|Ctrl+Shift+Z','Find in file|Ctrl+F','Replace...|Ctrl+R'],View:['Show or hide sidebar','Line numbers','Wrap lines','Go to top','Go to bottom'],Tabs:['New tab|Ctrl+T','Close tab|Ctrl+W','Reopen closed tab|Ctrl+Shift+T'],Tools:['Check spelling','Count words']},
   hint:['This app needs only one row, because the tabs, the action and the search fit into it.','<b>Go to top</b> and <b>Go to bottom</b> are in the View menu, so nobody needs the Home and End keys.']},
  settings:{label:'Settings',side:['Network','Displays','Sound','Keyboard','Mouse','Notifications','Apps','Users','Updates'],sideSearch:1,nav:1,title:1,acts:[],
-  menu:{'':['Reset this page...','Keyboard shortcuts','Help','About Settings']},
+  menu:{'':['Back|Alt+Left','Forward|Alt+Right','Search settings|Ctrl+F','Show or hide sidebar','Reset this page...','Keyboard shortcuts','Help','About Settings']},
   hint:['The title bar does something: it holds the search, back and forward.','The search belongs to the sidebar. In a narrow window it moves into the sidebar, which opens over the page.','Switches show a check mark, so on and off look different without color.']},
  monitor:{label:'System monitor',pages:['Processes','Resources','Disks'],acts:[],search:'Search processes',row2p:1,
-  menu:{'':['Refresh faster','Refresh slower','Show all processes','Save a report...','Keyboard shortcuts','About System Monitor']},
+  menu:{'':['End process...','Search processes|Ctrl+F','Refresh faster','Refresh slower','Show all processes','Save a report...','Keyboard shortcuts','About System Monitor']},
   hint:['The page switcher sits in the header bar. It turns into one button when the window is narrow.','Choose a process and end it. This can\'t be undone, so the app asks, and Enter alone does nothing.']},
  ask:{label:'Permission question',hint:['Press <b>Ask again</b> and click where the buttons appear as fast as you can. Clicks in the first half second don\'t count.','No button is chosen in advance, so Enter does nothing. Closing the question isn\'t an answer and saves nothing.']},
  plain:{label:'App without own bar',hint:['Workspace draws this bar for apps that bring none. It can\'t know their buttons, so the bar is only lower than the others: 32 instead of 42 px.']}
@@ -157,7 +157,7 @@ let rows=[...names,...docs],timer,fresh=1;
 const tabs={files:[...A.files.tabs],editor:[...A.editor.tabs]};
 const procs='Browser,Compositor,File manager,Mail,Music player,Panel,Settings,Sound server,System monitor,Terminal,Text editor,Update service,Video call'.split(',').map((n,i)=>[n,(i*53%97/10).toFixed(1)+' %',(i*71%640+20)+' MB']);
 const btn=(act,icon,tip,o={})=>`<button class="b ${o.c||''}" data-a="${act}" title="${tip}" aria-label="${o.l||o.t||tip}" ${o.off?'aria-disabled="true"':''}>${icon?ic(icon):''}${o.t||''}${o.e||''}</button>`;
-const field=(ph,c='',id='q')=>`<label class="field ${c}">${ic('search')}<input id="${id}" placeholder="${ph}" aria-label="${ph}" value="${S.q}"></label>`;
+const field=(ph,c='',id='q')=>`<label class="field ${c}">${ic('search')}<input id="${id}" placeholder="${ph}" aria-label="${ph}" value="${S.q.replace(/[&"<]/g,c=>`&#${c.charCodeAt()};`)}"></label>`;
 const wbs=()=>'<div class="wbs">'+[['min','Minimize'],['max','Maximize'],['x','Close']].map(([i,t])=>`<button class="wb" data-a="say:${t}" title="${t}" aria-label="${t}"><i>${ic(i)}</i></button>`).join('')+'</div>';
 const isOff=k=>k==='trash'&&S.sel<0;
 const act=([k,i,t,s])=>btn(k,i,isOff(k)?t+': choose a file first':`${t} (${s})`,{t:k==='view'&&S.grid?'List':t,c:'w',off:isOff(k)});
@@ -228,7 +228,7 @@ function render(){
   win.querySelector('.body').innerHTML=(side&&(sideShown||narrow()&&S.over)?`<div class="side ${narrow()?'over':''}">${a.sideSearch&&narrow()?field('Search settings'):''}${side}</div>`:'')+`<div class="main" tabindex="0">${main}</div><div class="track" data-a="track" hidden><i></i></div>`;
   $('.main').onscroll=thumb;thumb();
   // menus
-  const row=s=>{const[t,k]=s.split('|');return`<button data-a="say:${t}">${t}${k?`<kbd>${k}</kbd>`:''}</button>`};
+  const row=s=>{const[t,k]=s.split('|'),off=t==='Forward'||S.sel<0&&/^(Move to trash|End process)/.test(t);return`<button data-a="say:${t}" ${off?'aria-disabled="true"':''}>${t}${k?`<kbd>${k}</kbd>`:''}</button>`};
   const pop=(html,css)=>win.insertAdjacentHTML('beforeend',`<div class="menu" style="${css}">${html}</div>`);
   if(S.menu==='main'){
     pop((top.length?top.map(([k,i,t,s])=>`<button data-a="${k}" ${isOff(k)||k==='fwd'?'aria-disabled="true"':''}>${ic(i)}${t}<kbd>${s}</kbd></button>`).join('')+'<hr>':'')
@@ -247,16 +247,18 @@ function question(){
   <p>It can see everything on the screen until you stop it. If you don't allow it, the app keeps working without sharing.</p><blockquote>Video call says: "Needed to show your screen to the others."</blockquote>
   <label><input type="checkbox" id="rem" ${w?'disabled':''}>Remember my answer</label>
   <div class="two">${btn('no','',"Don't allow",{t:"Don't allow",c:'w',...d})}${btn('yes','','Allow recording',{t:'Allow recording',c:'w',...d})}</div></div></div>`}
-let early=0,first=0;
+let early=0,first=0;const CLOSED='You closed the question. Nothing is allowed and nothing is saved.';
 function askNow(){early=0;first=Date.now();S.ask='wait';render();$('.ask').focus({preventScroll:true});arm()}
-function arm(){clearTimeout(timer);timer=setTimeout(()=>{S.ask='ready';render();$('.ask').focus({preventScroll:true})},500)}
-function tooEarly(){early++;if(Date.now()-first<1500)arm()}
-function answered(t){S.ask=null;render();$('#early').textContent=t+(early?` ${early} early ${early>1?'clicks or keys were':'click or key was'} ignored.`:'')}
+function arm(){clearTimeout(timer);timer=setTimeout(()=>{S.ask='ready';render();$('.ask').focus({preventScroll:true})},Math.max(0,Math.min(500,2000-(Date.now()-first))))}
+function tooEarly(){early++;arm()}
+/* A press that began during the wait never counts, even if it ends later. */
+let pressedEarly=false;document.addEventListener('pointerdown',()=>pressedEarly=S.app==='ask'&&S.ask==='wait',true);
+function answered(t){clearTimeout(timer);S.ask=null;render();$('#early').textContent=t+(early?` ${early} early ${early>1?'clicks or keys were':'click or key was'} ignored.`:'')}
 function thumb(){const m=$('.main'),t=$('.track'),h=m.clientHeight,all=m.scrollHeight;t.hidden=all<=h;const len=Math.max(40,h*h/all);t.firstChild.style.cssText=`height:${len}px;top:${m.scrollTop/(all-h||1)*(h-len)}px`}
 document.addEventListener('pointerdown',e=>{const t=e.target.closest('.track');if(!t)return;const m=$('.main'),bar=t.firstChild,box=t.getBoundingClientRect(),f=box.height/t.offsetHeight,len=bar.offsetHeight;
   const from=e.target===bar?(e.clientY-bar.getBoundingClientRect().top)/f:len/2,go=v=>m.scrollTop=((v.clientY-box.top)/f-from)/(t.offsetHeight-len)*(m.scrollHeight-m.clientHeight);
   go(e);t.setPointerCapture(e.pointerId);t.onpointermove=go;t.onpointerup=()=>t.onpointermove=null});
-function scale(){const f=Math.min(1,$('#stage').clientWidth/S.w);$('#win').style.transform=`scale(${f})`;$('#stage').style.height=Math.ceil(446*f)+'px'}
+function scale(){const f=Math.min(1,$('#stage').clientWidth/S.w);$('#win').style.transform=`scale(${f})`;$('#stage').style.height=Math.ceil(490*f)+'px'}
 function toast(t,undo){S.toast={t,undo};clearTimeout(timer);timer=setTimeout(function end(){if($('.toast:hover,.toast:focus-within')){timer=setTimeout(end,2000);return}S.toast=null;render()},undo?10000:3000)}
 function ui(){
   const a=A[S.app];
@@ -273,7 +275,9 @@ const DO={
   tog(k,v){S.tog[k]=!!v},view(){S.grid=!S.grid},undo(){const u=S.toast.undo;S.toast=null;u()},untoast(){S.toast=null},track(){return 1},
   trash(){const i=S.sel,f=rows[i];rows.splice(i,1);S.sel=-1;toast(`Moved ${f.n} to the trash`,()=>rows.splice(i,0,f))},
   end(){S.ask=1;setTimeout(()=>$('.ask')?.focus({preventScroll:true}))},cancel(){S.ask=null},really(){const i=S.sel,p=procs[i];procs.splice(i,1);S.sel=-1;S.ask=null;toast(`Ended ${p[0]}`)},
-  say(t){if(t==='Reopen closed tab')return reopen();if(t==='New tab')return DO.add();toast(`This would run: ${t}`)},
+  say(t){if(t==='Reopen closed tab')return reopen();const f={'New tab':DO.add,'Close tab':()=>tabs[S.app].length>1&&DO.close(S.tab),'Move to trash':DO.trash,'End process...':DO.end,'Icons or list':DO.view,'Show or hide sidebar':DO.side,'Go to top':()=>S.go=0,'Go to bottom':()=>S.go=1e6}[t];if(f){f();return}
+   if(/^(Search|Find in)/.test(t)){if($('#q'))setTimeout(()=>$('#q').focus({preventScroll:true}));else if(A[S.app].sideSearch){if(narrow())S.over=true;else S.side=true;setTimeout(()=>$('#q').focus({preventScroll:true}))}else DO.find();return}
+   toast(`This would run: ${t}`)},
   new(){DO.say('New folder')},save(){DO.say('Save')},back(){DO.say('Back')},up(){DO.say('Up one folder')},fwd(){}
 };
 function reopen(){const k=S.closed.findLastIndex(c=>c[0]===S.app);if(k<0)return toast('No closed tab to reopen');const[c]=S.closed.splice(k,1);tabs[S.app].splice(c[1],0,c[2]);S.tab=c[1]}
@@ -281,23 +285,25 @@ document.addEventListener('click',e=>{
   const p=e.target.closest('[data-app],[data-w]');
   if(p){clearTimeout(timer);if(p.dataset.app)Object.assign(S,{app:p.dataset.app,tab:0,page:0,place:0,sel:-1,over:false,menu:null,sub:null,find:false,toast:null,q:'',ask:null});else S.w=+p.dataset.w;ui();if(S.app==='ask'&&p.dataset.app)askNow();return}
   if(S.app==='ask'&&S.ask==='wait'){tooEarly();return}
+  if(S.app==='ask'&&S.ask==='ready'&&pressedEarly){pressedEarly=false;early++;return}
+  if(S.app==='ask'&&S.ask==='ready'&&e.target.closest('#win')&&!e.target.closest('.ask'))return answered(CLOSED);
   const b=e.target.closest('#win [data-a]');
   if(!b){if(S.menu!==null||S.over&&!e.target.closest('.side')){if(!e.target.closest('.menu')){S.menu=null;S.over=false;render()}}return}
   if(b.getAttribute('aria-disabled')==='true')return;
   const[k,...r]=b.dataset.a.split(':');
   if(k==='again')return askNow();
   if(k==='yes'||k==='no')return answered((k==='yes'?'You allowed it':"You didn't allow it")+($('#rem').checked?', and the answer is saved.':', only for this time.'));
-  const scroll=$('.main')?.scrollTop;
+  const scroll=$('.main')?.scrollTop;S.go=null;
   const from=b.dataset.a,opener={sub:'menu',say:'menu',tab:'tablist',page:'pages'}[k];
   if(!DO[k](...r)){S.menu=null;S.sub=null}
   render();
   if(e.detail===0&&!S.find&&!S.ask)([...document.querySelectorAll('#win [data-a]')].find(x=>x.dataset.a===from)||document.querySelector(`#win [data-a=${opener}]`))?.focus({preventScroll:true});
-  if($('.main'))$('.main').scrollTop=scroll;
+  if($('.main'))$('.main').scrollTop=S.go??scroll;
 });
 document.addEventListener('keydown',e=>{
-  if(S.app==='ask'&&S.ask==='wait'){if(e.key==='Tab')return;e.preventDefault();if(!e.repeat)tooEarly();return}
+  if(S.app==='ask'&&S.ask==='wait'){if(e.key==='Escape')return answered(CLOSED);if(/^(Tab|Arrow|Shift|Control|Alt)/.test(e.key))return;e.preventDefault();if(!e.repeat)tooEarly();return}
   if(e.key!=='Escape')return;
-  if(S.app==='ask'&&S.ask)return answered('You closed the question. Nothing is allowed and nothing is saved.');
+  if(S.app==='ask'&&S.ask)return answered(CLOSED);
   S.menu=null;S.over=false;S.find=false;S.ask=null;S.q='';render()});
 document.addEventListener('input',e=>{
   if(e.target.id==='w'){S.w=+e.target.value;$('#wo').textContent=S.w+' px';document.querySelectorAll('[data-w]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.w===S.w));render()}

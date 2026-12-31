@@ -95,7 +95,7 @@ No source gives these. They are a starting point, and trying them on a real scre
 | --- | --- |
 | 42 px bar, 34 px buttons | The Workspace shell uses them already |
 | 48 px grab area | Twice the smallest target of WCAG |
-| 960 × 600 px for text at 200% | Twice the smallest width, and it fits on small laptops |
+| 960 × 720 px for text at 200% | Twice the smallest window, and it fits on small laptops |
 | 2 s until the wait of a permission question ends | Four times the normal wait. Without an end, a shaky hand could never answer |
 | 480 × 360 px window | Half of a small laptop screen, with some room to spare |
 | Tabs from 120 to 210 px | About ten letters and a close button at the least |

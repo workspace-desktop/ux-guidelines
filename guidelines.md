@@ -70,7 +70,7 @@ People find a control by its place before they read its icon. The grab area is i
 
 ### When the window gets narrow
 
-**H13. Every main window works at 480 × 360 px with normal text, and at 960 × 600 px with text at 200%.** "Works" means that every feature can still be reached. Half of a 1366 px laptop screen is 683 px, so narrow windows are normal on a desktop. Dialogs may be smaller.
+**H13. Every main window works at 480 × 360 px with normal text, and at 960 × 720 px with text at 200%.** "Works" means that every feature can still be reached. Half of a 1366 px laptop screen is 683 px, so narrow windows are normal on a desktop. Dialogs may be smaller.
 
 **H14. The bar gives up space in this order:**
 
@@ -243,6 +243,6 @@ Some apps draw no header bar of their own. The plain bar that Workspace draws fo
 2. Open 20 tabs. Can you still grab the window?
 3. Take a gray screenshot. Can you tell what is chosen and what is wrong?
 4. Put the mouse away. Then put the keyboard away. Does everything work both times?
-5. Set the text to 200% in a window of 960 × 600 px. Is anything cut off?
+5. Set the text to 200% in a window of 960 × 720 px. Is anything cut off?
 6. Find each new command in the main menu.
 7. For a permission question, press Enter and click quickly while it opens. Nothing may happen.
