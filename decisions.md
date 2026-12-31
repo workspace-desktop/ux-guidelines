@@ -16,6 +16,7 @@ You can try points 2, 4, 5, 6, 8, 11, 12, 14, 15, 16, 17 and 18 in the [example 
 - The search for the whole app is a button at the top left in every app. It becomes a text field, and the results fill the window. (L1, L5, L6)
 - Apps have a bottom bar with the filter and the jump buttons. These need no words. (B1, B2, H5)
 - Right-click menus are short, and similar entries share a submenu. It opens beside the menu or in place with a way back. (M5, M12, M13)
+- Menus open in full size and leave the window if they have to. They never scroll inside a small window. (M7)
 - People can change the right-click menu for files. (M15)
 - Settings has no sidebar and no second list of its pages in the header bar. It shows all pages at once and uses the width of the window. (F6 to F9)
 - The window buttons can be on the left. Then the whole frame of the window is mirrored, also the bottom bar. (H18, H19)
@@ -94,9 +95,9 @@ The search of the whole computer is new work, see [filespace#142](https://github
 
 ## 13. What belongs into API 2 for the global menu bar?
 
-I take API 2 to be the next version of the extension API, which is 1 today. [workspace#177](https://github.com/workspace-desktop/workspace/issues/177) collects ideas for it.
+API 2 is the next version of the extension API. An extension describes what it shows as plain data, the shell draws it, and clicks come back as messages. So an extension can be written in any language. There is a first version from November on the branch `feature/extension-api-v2` of the older repository `Workspace`. Today's `workspace` doesn't have it yet. [workspace#177](https://github.com/workspace-desktop/workspace/issues/177) collects more ideas.
 
-**Recommendation:** An extension gets the menu of the window in front as a list of entries with name, shortcut, state and submenus, hears about changes, and can run an entry. It doesn't need to know which toolkit the app uses. Workspace reads the two ways that Linux apps already use, the one of GTK and the one of KDE, so other apps work too. The bar of Infinite Loop is the first user. Without a menu from the app, it keeps showing Minimize, Maximize and Close as it does today.
+**Recommendation:** An extension gets the menu of the window in front as a list of entries with name, shortcut, state and submenus, hears about changes, and can run an entry. That is plain data too, so it fits API 2, and the extension doesn't need to know which toolkit the app uses. M10 asks apps for the same: they describe their menu once, as data. Workspace reads the two ways that Linux apps already use, the one of GTK and the one of KDE, so other apps work too. The bar of Infinite Loop is the first user. Without a menu from the app, it keeps showing Minimize, Maximize and Close as it does today.
 
 A menu can contain private things, such as names of recent files. So an extension should need a permission for it.
 

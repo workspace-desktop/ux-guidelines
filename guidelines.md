@@ -2,7 +2,9 @@
 
 Draft from 2026-12-31. Silas hasn't agreed to it yet. The open points are in [decisions.md](decisions.md). [research.md](research.md) says where the rules come from, and which source we follow where they disagree.
 
-These rules are for Workspace and its apps, such as Settings, Workspace Monitor and Filespace. Each rule has a number, so a review can say "breaks H9". Sizes are logical pixels, before the scale of the screen. An app that breaks a rule says why in its pull request.
+These rules are for the apps of Workspace, such as Settings, Workspace Monitor and Filespace. They aren't for the shell itself, such as the bar, the dock and the launcher, or for its extensions. The shell is going to change: extensions will use an API that works with any language, without GTK and JavaScript. The one exception is the part about permission questions, because the system asks those on behalf of apps. No rule depends on a toolkit or a language.
+
+Each rule has a number, so a review can say "breaks H9". Sizes are logical pixels, before the scale of the screen. An app that breaks a rule says why in its pull request.
 
 [mockups/example-apps.html](mockups/example-apps.html) shows the rules in small example apps. Download it and open it in a browser. The pictures below come from it.
 
@@ -193,7 +195,9 @@ This is how Settings could use its bar.
 
 **M6. Menus show the shortcut next to the command, right-click menus too.** That is how people learn keys they don't know.
 
-**M7. A menu can reach past the edge of its window. It scrolls only if it is taller than the screen.** If the toolkit can't do that, the menu scrolls inside the window, and its scroll bar is always visible. Otherwise a small window hides commands.
+**M7. A menu always opens in its full size, also when it has to leave the window for that. It is never squeezed into the window with a scroll bar.** This goes for right-click menus, the main menu, submenus and drop-down lists, in every app and from its first version on. A menu in a small scroll area hides commands, is ugly and is slow to use. Only the edge of the screen limits a menu: it moves to stay on the screen, and it scrolls only if it is taller than the screen.
+
+A toolkit that draws menus inside the window, as egui does, is no excuse. The app then opens the menu as a surface of its own, see [the table](#what-the-toolkits-cant-do). Drawing it inside the window is only allowed if the desktop refuses that surface.
 
 **M8. Submenus open on a click, not only when the pointer rests on them.** Waiting for a menu is slow, and a shaky hand loses it again.
 
@@ -205,7 +209,7 @@ This is how Settings could use its bar.
 
 **M12. Entries that differ in only a word or two share a submenu.** "Open in split" leads to Right, Left, Top and Bottom instead of taking four entries. The name of the submenu says what is in it. "More" says nothing. In a main menu with groups, they stay in their group, because submenus are only one level deep, see M2.
 
-**M13. A submenu opens beside its menu if there is room. If not, it opens in place: the menu shows the entries of the submenu, with "Back" at the top.** Beside is the first choice, because people still see where they came from. In place always fits, also in a narrow window. "Back" appears right where the person clicked, so a wrong click is easy to take back. The Left key and Escape go back too. The second click of a double click does nothing, because it would hit an entry nobody has read yet.
+**M13. A submenu opens beside its menu if there is room on the screen. If not, it opens in place: the menu shows the entries of the submenu, with "Back" at the top.** Beside is the first choice, because people still see where they came from. In place always fits, also at the edge of the screen. "Back" appears right where the person clicked, so a wrong click is easy to take back. The Left key and Escape go back too. The second click of a double click does nothing, because it would hit an entry nobody has read yet.
 
 **M14. A command that deletes for good isn't in the right-click menu at first, except in the trash.** It would be right next to "Move to trash", and one slip can't be undone. It is in the main menu with its shortcut, and it asks first. In the trash, deleting is what people come for, so "Delete permanently" and "Restore" are in the menu there.
 
@@ -357,7 +361,7 @@ The Workspace shell uses GTK 4 without libadwaita. Filespace uses egui.
 | H13 to H17, narrow windows | A window can't get smaller than its content asks for, and plain GTK 4 has no breakpoints. They are in libadwaita. The shell needs a small shared container that reports its width and allows less | The width is known in every frame, so this is ordinary code |
 | M13, submenus | `Gtk.PopoverMenu` can do both, with the flags `NESTED` for beside and `SLIDING` for in place. The app has to measure the room and choose | Beside is built in. In place needs own code |
 | F6 to F8, settings | `Gtk.FlowBox` for the icons. Plain GTK has no box that puts groups side by side only if there is room, so this needs the same container as H13 | The width is known in every frame, so this is ordinary code |
-| M7, menus past the window | Works, a popover is a surface of its own | Not built in. Menus scroll inside the window until [filespace#117](https://github.com/workspace-desktop/filespace/issues/117) is solved |
+| M7, menus past the window | Works, a popover is a surface of its own | Not built in: egui draws menus inside the window and squeezes them. Never leave it like that. [filespace#141](https://github.com/workspace-desktop/filespace/pull/141) gives a menu a surface of its own on Wayland and X11, and other apps should use the same code. Its drop-down lists still stay in the window |
 | S1 to S3, scroll bars | Turn off the `gtk-overlay-scrolling` setting, set sizes in CSS | `ScrollStyle` has all the sizes |
 | H20, own buttons | No ready part for this in GTK 4. A box with buttons, filled from a saved list of command names | The same, drawn from a saved list. The commands have names in the code already |
 | S7, free space in lists | None of the shell's lists has a menu for its background so far | Filespace already has the menu for free space, but its rows touch each other. The rows have to be drawn a little smaller than their places |
@@ -377,6 +381,6 @@ Some apps draw no header bar of their own. The plain bar that Workspace draws fo
 7. Put the mouse away. Then put the keyboard away. Does everything work both times?
 8. Set the text to 200% in a window of 960 × 720 px. Is anything cut off?
 9. Search for something with Ctrl+K. Do the results fill the window, and is the page as before when you close them?
-10. Right click a few things in a window of 480 px. Are there at most 15 entries, and does every submenu fit? Can you reach the menu of the background in a full list?
+10. Right click a few things in a window of 480 px. Are there at most 15 entries, and does every submenu fit? Do the menus open in full size and leave the window instead of scrolling? Can you reach the menu of the background in a full list?
 11. Find each new command in the main menu and with the search for the whole app.
 12. For a permission question, press Enter and click quickly while it opens. Nothing may happen.

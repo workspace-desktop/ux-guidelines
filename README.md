@@ -1,6 +1,6 @@
 # UX guidelines
 
-How Workspace and its apps should look and behave.
+How the apps of Workspace should look and behave. The shell and its extensions are not part of this.
 
 This is a draft. Silas hasn't agreed to it yet, and it has no license yet.
 
