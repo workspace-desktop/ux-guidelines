@@ -213,7 +213,7 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **M14. A command that deletes for good isn't in the right-click menu at first, except in the trash.** It would be right next to "Move to trash", and one slip can't be undone. It is in the main menu with its shortcut, and it asks first. In the trash, deleting is what people come for, so "Delete permanently" and "Restore" are in the menu there.
 
-**M15. People can choose what is directly in a long right-click menu.** Everybody uses other commands all day. The entry "Change this menu" is in the menu itself and in the main menu. It lists every command, says where the ones that aren't chosen are, and has a button that brings the first state back. Nothing gets lost, because the submenus and the main menu keep every command.
+**M15. People can choose what is directly in a long right-click menu.** Everybody uses other commands all day. The entry "Change this menu" is in the menu itself and in the main menu. It lists every command, says where the ones that aren't chosen are, and has a button that brings the first state back. Nothing gets lost, because the submenus and the main menu keep every command. Cut, Copy and Paste can't be taken out, see M5.
 
 **M16. The same kind of thing has the same right-click menu in every app.** The groups always come in this order: open, clipboard, change, then delete and properties. This is what each menu has at first:
 
