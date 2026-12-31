@@ -78,9 +78,15 @@ The `AGENTS.md` of Workspace says that chosen, pressed and hovered controls look
 
 ## 12. Three searches in the file manager?
 
-The top left searches the whole app, the second row searches this folder, and the bottom bar filters the list.
+Decided: the search at the top left finds everything the app is for. In the file manager, it searches the whole computer. (L2)
+
+The second row searches this folder, and the bottom bar filters the list.
 
 **Recommendation:** Start with all three, each with a name that says what it searches. "Search this folder" also looks into the folders inside, the filter doesn't. If people still mix them up, the filter can take over with a button "Also in subfolders", as Filespace does today with "Expand".
+
+The name stays "Search everything". "Search anything" says what people can type, but not where the app looks. The field itself says that, for example "Search this computer".
+
+The search of the whole computer is new work, see [filespace#142](https://github.com/workspace-desktop/filespace/issues/142). Filespace only searches the open folder and the folders inside it today, and I found no index of all files. Without an index, every search has to read all folders again, which can take long on a large drive.
 
 ## 13. What belongs into API 2 for the global menu bar?
 

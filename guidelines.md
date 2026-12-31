@@ -121,7 +121,7 @@ This is how Settings could use its bar.
 
 **L1. The search for the whole app is always at the top left, next to the sidebar button. Ctrl+K opens it.** It is a button with a magnifying glass at every width. People learn one place and can count on it in every app.
 
-**L2. It finds everything the app has: pages, places, open tabs, files, settings and commands.** Each result says what it is. A command runs right from the list, so people can find it without knowing its menu.
+**L2. It finds everything people come to this app for, not only what is open or already on the computer.** In an app store, that is every app in the store, such as all of Flathub, and not only the installed ones. In the file manager, that is every file on the computer and on connected drives. In Settings, it is every single setting. In a text editor, it is the open files, the text in them and the files used lately. Pages, places, open tabs and commands are included in every app. Each result says what it is and where it is. A command runs right from the list, so people can find it without knowing its menu. The command is called "Search everything" in every app, and the empty field says what that means there, such as "Search this computer" or "Search all settings".
 
 **L3. A search for less than the whole app says what it searches, such as "Search this folder".** It is at the end of the second row. A bare "Search" there would look like the one from L1.
 
@@ -130,6 +130,8 @@ This is how Settings could use its bar.
 **L5. A click turns this button into the text field.** The magnifying glass stays where it was, and the text cursor is in the field. The field takes the room of the other controls in the bar, so there is enough room to type. The sidebar button, the grab area and the window buttons stay. A close button, Escape or a click somewhere else ends the search, and everything is back in its old place.
 
 **L6. The results fill the window below the bar. They don't hang from the field as a small list.** There is room for all of them, sorted by kind, with the place of each one next to it. The page stays as it was and comes back when the search ends. An app with tabs has a button "Keep in a tab" there, for people who want to work through the results. Opening a tab for every search would leave tabs behind that nobody asked for.
+
+**L7. A search that takes longer shows what it has so far.** The person's own folders come first, then connected drives, then system files. Later results are added at the end of their group, so nothing moves away from the pointer. The page says that it is still searching, and where it didn't look, such as a network drive or a folder it isn't allowed to read. Otherwise people think the file doesn't exist.
 
 ## Tabs and sidebars
 
@@ -197,7 +199,7 @@ This is how Settings could use its bar.
 
 **F5. Settings apply at once.** People see the effect right away and don't have to look for a save button. A change that can lock someone out, such as the screen resolution, reverts by itself unless they confirm it.
 
-**F6. An app with many pages of settings starts with all of them at once, as icons with names in groups. It has no sidebar.** Settings has 39 pages. A sidebar shows a part of them, needs scrolling and takes width from every page. That is a layout for phones, where only one column fits. The first button in the header bar leads back to all pages. The name of the open page is next to it as plain text. A second list of all pages in the bar would only repeat what the first button shows. A sidebar is right for places people switch between all day, such as folders.
+**F6. An app with many pages of settings starts with all of them at once, as icons with names in groups. It has no sidebar.** Settings has 39 pages. A sidebar shows a part of them, needs scrolling and takes width from every page. That is a layout for phones, where only one column fits. The first button in the header bar leads back to all pages. The name of the open page is in the bar as plain text. A second list of all pages in the bar would only repeat what the first button shows. A sidebar is right for places people switch between all day, such as folders.
 
 **F7. While people search, the pages that have a match are marked, and the others fade.** People learn where a setting is and find it without searching the next time. The matching settings are listed above. Choosing one opens its page and marks the setting there.
 
