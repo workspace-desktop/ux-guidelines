@@ -333,7 +333,7 @@ document.addEventListener('pointerdown',e=>{const t=e.target.closest('.track');i
 function menusUi(){$('#menus').innerHTML=[['button','Menu button'],['bar','Menu bar in the window'],['global','Menu bar at the top of the screen']].map(([k,t])=>`<button data-menu="${k}" aria-pressed="${k===S.place2}">${t}</button>`).join('')}
 function subsUi(){$('#subs').innerHTML=[[1,'Submenu beside the menu'],[0,'Submenu in place, with Back']].map(([k,t])=>`<button data-fly="${k}" aria-pressed="${!!k===S.fly}">${t}</button>`).join('')}
 /* Both page buttons also open a menu, so the difference is visible right away. */
-function showSub(){if(S.app==='files'){S.sel=3;S.menu='file';S.at={x:narrow()?70:330,y:150};S.sub='Open in split'}else if(A[S.app].menu?.File){S.menu='main';S.sub='File'}}
+function showSub(){if(S.app==='files'){S.sel=3;S.menu='file';S.at={x:narrow()?70:Math.min(330,S.w-465),y:150};S.sub='Open in split'}else if(A[S.app].menu?.File){S.menu='main';S.sub='File'}}
 function scale(){const f=Math.min(1,$('#stage').clientWidth/S.w);$('#win').style.transform=`scale(${f})`;$('#stage').style.height=Math.ceil((S.place2==='global'&&$('#win.global')?526:490)*f)+'px'}
 function toast(t,undo){S.toast={t,undo};clearTimeout(timer);timer=setTimeout(function end(){if($('.toast:hover,.toast:focus-within')){timer=setTimeout(end,2000);return}S.toast=null;render()},undo?10000:3000)}
 function ui(){
