@@ -160,7 +160,7 @@ This is how Settings could use its bar.
 
 **M4. In the main menu, commands that can't be used now are dimmed, not removed.** People can learn that the command exists, and the others keep their places.
 
-**M5. A right-click menu shows only what fits the clicked thing, and at most 15 entries.** A folder can open in a new tab, a file can't. People have to read a long menu from top to bottom every time, and it covers what they clicked. The most used commands are at the top level, the rest is in submenus. Cut, Copy and Paste always stay and are dimmed. Everything in it can also be reached another way, because many people never right-click.
+**M5. A right-click menu shows only what fits the clicked thing, and at most 15 entries.** A folder can open in a new tab, a file can't. People have to read a long menu from top to bottom every time, and it covers what they clicked. The most used commands are at the top level, the rest is in submenus. Cut, Copy and Paste always stay and are dimmed. On an empty space, Paste is enough. Everything in it can also be reached another way, because many people never right-click.
 
 **M6. Menus show the shortcut next to the command, right-click menus too.** That is how people learn keys they don't know.
 

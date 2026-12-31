@@ -242,7 +242,7 @@ function render(){
     fit(two,st,s=>btn('back','back','Back (Alt+Left)')+btn('fwd','fwd','Forward (Alt+Right)',{off:1})+btn('up','up','Up one folder (Alt+Up)')
       +`<button class="field path" data-a="say:Edit path" title="Edit path (Ctrl+L)"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${T[S.tab]==='Home'?'Home':'Home / '+T[S.tab]}</span></button>`
       +a.acts.slice(0,s.acts).map(act).join('')+(s.search?field(a.search):btn('find','search',a.search)),
-    s=>{top.push(...a.acts.slice(s.acts));if(s.search)S.find=false});
+    s=>{top.push(...a.acts.slice(s.acts));if(s.search)S.find=false;else if(S.q)S.find=true});
     if(S.find)two.innerHTML=findRow();
   }else if(two)two.innerHTML=btn('end','stop',S.sel<0?'End process: choose a process first':'End process',{t:'End process',c:'w',off:S.sel<0});
   fit(bar,steps,s=>
@@ -297,7 +297,7 @@ function render(){
     nest(t===null?['Move|Super+drag','Resize','Minimize','Maximize','Close|Alt+F4'].map(n=>[n,'',false]):[[t<pins?'Unpin':'Pin','pin:'+t],['Move left','shift:'+t+':-1',t===0||t===pins],['Move right','shift:'+t+':1',t===T.length-1||t===pins-1],['Duplicate','dup:'+t,false],['Close|Ctrl+W','close:'+t,T.length<2]],{},S.at.x,S.at.y,200,1)}
   if(S.menu==='pages')pop(a.pages.map((t,i)=>`<button data-a="page:${i}" class="${i===S.page?'on':''}">${t}${i===S.page?`<kbd>${ic('check')}</kbd>`:''}</button>`).join(''),'top:44px;left:6px');
   if(typeof S.menu==='number')pop(a.menu[groups[S.menu]].map(row).join(''),`top:${gl?-6:76}px;left:${Math.min(S.w-246,(win.querySelector(`[data-a="mb:${S.menu}"]`)||{offsetLeft:6}).offsetLeft)}px`);
-  if(S.all&&T){const c=T.map((t,i)=>[t,i]).filter(([t])=>t.toLowerCase().includes(S.o.toLowerCase())),card=([t,i])=>`<div class="card ${i===S.tab?'on':''}"><button data-a="tab:${i}" title="${t}">${i<pins?'':`<span class="pic" aria-hidden="true">${S.app==='files'?rows.slice(i%5,i%5+6).map(f=>f.n).join('<br>'):'# '+t+'<br><br>- Water the plants<br>- Call the dentist<br>- Fix the bike'}</span>`}<b>${t}</b></button><span class="do"><button data-a="pin:${i}" title="${i<pins?'Unpin':'Pin'}" aria-label="${i<pins?'Unpin':'Pin'} ${t}">${ic('pin')}</button>${i<pins||T.length<2?'':`<button data-a="close:${i}" title="Close" aria-label="Close ${t}">${ic('x')}</button>`}</span></div>`;
+  if(S.all&&T){const c=T.map((t,i)=>[t,i]).filter(([t])=>t.toLowerCase().includes(S.o.toLowerCase())),card=([t,i])=>`<div class="card ${i===S.tab?'on':''}"><button data-a="tab:${i}" title="${t}">${`<span class="pic" aria-hidden="true">${S.app==='files'?rows.slice(i%5,i%5+6).map(f=>f.n).join('<br>'):'# '+t+'<br><br>- Water the plants<br>- Call the dentist<br>- Fix the bike'}</span>`}<b>${t}</b></button><span class="do"><button data-a="pin:${i}" title="${i<pins?'Unpin':'Pin'}" aria-label="${i<pins?'Unpin':'Pin'} ${t}">${ic('pin')}</button>${i<pins||T.length<2?'':`<button data-a="close:${i}" title="Close" aria-label="Close ${t}">${ic('x')}</button>`}</span></div>`;
     const P=c.filter(([,i])=>i<pins),U=c.filter(([,i])=>i>=pins);
     win.querySelector('.body').insertAdjacentHTML('beforeend',`<div class="over2"><div class="top">${field('Search open tabs','path','o')}${btn('add','add','New tab (Ctrl+T)',{t:'New tab',c:'w'})}${btn('all','x','Close')}</div>${P.length?`<div class="cards">${P.map(card).join('')}</div>`:''}<div class="cards">${U.map(card).join('')}</div>${c.length?'':'No open tab has this name.'}</div>`)}
   if(S.gs){const g=S.g.toLowerCase(),seen=new Set(),groupsOut=[
@@ -325,6 +325,7 @@ function arm(){clearTimeout(timer);timer=setTimeout(()=>{S.ask='ready';render();
 function tooEarly(){early++;arm()}
 /* A press that began during the wait never counts, even if it ends later. */
 let pressedEarly=false;document.addEventListener('pointerdown',()=>pressedEarly=S.app==='ask'&&S.ask==='wait',true);
+document.addEventListener('keydown',()=>pressedEarly=false,true);
 function answered(t){clearTimeout(timer);S.ask=null;render();$('#early').textContent=t+(early?` ${early} early ${early>1?'clicks or keys were':'click or key was'} ignored.`:'')}
 function thumb(){const m=$('.main'),t=$('.track');if(!m||!t)return;const h=m.clientHeight,all=m.scrollHeight;t.firstChild.hidden=all<=h;const len=Math.max(40,h*h/all);t.firstChild.style.cssText=`height:${len}px;top:${m.scrollTop/(all-h||1)*(h-len)}px`}
 document.addEventListener('pointerdown',e=>{const t=e.target.closest('.track');if(!t)return;const m=$('.main'),bar=t.firstChild,box=t.getBoundingClientRect(),f=box.height/t.offsetHeight,len=bar.offsetHeight;
@@ -343,7 +344,7 @@ function ui(){
   menusUi();subsUi();$('#w').value=S.w;$('#wo').textContent=S.w+' px';$('#hint').innerHTML=a.hint.map(h=>`<li>${h}</li>`).join('');render()}
 const DO={
   side(){if(narrow())S.over=!S.over;else S.side=!S.side},menu(){S.menu=S.menu==='main'?null:'main';S.sub=null;return 1},sub(g){S.sub=S.sub===g?null:g;return 1},
-  all(){S.all=!S.all;S.o=''},gs(){S.gs=!S.gs;S.g='';if(S.gs)setTimeout(()=>$('#g')?.focus({preventScroll:true}));return 0},keys(){S.keys=!S.keys;if(S.keys)setTimeout(()=>$('.ask')?.focus({preventScroll:true}))},unfilter(){S.f=''},totop(){S.go=0},tobottom(){S.go=1e6},pin(i){i=+i;const T=tabs[S.app],n=S.pins[S.app],cur=T[S.tab],[t]=T.splice(i,1),to=i<n?n-1:n;T.splice(to,0,t);S.pins[S.app]+=i<n?-1:1;S.tab=S.tab===i?to:T.indexOf(cur)},
+  all(){S.all=!S.all;S.o=''},gs(){S.gs=!S.gs;S.g='';if(S.gs)setTimeout(()=>$('#g')?.focus({preventScroll:true}));return 0},keys(){S.keys=!S.keys;if(S.keys)setTimeout(()=>$('.ask')?.focus({preventScroll:true}))},unfilter(){S.f=''},totop(){S.go=0},tobottom(){S.go=1e6},pin(i){i=+i;const T=tabs[S.app],n=S.pins[S.app],c=S.tab>i?S.tab-1:S.tab,[t]=T.splice(i,1),to=i<n?n-1:n;T.splice(to,0,t);S.pins[S.app]+=i<n?-1:1;S.tab=S.tab===i?to:c>=to?c+1:c},
   shift(i,d){move(+i,+i+ +d)},dup(i){const T=tabs[S.app],at=Math.max(+i+1,S.pins[S.app]);T.splice(at,0,T[i]);S.tab=at},pages(){S.menu=S.menu==='pages'?null:'pages';return 1},mb(i){S.menu=S.menu===+i?null:+i;return 1},
   tab(i){S.tab=+i;S.all=false;S.q=S.f=''},add(){const T=tabs[S.app];T.push(S.app==='editor'?'new '+fresh++:['Music','Recipes','Invoices','Holidays'][fresh++%4]);S.tab=T.length-1;S.all=false},
   close(i){const T=tabs[S.app];if(T.length<2)return;const[t]=T.splice(+i,1);S.closed.push([S.app,+i,t]);if(+i<S.pins[S.app])S.pins[S.app]--;if(S.tab>+i||S.tab>=T.length)S.tab--;toast(`Closed ${t}`,()=>reopen())},
@@ -402,8 +403,8 @@ document.addEventListener('input',e=>{
   if(e.target.id?.startsWith('o-')){$('#stage').classList.toggle('gray',$('#o-gray').checked); $('#win').classList.toggle('showgrab',$('#o-grab').checked);S.menu=null;render()}});
 /* Hold and pull: a tab moves itself, every other part of the header bar moves the window. */
 let drag=null,swallow=false;
-document.addEventListener('pointerdown',e=>{swallow=false;if(e.button||e.target.closest('input')||!e.target.closest('#win .bar'))return;
-  const t=e.target.closest('[data-t]');drag={x:e.clientX,y:e.clientY,t:t?+t.dataset.t:null,on:false}});
+document.addEventListener('pointerdown',e=>{swallow=false;if(e.button||e.target.closest('input,.tab .x')||!e.target.closest('#win .bar'))return;
+  const t=e.target.closest('.tab [data-t]');drag={x:e.clientX,y:e.clientY,t:t?+t.dataset.t:null,on:false}});
 document.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
   if(!drag.on){if(Math.hypot(dx,dy)<8)return;drag.on=true;S.menu=null;render()}
   if(drag.t===null){const f=Math.min(1,$('#stage').clientWidth/S.w);$('#win').style.transform=`translate(${dx}px,${dy}px) scale(${f})`;return}
