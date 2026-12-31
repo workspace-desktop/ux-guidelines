@@ -111,7 +111,7 @@ No source gives these. They are a starting point, and trying them on a real scre
 | 480 × 360 px window | Half of a small laptop screen, with some room to spare |
 | Tabs from 120 to 210 px | About ten letters and a close button at the least |
 | 8 px scroll bar in 12 px of space, handle of 40 px | Easy to see without taking much from the content |
-| 6 px between rows, 24 px beside them, 64 px below | The gap has to be visible without costing many rows. 24 px is the smallest target of WCAG, and 64 px is about two rows |
+| 6 px between rows, at least 24 px beside them, 64 px below. The example has 32 px beside them | The gap has to be visible without costing many rows. 24 px is the smallest target of WCAG, and 64 px is about two rows |
 | 10 s for undo | Enough to notice, read and reach it. WCAG has no number for this |
 | 200 ms for transitions | Short enough not to wait for them |
 | Three clicks to any feature | Main menu, group, command |

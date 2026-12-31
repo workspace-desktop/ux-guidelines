@@ -137,7 +137,7 @@ This is how Settings could use its bar.
 
 **B3. Everything in it is also in the main menu.** The bottom edge of a window can be below the edge of the screen.
 
-**B4. In a narrow window, the information gets shorter first, then the filter shrinks to 120 px, then the buttons people placed there leave.** They go to the main menu, see H20. The jump buttons stay. The information has room for its longest text from the start, so no button leaves only because someone chose a file.
+**B4. In a narrow window, the filter shrinks to 120 px first, then the buttons people placed there leave, then the information gets shorter.** The buttons go to the main menu, see H20. The jump buttons stay. The longest information counts when the app looks for room, so no button leaves only because someone chose a file.
 
 ## Search and filter
 
