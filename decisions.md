@@ -6,7 +6,7 @@ You can try points 2, 4, 5, 6, 8, 11, 12, 14, 15 and 16 in the [example apps](mo
 
 ## Decided on 2026-12-31
 
-- The main menu can be a button, a menu bar in the window or a menu bar at the top of the screen. (M9)
+- The main menu can be a button, a menu bar in the window or a menu bar at the top of the screen. The button is the default. A menu bar that only appears under the mouse is rejected, because people would have to guess that it is there. (M9)
 - Tabs shrink first, then buttons leave. (H14)
 - Scroll bars aren't thin. (S1, S2)
 - Holding a button and pulling moves the window. (H10)

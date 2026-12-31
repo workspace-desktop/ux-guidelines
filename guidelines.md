@@ -186,7 +186,7 @@ This is how Settings could use its bar.
 
 **M8. Submenus open on a click, not only when the pointer rests on them.** Waiting for a menu is slow, and a shaky hand loses it again.
 
-**M9. The person chooses where the main menu is: as a button in the header bar, as a menu bar in the window, or as a menu bar at the top of the screen.** One setting changes it for all apps, and a desktop profile such as Infinite Loop can set it. The button is the default, because it takes no extra row. All three show the same menu.
+**M9. The person chooses where the main menu is: as a button in the header bar, as a menu bar in the window, or as a menu bar at the top of the screen.** One setting changes it for all apps, and a desktop profile such as Infinite Loop can set it. The button is the default, because it takes no extra row. All three show the same menu. The menu never appears only because the mouse passes somewhere: nobody would know about it, and it would open by accident.
 
 **M10. An app describes its menu once, and the desktop or the toolkit draws it.** Then the three places can't differ. If nothing at the top of the screen shows the menu, the app shows it itself, so it never gets lost.
 
@@ -340,5 +340,5 @@ Some apps draw no header bar of their own. The plain bar that Workspace draws fo
 8. Set the text to 200% in a window of 960 × 720 px. Is anything cut off?
 9. Search for something with Ctrl+K. Do the results fill the window, and is the page as before when you close them?
 10. Right click a few things in a window of 480 px. Are there at most 15 entries, and does every submenu fit?
-11. Find each new command in the main menu and with the search at the top left.
+11. Find each new command in the main menu and with the search for the whole app.
 12. For a permission question, press Enter and click quickly while it opens. Nothing may happen.
