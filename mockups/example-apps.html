@@ -92,8 +92,9 @@ pre{margin:0;padding:10px 14px;font:13px/1.6 var(--font-mono,monospace)}
 .menu hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
 .menu:focus{outline:none}.menu.small button{height:28px}.menu .back{font-weight:600}.menu .back kbd{font-weight:400}
 .toast{position:absolute;z-index:4;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:8px 8px 8px 14px;border:1px solid var(--edge);border-radius:9px;background:var(--bg);box-shadow:0 4px 14px #0005;white-space:nowrap}
-.veil{position:absolute;inset:0;z-index:7;background:#0007;border-radius:9px;display:flex;align-items:center;justify-content:center}
-.ask{width:420px;max-width:94%;padding:20px;background:var(--bg);border:1px solid var(--edge);border-radius:12px}
+.veil{position:absolute;inset:0;z-index:5;pointer-events:none;display:flex;align-items:center;justify-content:center}
+.ask h3{cursor:move;user-select:none;touch-action:none}
+.ask{pointer-events:auto;box-shadow:0 10px 34px #0009;width:420px;max-width:94%;padding:20px;background:var(--bg);border:1px solid var(--edge);border-radius:12px}
 .ask h3{margin:0 0 6px;font-size:17px;display:flex;gap:10px;align-items:center}
 .ask p{margin:0 0 12px}
 .ask blockquote{margin:0 0 12px;padding:4px 0 4px 12px;border-left:3px solid var(--edge);color:var(--dim)}
@@ -202,10 +203,10 @@ const A={
  monitor:{label:'System monitor',find:'Search processes and pages',pages:['Processes','Resources','Disks'],acts:[],filter:'Filter processes',row2p:1,
   menu:{'':['End process...','Search everything|Ctrl+K','Filter processes|Ctrl+F','Go to top','Go to bottom','Refresh faster','Refresh slower','Show all processes','Save a report...',OWN,'Keyboard shortcuts','About System Monitor']},
   hint:['The page switcher sits in the header bar. It turns into one button when the window is narrow.','Choose a process and end it. This can\'t be undone, so the app asks, and Enter alone does nothing.']},
- ask:{label:'Permission question',hint:['Press <b>Ask again</b> and click where the buttons appear as fast as you can. Clicks in the first half second don\'t count.','No button is chosen in advance, so Enter does nothing. Closing the question isn\'t an answer and saves nothing.']},
+ ask:{label:'Permission question',hint:['Press <b>Ask again</b> and click where the buttons appear as fast as you can. Clicks in the first half second don\'t count.','No button is chosen in advance, so Enter does nothing. Escape closes the question, allows nothing and saves nothing.','<b>Pull the question by its heading</b> to read what is behind it. A click behind it doesn\'t close it.']},
  plain:{label:'App without own bar',hint:['Workspace draws this bar for apps that bring none. It can\'t know their buttons, so the bar is only lower than the others: 32 instead of 42 px.']}
 };
-const S={app:'files',w:0,tab:0,page:0,place:-1,hist:[-1],hi:0,set:{},mark:'',more:'',sel:-1,side:true,over:false,menu:null,sub:null,find:false,toast:null,q:'',ask:null,grid:false,closed:[],place2:'button',pins:{files:1,editor:0},all:false,f:'',g:'',o:'',gs:false,keys:false,fly:true,left:false,sb:'match',clip:false,up:null,change:false,cfg:false,b:'',bars:{files:{top:['New folder','Icons or list','Move to trash'],low:[]},editor:{low:[]},monitor:{low:[]}}};
+const S={app:'files',off:[0,0],w:0,tab:0,page:0,place:-1,hist:[-1],hi:0,set:{},mark:'',more:'',sel:-1,side:true,over:false,menu:null,sub:null,find:false,toast:null,q:'',ask:null,grid:false,closed:[],place2:'button',pins:{files:1,editor:0},all:false,f:'',g:'',o:'',gs:false,keys:false,fly:true,left:false,sb:'match',clip:false,up:null,change:false,cfg:false,b:'',bars:{files:{top:['New folder','Icons or list','Move to trash'],low:[]},editor:{low:[]},monitor:{low:[]}}};
 /* Files with bin are in the trash. */
 let rows=[...names,...docs,{n:'Old shopping list.md',s:'0.1 MB',bin:1},{n:'Blurry photo.jpg',s:'2.3 MB',bin:1}],timer,fresh=1;
 const tabs={files:[...A.files.tabs],editor:[...A.editor.tabs]};
@@ -289,10 +290,10 @@ function fit(row,steps,draw,moved){
   moved(st);
 }
 function render(){
-  const hadPick=$('.cfg .pick')?.scrollTop,had=$('.cfg')&&document.activeElement?.dataset?.a;
+  const hadPick=$('.pick')?.scrollTop,had=$('.cfg')&&document.activeElement?.dataset?.a;
   const a=A[S.app],win=$('#win');win.style.width=S.w+'px';win.classList.remove('global');
   let top=[];
-  if(S.app==='ask'||S.app==='plain'){win.innerHTML=S.app==='plain'?`<div class="bar plain"><span class="title" style="padding-left:0">Some other app</span><div class="grab"></div>${wbs()}</div><div class="pad">The content of the app</div>`:`<div class="pad">${btn('again','','Show the question again',{t:'Ask again',c:'w'})}<p id="early"></p></div>`+question();flip(win.querySelector('.bar'));scale();return}
+  if(S.app==='ask'||S.app==='plain'){win.innerHTML=S.app==='plain'?`<div class="bar plain"><span class="title" style="padding-left:0">Some other app</span><div class="grab"></div>${wbs()}</div><div class="pad">The content of the app</div>`:`<div class="pad">${btn('again','','Show the question again',{t:'Ask again',c:'w'})}<p id="early"></p></div>`+question();flip(win.querySelector('.bar'));putAsk();scale();return}
   const mb=S.place2==='bar',gl=S.place2==='global',groups=Object.keys(a.menu);win.classList.toggle('global',gl);
   win.classList.toggle('tall',!!a.panes);win.classList.toggle('slim',narrow());win.classList.toggle('left',S.left);win.classList.toggle('sr',sideRight());
   const sideShown=a.side&&S.side&&!narrow();
@@ -427,12 +428,16 @@ function render(){
       return`<div class="own"><span>${p}</span>${at?btn(`own:${n}:-1`,'up',`Move ${p} forward`,{off:!i})+btn(`own:${n}:1`,'dn',`Move ${p} back`,{off:i===l.length-1}):''}<span class="sw">${[...(two?[['top','Top']]:[]),['low','Bottom'],['off','Off']].map(([k,t])=>`<button data-a="own:${n}:${k}" class="${(at||'off')===k?'on':''}" aria-pressed="${(at||'off')===k}" aria-label="${p}: ${t}">${t}</button>`).join('')}</span></div>`};
     const part=(h,l,none)=>`<h4>${h}</h4>${l.length?l.map(line).join(''):`<p>${none}</p>`}`;
     win.insertAdjacentHTML('beforeend',`<div class="veil"><div class="ask change cfg" role="dialog" tabindex="-1" aria-label="Change the buttons"><h3>Change the buttons</h3>${field('Search commands','','b')}<div class="pick list">${(two?part('Top bar',own.top,'No buttons'):'')+part('Bottom bar',own.low,'No buttons')+part('Other commands',free,'Nothing found')}</div><div class="two">${btn('ownreset','','Back to the first state',{t:'Reset',c:'w'})}${btn('cfg','','Close',{t:'Done',c:'w'})}</div></div></div>`);
-    if(hadPick)$('.pick').scrollTop=hadPick;if(had?.startsWith('own'))[...document.querySelectorAll('.cfg [data-a]')].find(x=>x.dataset.a===had)?.focus({preventScroll:true})}
+    if(had?.startsWith('own'))[...document.querySelectorAll('.cfg [data-a]')].find(x=>x.dataset.a===had)?.focus({preventScroll:true})}
   if(S.keys)win.insertAdjacentHTML('beforeend',`<div class="veil"><div class="ask" role="dialog" tabindex="-1" aria-label="Keyboard and mouse"><h3>Keyboard and mouse</h3><dl class="keys">${[['Super+drag','Move the window, from any place in it'],['Hold a button and pull','Move the window by its header bar'],['Right click a tab','Pin, move or close it'],['Ctrl+K','Search everything'],['Ctrl+F',a.filter||'Not used in this app']].map(([k,t])=>`<dt>${k}</dt><dd>${t}</dd>`).join('')}</dl><div class="two">${btn('keys','','Close',{t:'Close',c:'w'})}</div></div></div>`);
   if(S.toast)win.insertAdjacentHTML('beforeend',`<div class="toast" role="status">${S.toast.t}${S.toast.undo?btn('undo','','Undo (Ctrl+Z)',{t:'Undo',c:'w'}):''}${btn('untoast','x','Close message')}</div>`);
-  if(S.app==='monitor'&&S.ask)win.insertAdjacentHTML('beforeend',`<div class="veil"><div class="ask" role="alertdialog" tabindex="-1" aria-label="End ${procs[S.sel][0]}?"><h3>End ${procs[S.sel][0]}?</h3><p>Work that isn't saved will be lost.</p><div class="two">${btn('cancel','','Cancel',{t:'Cancel',c:'w'})}${btn('really','','End process',{t:'End process',c:'w'})}</div></div></div>`);
-  scale();
+  if(S.app==='monitor'&&S.ask)win.insertAdjacentHTML('beforeend',`<div class="veil"><div class="ask" role="alertdialog" tabindex="-1" aria-label="End ${S.ask[0]}?"><h3>End ${S.ask[0]}?</h3><p>Work that isn't saved will be lost.</p><div class="two">${btn('cancel','','Cancel',{t:'Cancel',c:'w'})}${btn('really','','End process',{t:'End process',c:'w'})}</div></div></div>`);
+  if(hadPick&&$('.pick'))$('.pick').scrollTop=hadPick;
+  putAsk();scale();
 }
+/* A dialog stays where it was moved to. Its heading never leaves the window completely, so people can always pull it back. */
+function putAsk(){const q=$('.ask'),v=q?.parentElement;if(!q){S.off=[0,0];return}const[x,y]=S.off,l=q.offsetLeft,t=q.offsetTop;
+  S.off=[Math.min(v.clientWidth-64-l,Math.max(64-l-q.offsetWidth,x)),Math.min(v.clientHeight-48-t,Math.max(-t,y))];q.style.transform=`translate(${S.off[0]}px,${S.off[1]}px)`}
 function many(){const n=fileMenu({d:1}).items.filter(Boolean).length;$('#many').textContent=`A folder has ${n} entries now.`+(n>15?' More than 15 take long to read.':'')}
 function question(){
   if(S.ask===null)return'';const w=S.ask==='wait',d=w?{off:1}:{};
@@ -471,7 +476,7 @@ function ui(){
   menusUi();sidesUi();sbUi();subsUi();$('#w').value=S.w;$('#wo').textContent=S.w+' px';$('#hint').innerHTML=a.hint.map(h=>`<li>${h}</li>`).join('');render()}
 const DO={
   side(){if(narrow())S.over=!S.over;else S.side=!S.side},menu(){S.menu=S.menu==='main'?null:'main';S.sub=null;return 1},sub(g){S.sub=S.sub===g?null:g;return 1},
-  all(){S.all=!S.all;S.o=''},gs(){S.gs=!S.gs;S.g='';S.more='';if(S.gs)setTimeout(()=>$('#g')?.focus({preventScroll:true}));return 0},keys(){S.keys=!S.keys;if(S.keys)setTimeout(()=>$('.ask')?.focus({preventScroll:true}))},unfilter(){S.f=''},totop(){S.go=0},tobottom(){S.go=1e6},pin(i){i=+i;const T=tabs[S.app],n=S.pins[S.app],c=S.tab>i?S.tab-1:S.tab,[t]=T.splice(i,1),to=i<n?n-1:n;T.splice(to,0,t);S.pins[S.app]+=i<n?-1:1;S.tab=S.tab===i?to:c>=to?c+1:c},
+  all(){S.all=!S.all;S.o=''},gs(){S.gs=!S.gs;S.g='';S.more='';if(S.gs)setTimeout(()=>$('#g')?.focus({preventScroll:true}));return 0},keys(){S.keys=!S.keys;S.change=S.cfg=false;if(S.keys)setTimeout(()=>$('.ask')?.focus({preventScroll:true}))},unfilter(){S.f=''},totop(){S.go=0},tobottom(){S.go=1e6},pin(i){i=+i;const T=tabs[S.app],n=S.pins[S.app],c=S.tab>i?S.tab-1:S.tab,[t]=T.splice(i,1),to=i<n?n-1:n;T.splice(to,0,t);S.pins[S.app]+=i<n?-1:1;S.tab=S.tab===i?to:c>=to?c+1:c},
   shift(i,d){move(+i,+i+ +d)},dup(i){const T=tabs[S.app],at=Math.max(+i+1,S.pins[S.app]);T.splice(at,0,T[i]);S.tab=at},pages(){S.menu=S.menu==='pages'?null:'pages';return 1},mb(i){S.menu=S.menu===+i?null:+i;return 1},
   tab(i){S.tab=+i;S.all=false;S.q=S.f=''},add(){const T=tabs[S.app];T.push(S.app==='editor'?'new '+fresh++:['Music','Recipes','Invoices','Holidays'][fresh++%4]);S.tab=T.length-1;S.all=false},
   closeo(side,t){const T=tabs[S.app],l=others(side,t),was=[...T],cur=S.tab,n=S.closed.length;if(!l.length)return;for(const i of [...l].reverse())S.closed.push([S.app,i,T.splice(i,1)[0]]);
@@ -479,12 +484,12 @@ const DO={
   close(i){const T=tabs[S.app];if(T.length<2)return;const[t]=T.splice(+i,1);const pin=+i<S.pins[S.app];S.closed.push([S.app,+i,t,pin]);if(pin)S.pins[S.app]--;if(S.tab>+i||S.tab>=T.length)S.tab--;toast(`Closed ${t}`,()=>reopen())},
   page(i){S.page=+i;S.sel=-1},place(i){const p=A[S.app].side[i];{const T=tabs[S.app],k=T.indexOf(p);if(k>=0)S.tab=k;else if(S.tab<S.pins[S.app]){T.push(p);S.tab=T.length-1}else T[S.tab]=p}S.over=false;S.q=''},
   find(){S.find=!S.find;S.q='';if(S.find)setTimeout(()=>$('#q')?.focus({preventScroll:true}))},sel(i){S.sel=S.sel===+i?-1:+i},
-  change(){S.change=!S.change;if(S.change)setTimeout(()=>$('.change')?.focus({preventScroll:true}))},reset(){S.up=new Set(START)},cfg(){S.cfg=!S.cfg;S.b='';if(S.cfg)setTimeout(()=>$('.cfg')?.focus({preventScroll:true}))},ownreset(){S.bars[S.app]=JSON.parse(WAS)[S.app]},
+  change(){S.change=!S.change;S.keys=S.cfg=false;if(S.change)setTimeout(()=>$('.change')?.focus({preventScroll:true}))},reset(){S.up=new Set(START)},cfg(){S.cfg=!S.cfg;S.keys=S.change=false;S.b='';if(S.cfg)setTimeout(()=>$('.cfg')?.focus({preventScroll:true}))},ownreset(){S.bars[S.app]=JSON.parse(WAS)[S.app]},
   own(n,to){const o=S.bars[S.app],at=barOf(n);if(/^-?1$/.test(to)){const l=o[at],i=l.indexOf(n),j=i+ +to;if(l[j]!==undefined)[l[i],l[j]]=[l[j],l[i]];return}if(at===to)return;if(at)o[at]=o[at].filter(x=>x!==n);if(o[to])o[to].push(n)},
   home(){if(S.place>=0)go(-1)},pane(i,n=''){S.mark=n;go(+i)},more(h){S.more=h;return 1},keep(){const T=tabs[S.app];T.push('Search: '+S.g);S.tab=T.length-1;S.f=''},
   hit(i){if(tabs.files[S.tab]?.startsWith('Search: ')&&S.app==='files')DO.place(0);S.sel=+i;S.f='';S.go=Math.max(0,i*32-60)},view(){S.grid=!S.grid},undo(){const u=S.toast.undo;S.toast=null;u()},untoast(){S.toast=null},track(){return 1},
   trash(){const f=rows[S.sel];f.bin=1;S.sel=-1;toast(`Moved ${f.n} to the trash`,()=>f.bin=0)},
-  end(){S.ask=1;setTimeout(()=>$('.ask')?.focus({preventScroll:true}))},cancel(){S.ask=null},really(){const i=S.sel,p=procs[i];procs.splice(i,1);S.sel=-1;S.ask=null;toast(`Ended ${p[0]}`)},
+  end(){S.ask=procs[S.sel];setTimeout(()=>$('.ask')?.focus({preventScroll:true}))},cancel(){S.ask=null},really(){const p=S.ask,i=procs.indexOf(p);procs.splice(i,1);S.sel=S.sel===i?-1:S.sel>i?S.sel-1:S.sel;S.ask=null;toast(`Ended ${p[0]}`)},
   say(t){if(t==='Reopen closed tab')return reopen();const f={'Close other tabs':()=>DO.closeo('all',S.tab),'Close tabs on the left':()=>DO.closeo('left',S.tab),'Close tabs on the right':()=>DO.closeo('right',S.tab),[CHANGE]:DO.change,[OWN]:DO.cfg,'Restore':()=>{const x=rows[S.sel];x.bin=0;S.sel=-1;toast(`Moved ${x.n} back to Home`,()=>x.bin=1)},'Back':DO.back,'Forward':DO.fwd,'All settings':DO.home,'Open':DO.open,'Open in new tab':()=>{const n=rows[S.sel];if(!n.d)return DO.open();tabs.files.push(n.n);S.tab=tabs.files.length-1;S.sel=-1},'Cut':()=>DO.clip('Cut'),'Copy':()=>DO.clip('Copied'),'New tab':DO.add,'Close tab':()=>tabs[S.app].length>1&&DO.close(S.tab),'Show all tabs':DO.all,'Pin or unpin tab':()=>DO.pin(S.tab),'Move tab left':()=>move(S.tab,S.tab-1),'Move tab right':()=>move(S.tab,S.tab+1),'Move to trash':DO.trash,'End process...':DO.end,'Icons or list':DO.view,'Show or hide sidebar':DO.side,'Go to top':()=>S.go=0,'Go to bottom':()=>S.go=1e6}[t];if(f){f();return}
    if(t==='Search everything')return DO.gs();if(t==='Keyboard shortcuts')return DO.keys();
    if(/^(Find in|Filter)/.test(t)){setTimeout(()=>$('#f')?.focus({preventScroll:true}));return}
@@ -502,7 +507,6 @@ document.addEventListener('click',e=>{
   if(p){if(p.dataset.app)clearTimeout(timer);if(p.dataset.app)Object.assign(S,{app:p.dataset.app,tab:0,page:0,place:-1,hist:[-1],hi:0,mark:'',sel:-1,over:false,all:false,menu:null,sub:null,find:false,toast:null,q:'',f:'',g:'',o:'',gs:false,keys:false,change:false,cfg:false,ask:null});else if(p.dataset.sb){setSb(p.dataset.sb);return}else if(p.dataset.left){setLeft(p.dataset.left==='1');return}else if(p.dataset.fly){S.fly=p.dataset.fly==='1';S.gs=S.all=S.keys=false;if(S.place2!=='button'&&S.app!=='files')S.place2='button';showSub()}else if(p.dataset.menu){S.place2=p.dataset.menu;S.menu=null}else S.w=+p.dataset.w;ui();if(S.app==='ask'&&p.dataset.app)askNow();return}
   if(S.app==='ask'&&S.ask==='wait'){tooEarly();return}
   if(S.app==='ask'&&S.ask==='ready'&&pressedEarly){pressedEarly=false;early++;return}
-  if(S.app==='ask'&&S.ask==='ready'&&e.target.closest('#win')&&!e.target.closest('.ask'))return answered(CLOSED);
   const b=e.target.closest('#win [data-a]');
   if(!b){if((S.menu!==null||S.gs||S.over&&!e.target.closest('.side'))&&!e.target.closest('.menu,.gsf,.res')){S.menu=null;S.gs=false;S.over=false;render()}
     /* A click on free space chooses nothing. With Ctrl or Shift it was a near miss, so the choice stays. */
@@ -514,9 +518,10 @@ document.addEventListener('click',e=>{
   const scroll=$('.main')?.scrollTop;S.go=null;
   const from=b.dataset.a,opener={sub:'menu',say:'menu',tab:'tablist',page:'pages'}[k];
   if(k!=='gs'&&k!=='more')S.gs=false;if(k!=='pane')S.mark='';
+  const open=()=>[S.find,S.ask,S.gs,S.keys,S.change,S.cfg],was=open();
   if(!DO[k](...r)){S.menu=null;S.sub=null}
   render();
-  if(e.detail===0&&!S.find&&!S.ask&&!S.gs&&!S.keys&&!S.change&&!S.cfg)([...document.querySelectorAll('#win [data-a]')].find(x=>x.dataset.a===from)||document.querySelector(`#win [data-a=${opener}]`))?.focus({preventScroll:true});
+  if(e.detail===0&&!open().some((x,i)=>x&&!was[i]))([...document.querySelectorAll('#win [data-a]')].find(x=>x.dataset.a===from)||document.querySelector(`#win [data-a=${opener}]`))?.focus({preventScroll:true});
   if($('.main'))$('.main').scrollTop=S.go??scroll;
 });
 document.addEventListener('keydown',e=>{
@@ -534,7 +539,7 @@ document.addEventListener('keydown',e=>{if(e.target.id==='g'&&e.key==='ArrowDown
   if(e.key==='ArrowRight'&&e.target.getAttribute('aria-haspopup')){if(!$('.fly'))e.target.click();f($('.fly button')||$('.menu.in button:not(.back)'))}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='g'){e.preventDefault();$('.res .cols button:not([aria-disabled=true])')?.click()}
   if(e.ctrlKey&&e.key==='k'&&A[S.app].menu){e.preventDefault();if(S.gs){$('#g').focus({preventScroll:true});$('#g').select();return}DO.gs();render()}
-  if(e.ctrlKey&&e.key==='f'&&A[S.app].filter){e.preventDefault();S.gs=S.keys=S.change=S.cfg=S.all=S.over=false;S.menu=S.sub=null;render();$('#f')?.focus({preventScroll:true})}});
+  if(e.ctrlKey&&e.key==='f'&&A[S.app].filter){e.preventDefault();S.gs=S.all=S.over=false;S.menu=S.sub=null;render();$('#f')?.focus({preventScroll:true})}});
 document.addEventListener('input',e=>{
   const c=e.target.dataset.c;if(c){S.up[e.target.checked?'add':'delete'](c);many();return}
   const s=e.target.dataset.s;if(s){S.set[s]=e.target.type==='checkbox'?e.target.checked:e.target.value;
@@ -554,6 +559,12 @@ document.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-d
   if(!drag.on){if(Math.hypot(dx,dy)<8)return;drag.on=true;S.menu=null;render()}
   if(drag.t===null){const f=Math.min(1,$('#stage').clientWidth/S.w);$('#win').style.transform=`translate(${dx}px,${dy}px) scale(${f})`;return}
   const o=document.elementFromPoint(e.clientX,e.clientY)?.closest?.('.bar [data-t]');if(o&&+o.dataset.t!==drag.t){const to=+o.dataset.t;if(move(drag.t,to)){drag.t=to;render()}}});
+/* A dialog moves by its heading, so people can read what is behind it. */
+let pull=null;
+document.addEventListener('pointerdown',e=>{if(!e.button&&e.target.closest('#win .ask h3'))pull={x:e.clientX,y:e.clientY,from:[...S.off],on:false}});
+document.addEventListener('pointermove',e=>{if(!pull)return;const f=$('#win').getBoundingClientRect().width/S.w,dx=e.clientX-pull.x,dy=e.clientY-pull.y;if(!pull.on&&Math.hypot(dx,dy)<4)return;pull.on=true;S.off=[pull.from[0]+dx/f,pull.from[1]+dy/f];putAsk()});
+/* A permission question waits again after it was moved, see P7. */
+for(const n of ['pointerup','pointercancel'])document.addEventListener(n,()=>{if(pull?.on){swallow=true;setTimeout(()=>swallow=false,50);if(S.app==='ask'&&S.ask){S.ask='wait';first=Date.now();render();$('.ask').focus({preventScroll:true});arm()}}pull=null});
 function drop(){if(drag?.on){swallow=true;setTimeout(()=>swallow=false,50);if(drag.t===null){scale();toast('You moved the window. The button did nothing.');render()}}drag=null}
 document.addEventListener('pointerup',drop);document.addEventListener('pointercancel',drop);
 document.addEventListener('click',e=>{if(swallow){swallow=false;e.stopPropagation();e.preventDefault()}},true);

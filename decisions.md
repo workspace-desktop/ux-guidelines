@@ -23,6 +23,7 @@ You can try points 2, 4, 5, 6, 8, 11, 12, 14, 15, 16, 17 and 18 in the [example 
 - The sidebar has its own setting with three choices: match the header bar, always on the left or always on the right. (T11)
 - Lists of files have free space between the entries, so people can always right click the background. An entry looks plain until the pointer is on it or it is chosen. (S7)
 - People can place buttons of their own in the row below the header bar and in the bottom bar. (H20)
+- Dialogs can be moved and never lock or dim the window behind them, because people may have to read something there to decide. That goes for permission questions too: a click outside no longer closes them. (Q7, P3)
 - Nothing is a secret. (Principle 1, K9)
 - Every app is written in Rust with egui before its first release. The alpha of a brand-new app may use JavaScript and GTK 4 if Rust isn't practical, the beta moves it to Rust, and a release candidate only gets fixes. (V1 to V4)
 
@@ -158,8 +159,10 @@ Decided: every new app is Rust with egui before its first release.
 
 **Recommendation for the rest:**
 
-- Build a shared starter part in Rust first, with the header bar, the bottom bar, the search, menus outside the window, the focus ring and the settings of the desktop. A new app then looks right from its first day, and JavaScript is rarely needed. The menu code of filespace#141 is a good first piece.
-- Settings, Workspace Monitor, Setup, Check and Shot use JavaScript today, together about 51,000 lines. Settings alone has 38,000. V1 doesn't force them to move at once. I would move Workspace Monitor first, because it is small and shows what the starter part lacks. Settings needs new pages for point 15 anyway, so that is the right moment to move it.
+- Build a shared starter kit in Rust first, with the header bar, the bottom bar, the search, menus outside the window, the focus ring and the settings of the desktop. A new app then looks right from its first day, and JavaScript is rarely needed. The menu code of filespace#141 is a good first piece.
+- The kit goes into this repository, next to the rules, with a small example app in egui. Then one pull request changes a rule, the code for it and the example together, and they can't drift apart. The example app replaces the HTML example once it can show the same things. Apps use the kit as a Git dependency. It can still get its own repository later.
+- Two things have to happen before an app uses the kit. This repository has to be public (point 10), because Filespace and Workspace are public and nobody else could build them otherwise. And the code needs its own license. I recommend Apache 2.0, because it fits into Filespace, which is Apache 2.0, and into Workspace, which is GPLv3. CC BY from point 9 is for text only.
+- Settings, Workspace Monitor, Setup, Check and Shot use JavaScript today, together about 51,000 lines. Settings alone has 38,000. V1 doesn't force them to move at once. I would move Workspace Monitor first, because it is small and shows what the kit lacks. Settings needs new pages for point 15 anyway, so that is the right moment to move it.
 
 Slow builds are less of a problem than expected while working on an app. I changed one line and measured until the program was built again:
 

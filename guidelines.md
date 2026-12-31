@@ -324,17 +324,24 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **Q6. After one second, show that something is still running, and how far it is if you know.** Otherwise people click again. Long jobs can be cancelled.
 
+**Q7. A dialog never locks the view behind it.** People often have to read something there before they can decide, such as the list of files they are about to delete.
+
+- People can move it out of the way by its heading. So it is never attached to its window.
+- The window behind it isn't dimmed. People can still scroll, switch tabs and copy text there.
+- It stays in front of its window and stays open when people click behind it.
+- A question stays about the thing it was opened for, also if people choose something else meanwhile. Only a change that would make the question wrong is locked, such as renaming the file it asks about.
+
 ### Permission questions
 
 ![A permission question during and after the wait](mockups/permission.png)
 
 These rules are for questions in which the system asks whether an app may do something. Password windows are different: the password field has the focus, Enter submits it, and nothing typed before the window appeared goes into it.
 
-**P1. For the first 500 ms, clicks and keys can't answer the question, and its controls look inactive.** People may be clicking or typing when it appears. Escape and a click outside don't close it yet either, because they may be meant for the window behind it. Each new click or typed key starts the time again, but after 2 seconds in total the wait ends. A held key, Tab and the arrow keys don't start it again. A press that began during the wait never counts.
+**P1. For the first 500 ms, clicks and keys can't answer the question, and its controls look inactive.** People may be clicking or typing when it appears. Escape doesn't close it yet either, because it may be meant for the window behind it. Each new click or typed key starts the time again, but after 2 seconds in total the wait ends. A held key, Tab and the arrow keys don't start it again. A press that began during the wait never counts.
 
 **P2. The focus is on the text of the question and not on a button.** Screen readers then read the question first, and Enter or Space answers nothing by accident. Tab reaches "Don't allow" before the button that allows. If the person didn't cause the question, it doesn't take the keyboard away from the window they type in.
 
-**P3. Only pressing one of the buttons is an answer.** Escape or a click outside closes the question, allows nothing and saves nothing. The question has no time limit, because some people read slowly.
+**P3. Only pressing one of the buttons is an answer.** Escape closes the question, allows nothing and saves nothing. A click outside does nothing to it, so people can look something up first, see Q7. The question has no time limit, because some people read slowly.
 
 **P4. Remembering the answer is a separate choice, and it is off.** A quick answer for today shouldn't count forever. Settings lists all saved answers and can remove each one.
 
@@ -360,11 +367,10 @@ These rules are for questions in which the system asks whether an app may do som
 
 egui is for every app that gets released, GTK 4 only for alphas. The table comes from reading the code of egui 0.36.2 and GTK 4.24, not from trying each point. "Own code" means that the app has to do it, best in a part that all apps share.
 
-egui can keep nearly all rules. These are the gaps that own code in an app doesn't easily close:
+egui can keep nearly all rules. These are the two gaps that own code in an app doesn't easily close:
 
 - **Text from right to left**, such as Arabic and Hebrew, doesn't work, also not in 0.38.1.
 - **Menus outside the window** need the code from [filespace#141](https://github.com/workspace-desktop/filespace/pull/141), see M7 below.
-- **Dialogs can't be attached to their window.** Draw them inside the window instead.
 
 New apps should start with egui 0.38.1 and not with 0.36.2. It adds arrow keys in menus, the missing roles for screen readers, the fonts of the system and color emoji. It also fixes windows on Wayland that redraw without a pause while a text field is in use. It needs Rust 1.95, the same as 0.36.2. Ubuntu 26.04 has 1.93, which is why the file picker of Workspace uses 0.35. An app that is built on such a system needs a newer Rust than the one of the system.
 
@@ -388,6 +394,7 @@ New apps should start with egui 0.38.1 and not with 0.36.2. It adds arrow keys i
 | K5, one stop for Tab | Own code | Built in for lists, own code for toolbars |
 | K6, focus ring | Own code | Built in, 2 px |
 | K7, focus goes back | Own code. A dialog doesn't take the focus when it opens either | Built in for popovers |
+| Q7, dialogs | `egui::Window` can be moved and blocks nothing. Don't use `egui::Modal`, because it dims and locks the window. A window of its own works too, but on Wayland egui can't keep it in front of the main window | Set `transient-for` and leave `modal` off. Some desktops attach modal windows to their parent |
 | S1 to S3, scroll bars | `ScrollStyle` has the sizes. Space that stays empty without a bar is own code | The normal sizes already fit. Turn off `gtk-overlay-scrolling` and show the bars always |
 | S6, letting go elsewhere | Partly built in. A press that lasts longer than 0.8 s doesn't count as a click, so buttons need own code | Built in |
 | S7, free space in lists | Filespace already has the menu for free space, but its rows touch each other. Draw them a little smaller than their places | Own code. None of the lists in Workspace has it so far |
@@ -411,4 +418,5 @@ Some apps draw no header bar of their own. The plain bar that Workspace draws fo
 9. Search for something with Ctrl+K. Do the results fill the window, and is the page as before when you close them?
 10. Right click a few things in a window of 480 px. Are there at most 15 entries, and does every submenu fit? Do the menus open in full size and leave the window instead of scrolling? Can you reach the menu of the background in a full list?
 11. Find each new command in the main menu and with the search for the whole app.
-12. For a permission question, press Enter and click quickly while it opens. Nothing may happen.
+12. Open a dialog. Can you move it away, and scroll and read what is behind it?
+13. For a permission question, press Enter and click quickly while it opens. Nothing may happen.
