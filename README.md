@@ -7,7 +7,7 @@ This is a draft. Silas hasn't agreed to it yet, and it has no license yet.
 - [guidelines.md](guidelines.md) has the rules, each with its reason. Start here if you design, build or review something.
 - [decisions.md](decisions.md) lists what Silas needs to decide, with a recommendation for each point.
 - [research.md](research.md) says where the rules come from, with links.
-- [mockups](mockups) has the pictures. `python3 mockups/source/build.py` draws them again and needs Chromium.
+- [mockups/example-apps.html](mockups/example-apps.html) shows the rules in small example apps you can click. Download it and open it in a browser. `python3 mockups/build.py` makes the pictures from it and needs Chromium.
 
 ## Changing a rule
 

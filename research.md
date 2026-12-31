@@ -13,7 +13,7 @@ Where the [guidelines](guidelines.md) come from. All pages were read on 2026-12-
 | Where design starts | Large displays, for the Mac | The smallest screen | The desktop. Phones get a layout of their own | Apple and KDE |
 | Icons and words | Icons | One of the two, not both | Words on most buttons | KDE, until space runs out |
 | Shortcuts in right-click menus | Leave them out | Not mentioned | Not mentioned | Show them, see M6 |
-| Things that can't be used in right-click menus | Hide | Not mentioned | Not mentioned | Apple |
+| Commands in right-click menus that can't be used | Hide | Not mentioned | Not mentioned | Apple |
 | Closing tabs | Not mentioned | Entry in the right-click menu | Visible close buttons | Both, see T1 and T2 |
 | Scroll bars | Usually appear while scrolling | Not mentioned | Not mentioned | None of them, see S1 |
 | Show progress after | No number | 3 seconds | 1 second | KDE |
@@ -61,7 +61,7 @@ Pages: [overview](https://develop.kde.org/hig/), [simple by default](https://dev
 - Tabs that people can close have visible close buttons. [T1]
 - Shortcuts don't rely on function keys alone, because of laptops. [K2]
 - After about a second, the app shows that it is working. [Q6]
-- More settings don't replace a good default. [F6]
+- More settings don't replace a good default. [Decision 3]
 
 ## Web standards
 
@@ -95,11 +95,13 @@ No source gives these. They are a starting point, and trying them on a real scre
 | --- | --- |
 | 42 px bar, 34 px buttons | The Workspace shell uses them already |
 | 48 px grab area | Twice the smallest target of WCAG |
+| 960 × 600 px for text at 200% | Twice the smallest width, and it fits on small laptops |
+| 2 s until the wait of a permission question ends | Four times the normal wait. Without an end, a shaky hand could never answer |
 | 480 × 360 px window | Half of a small laptop screen, with some room to spare |
-| 120 px tabs | About ten letters and a close button |
+| Tabs from 120 to 210 px | About ten letters and a close button at the least |
 | 8 px scroll bar in 12 px of space, handle of 40 px | Easy to see without taking much from the content |
 | 10 s for undo | Enough to notice, read and reach it. WCAG has no number for this |
-| 200 ms for animations | Short enough not to wait for them |
+| 200 ms for transitions | Short enough not to wait for them |
 | Three clicks to any feature | Main menu, group, command |
 
 ## Licenses of the sources

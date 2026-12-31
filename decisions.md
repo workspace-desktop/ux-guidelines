@@ -2,6 +2,8 @@
 
 The [guidelines](guidelines.md) already assume the recommendation of each point. An answer like "1 yes, 4 no" is enough.
 
+You can try points 2, 3, 4, 5, 6 and 8 in the [example apps](mockups/example-apps.html). Download the file and open it in a browser.
+
 ## 1. Same height for all header bars?
 
 **Recommendation:** Yes, 42 px, as in the shell. Filespace goes from 46 to 42 px. Its buttons are 34 px high already and still fit. The other way round works too, but more windows would have to change.
@@ -16,13 +18,13 @@ The [guidelines](guidelines.md) already assume the recommendation of each point.
 
 ## 4. Smallest window size?
 
-**Recommendation:** 480 × 360 px. Two windows then fit next to each other on every laptop. Filespace needs at least 800 × 480 px today, so it can't fill half of a 1366 px screen. Smaller than 480 px is for phones, and we don't design for those.
+**Recommendation:** 480 × 360 px. Two windows then fit next to each other on every laptop. Filespace needs at least 800 × 480 px today, so it can't fill half of a 1366 px screen. Smaller than 480 px is for phones, and we don't design for those. Dialogs may be smaller.
 
 ## 5. Should a permission question also wait if you caused it yourself?
 
 [workspace#168](https://github.com/workspace-desktop/workspace/issues/168) leaves out windows that you just opened yourself.
 
-**Recommendation:** Keep that for normal windows, but let permission questions always wait 500 ms. A double click that starts a program would otherwise answer its question with the second click. Reading the question takes longer than the wait.
+**Recommendation:** Keep that for normal windows, but let permission questions always wait 500 ms. A double click that starts a program would otherwise answer its question with the second click. Reading the question takes longer than the wait. After 2 seconds the wait ends in any case, so nobody gets stuck.
 
 ## 6. A second sign for chosen controls?
 
