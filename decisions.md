@@ -213,6 +213,8 @@ Blur alone doesn't make text easy to read. With the colors of the kit, this much
 
 **Recommendation:** Frost the sidebar and leave the header bar solid. The sidebar is a large, calm surface with few words. The header bar has the title and all the buttons, and it is how people tell the window in front from the others. A frosted sidebar has no dimmed text, so 70% is enough and the blur can still be seen.
 
+Since then, Silas had another idea and likes how it looks: the header bar and the bottom bar are solid, the sidebar is like one pane of glass, and the page is like two, so less can be seen through it and it is more blurred. The branch `try/see-through` has it with a pretend desktop behind the window. In a window of 1900 x 1000 on a fast graphics card, both blurs together took 0.3 ms for each frame. That says nothing about slow computers yet. C11 still keeps the page solid until this is decided.
+
 ## 23. Which font do apps use?
 
 For now, it is Adwaita Sans. Silas likes it better than the font that comes with egui, Ubuntu Light, which is thin and makes small text harder to read. Silas wants to look at more fonts later. The list "Font" on the page `cargo run --example parts` tries the well-known fonts that the computer has.
@@ -228,6 +230,12 @@ The window buttons look like drops of glass. The menu button did too, but the bu
 Decided: A, only the window buttons are glass.
 
 They are the same in every app, and the glass sets them apart from the commands of the app. In B, the bar has up to eight circles, and nothing stands out any more. In C, the window buttons look like commands of the app.
+
+## 25. How do people choose their buttons?
+
+H20 has a dialog for it. Silas would like an edit mode as in the bars of Workspace instead: a plus sign in every gap, and a click on it shows what can go there. The app starts with few buttons. The branch `try/see-through` has a first try of it.
+
+Later, there could be profiles that make the file manager look and work like others. That is only an idea so far.
 
 ## Where I would push back
 
