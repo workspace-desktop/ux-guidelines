@@ -83,6 +83,8 @@ pub enum Event {
     Touch(Key, u64, egui::TouchPhase, Pos2),
     /// The desktop has closed the menus, or something else was clicked.
     Dismissed,
+    /// The desktop doesn't want to show this menu.
+    Refused(Key),
     /// There are no surfaces to be had.
     Failed(String),
 }

@@ -61,10 +61,27 @@ fn backs(visuals: &Visuals) -> [Color32; 4] {
     [visuals.window_fill, top, bottom, bar]
 }
 
-/// A button of the header bar with the pointer on it, and while it is pressed.
-fn lit_backs(visuals: &Visuals) -> [Color32; 2] {
-    let [.., bar] = backs(visuals);
-    [0.13, 0.22].map(|part| bar.lerp_to_gamma(visuals.text_color(), part))
+/// How much stronger the light of [`raised`] is at its bright end than on the whole.
+const BRIGHT: f32 = 1.5;
+
+/// What has a focus ring while it is pressed: a button of the header bar or of the bottom bar, and a
+/// row of a menu. Each is where all the light on it is strongest. Anything else that is there lies
+/// between that and [`backs`].
+fn lit_backs(visuals: &Visuals) -> [Color32; 4] {
+    let [top, bottom] = window_colors(visuals.dark_mode);
+    // (the header bar ends here in the lowest window)
+    let below = top.lerp_to_gamma(bottom, 0.12);
+    [
+        (top, 0.09, 0.24),
+        (below, 0.09, 0.24),
+        (bottom, 0.05, 0.22),
+        (visuals.window_fill, 0.06, 0.24),
+    ]
+    .map(|(back, bar, button)| {
+        let text = visuals.text_color();
+        let bar = back.lerp_to_gamma(text, bar * BRIGHT);
+        bar.lerp_to_gamma(text, button * BRIGHT)
+    })
 }
 
 /// The accent color with a contrast of 3:1 to all of `backs`. (C3)
@@ -133,7 +150,9 @@ pub fn raised(
     part: f32,
 ) -> Shape {
     // (as strong as the same part of a flat color, on the whole)
-    let color = visuals.text_color().gamma_multiply((part * 1.5).min(1.0));
+    let color = visuals
+        .text_color()
+        .gamma_multiply((part * BRIGHT).min(1.0));
     fading(painter, rect, round.into(), color, !visuals.dark_mode)
 }
 

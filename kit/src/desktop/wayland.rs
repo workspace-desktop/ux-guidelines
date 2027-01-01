@@ -591,7 +591,14 @@ impl Dispatch<XdgPopup, Key> for State {
                     menu.configured = Rect::from_min_size(corner, size);
                 }
             }
-            xdg_popup::Event::PopupDone => state.events.push(Event::Dismissed),
+            xdg_popup::Event::PopupDone => {
+                // (before it had a place, nobody can have closed it)
+                let was_shown = |menu: &Menu| menu.key != *key || menu.is_ready;
+                state.events.push(match state.menus.iter().all(was_shown) {
+                    true => Event::Dismissed,
+                    false => Event::Refused(*key),
+                });
+            }
             _ => {}
         }
     }

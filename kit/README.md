@@ -15,7 +15,7 @@ cargo run --example files -- 480 360
 cargo run --example parts
 ```
 
-The first example is a file manager that only pretends. It never touches your files. The second command opens it in the smallest size, where the buttons move to the main menu and the menus leave the window. "Appearance" in the main menu lets you try what the desktop sets for all apps: light colors, a menu bar, window buttons on the left, the corners and the accent color.
+The first example is a file manager that only pretends. It never touches your files. The second command opens it in the smallest size, where the buttons move to the main menu and the menus leave the window. "Appearance" in the main menu lets you try what the desktop sets for all apps: light colors, window buttons on the left, the corners and the accent color. It also has the menu bar, which no desktop can choose yet.
 
 The third command opens a page with every part of the kit in each of its states. It can change the look too.
 
@@ -103,7 +103,7 @@ fn page(ui: &mut Ui, name: &mut String, sort: &mut u8, hidden: &mut bool) {
 | `header`: back, forward, title, actions, main menu and window buttons. What doesn't fit moves to the main menu | H3 to H8, H14, H15, without the parts that are missing below |
 | The bar moves the window, also by its title and its buttons. A double click maximizes, a right click opens the window menu | H9, H10, H12 and most of H11 |
 | `bottom`: the filter, the information and the buttons that jump to the top and to the bottom | B1, B2, L4, most of K4 and B4 |
-| `look`: light or dark, the accent color, the corners, the side of the window buttons and less motion. They come from the desktop and change at once. Only new corners wait until the window gets the focus | C5, C8, C9, H18 |
+| `look`: light or dark, the accent color, the corners, the side of the window buttons and less motion. They come from the desktop and change at once. The corners come only from Workspace, and new ones wait until the window gets the focus | C5, C8, C9, H18 |
 | The main menu as a button or as a menu bar in the window | M9, M11 |
 | The edge of the window resizes it, and the outline follows the corners | S9, C7 |
 | `style`: soft light on bars, buttons and menus | C10 |
