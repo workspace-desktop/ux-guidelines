@@ -1010,6 +1010,7 @@ fn main() -> eframe::Result {
         search: Search::default(),
     };
     let has = |word: &str| std::env::args().any(|it| it == word);
+    let is_light = has("--light");
     let kind = match (has("--solid"), has("--sidebar")) {
         (true, _) => Glass::Solid,
         (_, true) => Glass::Sidebar,
@@ -1017,6 +1018,11 @@ fn main() -> eframe::Result {
     };
     workspace_kit::run("workspace-kit-files", "Files", size, move |ctx| {
         set_glass(ctx, kind);
+        if is_light {
+            let now = look(ctx);
+            let is_dark = false;
+            set_look(ctx, look::Look { is_dark, ..now });
+        }
         window
     })
 }

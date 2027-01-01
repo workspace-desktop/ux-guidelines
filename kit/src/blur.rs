@@ -51,6 +51,19 @@ pub(crate) fn pane(
     blurred(painter, rect, round, (color, part), wide, [[0.0, 1.0]; 2])
 }
 
+/// Only for the same try: a small pane of what the last [`pane`] has blurred. Nothing else may take
+/// the picture in between.
+pub(crate) fn again(
+    painter: &Painter,
+    rect: Rect,
+    round: CornerRadius,
+    color: Color32,
+    part: f32,
+) -> Option<Shape> {
+    let [_, show] = blurred(painter, rect, round, (color, part), 1.0, [[0.0, 1.0]; 2])?;
+    Some(show)
+}
+
 fn blurred(
     painter: &Painter,
     rect: Rect,
@@ -329,17 +342,22 @@ impl Parts {
         limits: [[f32; 2]; 2],
     ) {
         let gl = gl.gl();
-        let at = info.viewport_in_pixels();
+        // (all of it, also what is outside of the window while people scroll)
+        let pixels = |points: f32| (points * info.pixels_per_point).round();
+        let (from, to) = (info.viewport.min, info.viewport.max);
+        let size = [pixels(to.x) - pixels(from.x), pixels(to.y) - pixels(from.y)];
+        let start = [pixels(from.x), info.screen_size_px[1] as f32 - pixels(to.y)];
         let [left, low, width, height] = self.taken.map(|side| side as f32);
         if width * height == 0.0 {
             return;
         }
-        let size = [at.width_px as f32, at.height_px as f32];
         let radius = (radius * info.pixels_per_point).min(size[0].min(size[1]) / 2.0);
         let [r, g, b, _] = color.to_array().map(|part| f32::from(part) / 255.0);
-        // SAFETY: as in `take`. The viewport is already that of the surface, and the colors blend as
-        // egui has set it.
+        // SAFETY: as in `take`. The colors blend as egui has set it, which also sets its own viewport
+        // again after this.
         unsafe {
+            let [x, y, wide, high] = [start[0], start[1], size[0], size[1]].map(|it| it as i32);
+            gl.viewport(x, y, wide, high);
             gl.bind_vertex_array(Some(self.points));
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.pictures[1].texture));
@@ -348,8 +366,8 @@ impl Parts {
             gl.uniform_1_i32(place("from").as_ref(), 0);
             gl.uniform_4_f32(
                 place("where").as_ref(),
-                (at.left_px as f32 - left) / width,
-                (at.from_bottom_px as f32 - low) / height,
+                (start[0] - left) / width,
+                (start[1] - low) / height,
                 size[0] / width,
                 size[1] / height,
             );

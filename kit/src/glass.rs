@@ -4,7 +4,8 @@
 use crate::blur;
 use crate::style;
 use egui::{
-    Align2, Color32, Context, CornerRadius, FontId, Id, Mesh, Painter, Rect, Shape, Ui, pos2, vec2,
+    Align2, Color32, Context, CornerRadius, FontId, Id, Mesh, Painter, Rect, Shape, Ui, Visuals,
+    pos2, vec2,
 };
 use std::f32::consts::TAU;
 
@@ -103,6 +104,28 @@ pub(crate) fn window(ui: &Ui, corner: f32) {
             color
         };
         painter.rect_filled(whole.with_min_y(bottom), base, color);
+    }
+}
+
+/// What is behind a page that isn't as large as the window, such as in the overview of the tabs: the
+/// same glass as behind the page itself.
+pub(crate) fn page(ui: &Ui, visuals: &Visuals, rect: Rect, round: CornerRadius) -> Shape {
+    let (own, _) = TWO_PANES;
+    let pane = || blur::again(ui.painter(), rect, round, visuals.window_fill, own);
+    let has_glass = glass(ui.ctx()) == Glass::Capsule;
+    (has_glass.then(pane).flatten())
+        .unwrap_or_else(|| style::window_shape(ui.painter(), visuals, rect, round))
+}
+
+/// What is behind the overview of the tabs. Only the pages in it are glass.
+pub(crate) fn below_overview(ui: &Ui) {
+    if glass(ui.ctx()) == Glass::Capsule {
+        let (rect, visuals) = (ui.max_rect(), ui.visuals());
+        let color = match visuals.dark_mode {
+            true => Color32::from_rgb(0x12, 0x14, 0x19),
+            false => Color32::from_rgb(0xd3, 0xd6, 0xdd),
+        };
+        ui.painter().rect_filled(rect, 0.0, color);
     }
 }
 

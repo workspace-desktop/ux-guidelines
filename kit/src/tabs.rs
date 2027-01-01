@@ -15,7 +15,7 @@ use egui::layers::ShapeIdx;
 use egui::{
     Align2, CentralPanel, Context, Event, EventFilter, Frame, Id, Key, Modifiers, PointerButton,
     Popup, Pos2, Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder,
-    Vec2, Visuals, WidgetInfo, emath::TSTransform, pos2, vec2,
+    Vec2, Visuals, WidgetInfo, emath::TSTransform, pos2, scroll_area::ScrollBarVisibility, vec2,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -32,7 +32,7 @@ const CLOSE: f32 = 28.0;
 /// How many closed tabs can be opened again.
 const CLOSED: usize = 20;
 /// The pictures in the overview.
-const PICTURE: f32 = 260.0;
+const PICTURE: f32 = 210.0;
 const BELOW: f32 = 40.0;
 /// How long a page takes to become its picture there, and the other way round, in seconds. (C5)
 const MOVES: f64 = 0.18;
@@ -478,13 +478,14 @@ impl Strip {
     fn tab(&self, ui: &Ui, item: &Response, shape: Rect, tab: &Tab, is_open: bool) -> Option<Act> {
         let (painter, visuals) = (ui.painter(), ui.visuals());
         let round = style::round(ui.ctx(), 8.0);
-        if is_open {
-            // (a surface with an outline all around: C2)
-            style::chip(painter, visuals, shape, round);
-        } else {
-            let part = if item.hovered() { 0.14 } else { 0.05 };
-            painter.add(raised(painter, visuals, shape, round, part));
-        }
+        let part = match (is_open, item.hovered()) {
+            // (the brightest one, which is the one with the least gray on paper)
+            (true, _) if visuals.dark_mode => 0.3,
+            (true, _) => 0.02,
+            (_, true) => 0.2,
+            _ => 0.1,
+        };
+        style::tab(painter, visuals, shape, round, (is_open, part));
         if style::has_ring(item) {
             painter.rect_stroke(shape, round, style::ring(visuals), StrokeKind::Inside);
         }
@@ -645,7 +646,8 @@ impl Strip {
         cover(ui, whole, 1.0 - part);
         let view = seen.place.lerp_towards(to, part);
         let round = style::round(ui.ctx(), 7.0);
-        style::window(ui.painter(), &seen.visuals, view, round);
+        let back = crate::glass::page(ui, &seen.visuals, view, round);
+        ui.painter().add(back);
         paint_seen(ui, seen, view);
         let edge = Stroke::new(1.0, veil(&seen.visuals, 0.2));
         ui.painter()
@@ -668,7 +670,7 @@ impl Strip {
             0.0,
             visuals.window_fill.gamma_multiply(part),
         ));
-        below.push(style::window_shape(painter, visuals, view, round));
+        below.push(crate::glass::page(ui, visuals, view, round));
         let edge = Stroke::new(1.0, veil(visuals, 0.2 * (1.0 - part)));
         below.push(Shape::rect_stroke(view, round, edge, StrokeKind::Outside));
         painter.set(back, Shape::Vec(below));
@@ -687,6 +689,9 @@ impl Strip {
     fn overview(&mut self, ui: &mut Ui, has_new: bool) -> bool {
         const MARGIN: f32 = 16.0;
         const GAP: f32 = 16.0;
+        /// The outline of the last one needs it.
+        const EDGE: f32 = 4.0;
+        crate::glass::below_overview(ui);
         let mut wants_new = false;
         let whole = ui.max_rect().shrink2(vec2(MARGIN, 12.0));
         let mut inside = ui.new_child(UiBuilder::new().max_rect(whole).id_salt("overview"));
@@ -732,11 +737,35 @@ impl Strip {
         let ids: Vec<u64> = self.all.iter().map(|tab| tab.id).collect();
         let of = |n: usize| Id::unique(("kit-overview", ids[n]));
         let focused = (shown.iter()).position(|n| ui.memory(|m| m.has_focus(of(*n))));
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            // The pictures grow to fill the width. (T7)
-            let room = ui.available_width() - 4.0;
+        // The pictures grow to fill the width. (T7)
+        let sizes = |room: f32| {
             let across = (((room + GAP) / (PICTURE + GAP)) as usize).max(1);
             let width = ((room + GAP) / across as f32 - GAP).min(1.6 * PICTURE);
+            (across, width, width * 0.62 + BELOW)
+        };
+        let view = ui.available_height();
+        let lines = |across: usize| shown.len().div_ceil(across) as f32;
+        // (known before the first frame, so that nothing moves in the second one)
+        let (across, _, high) = sizes(ui.available_width() - 4.0);
+        let is_long = lines(across) * (high + EDGE + GAP) - GAP > view;
+        let mut area = ScrollArea::vertical().auto_shrink(false);
+        area = area.scroll_bar_visibility(match is_long {
+            true => ScrollBarVisibility::AlwaysVisible,
+            false => ScrollBarVisibility::AlwaysHidden,
+        });
+        if is_long && self.pictures.is_empty() {
+            // It opens where the open tab is, and doesn't scroll there first.
+            let bar = ui.spacing().scroll.allocated_width();
+            let (across, _, high) = sizes(ui.available_width() - 4.0 - bar);
+            let open = shown.iter().position(|n| self.all[*n].id == self.now);
+            let (line, high) = (open.unwrap_or(0) / across, high + EDGE + GAP);
+            let most = (lines(across) * high - GAP - view).max(0.0);
+            let middle = line as f32 * high + (high - GAP - view) / 2.0;
+            area = area.vertical_scroll_offset(middle.clamp(0.0, most));
+        }
+        area.show(ui, |ui| {
+            let room = ui.available_width() - 4.0;
+            let (across, width, high) = sizes(room);
             ui.spacing_mut().item_spacing = Vec2::splat(GAP);
             // One stop for the Tab key, and the arrow keys go through them. (K5)
             let mut to = None;
@@ -767,16 +796,16 @@ impl Strip {
                 ui.memory_mut(|m| m.request_focus(of(shown[to])));
             }
             let open = shown.iter().position(|n| self.all[*n].id == self.now);
-            let is_first = self.pictures.is_empty();
             let stop = shown[to.or(focused).or(open).unwrap_or(0)];
             for line in shown.chunks(across) {
-                let size = vec2(room, width * 0.62 + BELOW);
+                // (with the edge of the last one)
+                let size = vec2(room, high + EDGE);
                 let (_, rect) = ui.allocate_space(size);
                 for (n, tab) in line.iter().enumerate() {
                     let corner = rect.min + vec2(2.0 + n as f32 * (width + GAP), 2.0);
-                    let at = Rect::from_min_size(corner, vec2(width, size.y));
+                    let at = Rect::from_min_size(corner, vec2(width, high));
                     let is_stop = *tab == stop;
-                    if is_stop && (to.is_some() || is_first) {
+                    if is_stop && to.is_some() {
                         ui.scroll_to_rect(at.expand(GAP), None);
                     }
                     let did = self.picture(ui, at, *tab, is_stop);
@@ -842,11 +871,11 @@ impl Strip {
         self.pictures.insert(tab.id, view);
         match self.seen.get(&tab.id) {
             Some(seen) => {
-                style::window(painter, &seen.visuals, view, inner);
+                painter.add(crate::glass::page(ui, &seen.visuals, view, inner));
                 paint_seen(ui, seen, view.shrink(1.0));
             }
             None => {
-                style::window(painter, visuals, view, inner);
+                painter.add(crate::glass::page(ui, visuals, view, inner));
                 let icon = tab.icon.unwrap_or(icon::FILE);
                 icon.paint(painter, view, 48.0, style::mark(visuals, 0.4));
             }

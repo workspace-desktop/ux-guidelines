@@ -708,6 +708,27 @@ fn the_overview_is_one_stop_and_scrolls_along() {
 }
 
 #[test]
+fn the_overview_opens_where_the_open_tab_is() {
+    let names = ["a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9"];
+    let mut app = All::new(1000.0, &names);
+    app.tabs.run(Act::Overview);
+    let mut places = Vec::new();
+    for _ in 0..60 {
+        app.frame(vec![]);
+        if app.has("Pin a9") {
+            places.push(app.window.rect("Pin a9"));
+        }
+    }
+    let (first, last) = (places[0], places[places.len() - 1]);
+    assert_eq!(first, last, "it doesn't scroll there first");
+    assert!(last.bottom() < app.window.size.y, "{last}");
+    // (three in a row next to the sidebar)
+    let [a6, a7, a9] = ["Pin a6", "Pin a7", "Pin a9"].map(|name| app.window.rect(name));
+    assert_eq!(a6.left(), a9.left());
+    assert_eq!(a6.top(), a7.top());
+}
+
+#[test]
 fn the_keyboard_goes_back_when_the_sidebar_closes() {
     let mut app = All::new(500.0, &["a"]);
     app.tab_to("In the page");
