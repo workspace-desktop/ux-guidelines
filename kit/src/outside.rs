@@ -791,6 +791,7 @@ impl Outside {
                     key: menu.key,
                     room,
                     height: menu.height,
+                    gap: menu.place.gap,
                     shapes: Arc::new(shapes),
                 });
             }
@@ -852,6 +853,8 @@ struct Job {
     key: Key,
     room: Rect,
     height: f32,
+    /// To what it is beside. The picture has room for it, also without a shadow.
+    gap: f32,
     shapes: Arc<Vec<ClippedShape>>,
 }
 
@@ -885,7 +888,7 @@ impl Job {
     ) -> Result<Picture, String> {
         let zoom = ctx.zoom_factor();
         let menu = (self.room.size() * zoom).round().max(Vec2::splat(1.0));
-        let margin = margin(&self.shapes, self.room, zoom);
+        let margin = margin(&self.shapes, self.room, zoom).max((self.gap * zoom).ceil());
         let size = menu + Vec2::splat(2.0 * margin);
         let pixels = [size.x, size.y].map(|side| (side * scale / zoom).round() as u32);
         let corner = self.room.min - Vec2::splat(margin / zoom);

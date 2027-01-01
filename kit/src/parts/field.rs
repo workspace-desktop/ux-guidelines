@@ -271,9 +271,11 @@ impl<'a> Field<'a> {
             .min_size(inner.size())
             .hint_text(RichText::new(self.hint).color(dim(&visuals)));
         // (otherwise it gets higher than there is room for)
-        let height = std::mem::replace(&mut ui.spacing_mut().interact_size.y, side);
-        let mut edit = ui.put(inner, edit);
-        ui.spacing_mut().interact_size.y = height;
+        // (in a place of its own, or what comes next would start at the end of the text and not at that
+        // of the field)
+        let mut inside = ui.new_child(UiBuilder::new().max_rect(inner).id_salt(id));
+        inside.spacing_mut().interact_size.y = side;
+        let mut edit = inside.put(inner, edit);
         let role = match self.is_secret && !shows {
             true => Role::PasswordInput,
             false => Role::TextInput,

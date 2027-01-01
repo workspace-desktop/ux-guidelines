@@ -179,6 +179,8 @@ struct Menu {
     /// Where it is to go once it shows something. (It can't be moved before that.)
     moves_to: Option<Place>,
     margin: f32,
+    /// What it keeps free at its left and its right, up to what it is beside. It can't be seen.
+    free: f32,
     buffers: Vec<Buffer>,
 }
 
@@ -356,6 +358,7 @@ impl State {
             is_ready: false,
             moves_to: None,
             margin: 0.0,
+            free: free(&place),
             buffers: Vec::new(),
         });
     }
@@ -375,7 +378,8 @@ impl State {
     fn positioner(&self, place: Place, origin: Vec2) -> XdgPositioner {
         let positioner = self.shell.create_positioner(&self.queue, ());
         let size = place.size.ceil().max(Vec2::splat(1.0));
-        positioner.set_size(size.x as i32, size.y as i32);
+        let width = size.x + 2.0 * free(&place);
+        positioner.set_size(width as i32, size.y as i32);
         let beside = place.beside.translate(-origin);
         let (from, to) = (beside.min.round(), beside.max.round());
         let size = (to - from).max(Vec2::splat(1.0));
@@ -392,10 +396,10 @@ impl State {
                 positioner.set_gravity(Gravity::BottomLeft);
                 positioner.set_offset(0, gap);
             }
+            // (the gap is a part of the menu, see `free`)
             Side::Right => {
                 positioner.set_anchor(Anchor::TopRight);
                 positioner.set_gravity(Gravity::BottomRight);
-                positioner.set_offset(gap, 0);
             }
         }
         let turn = match place.side {
@@ -448,8 +452,9 @@ impl Menu {
         self.margin = picture.margin;
         let (margin, menu) = (picture.margin as i32, picture.menu);
         let (width, height) = (menu.x as i32, menu.y as i32);
+        let free = self.free as i32;
         self.shell_surface
-            .set_window_geometry(margin, margin, width, height);
+            .set_window_geometry(margin - free, margin, width + 2 * free, height);
         // The shadow is not for clicks.
         let region = compositor.create_region(queue, ());
         if !self.passive {
@@ -473,6 +478,16 @@ impl Menu {
         for buffer in self.buffers {
             buffer.buffer.destroy();
         }
+    }
+}
+
+/// The gap between a menu and what it is beside is a free part of the menu, at both of its sides. An
+/// offset would do for the right side, but if there is no room, some desktops turn the menu around
+/// without turning the offset. Then the menu would cover what it belongs to.
+fn free(place: &Place) -> f32 {
+    match place.side {
+        Side::Right => place.gap.round(),
+        Side::Below | Side::BelowEnd => 0.0,
     }
 }
 
@@ -588,7 +603,8 @@ impl Dispatch<XdgPopup, Key> for State {
                 if let Some(menu) = state.menus.iter_mut().find(|menu| menu.key == *key) {
                     let corner = pos2(x as f32, y as f32) + menu.origin;
                     let size = vec2(width as f32, height as f32);
-                    menu.configured = Rect::from_min_size(corner, size);
+                    let whole = Rect::from_min_size(corner, size);
+                    menu.configured = whole.shrink2(vec2(menu.free, 0.0));
                 }
             }
             xdg_popup::Event::PopupDone => {

@@ -721,14 +721,10 @@ fn count(ui: &Ui, rect: Rect, count: usize) {
         _ => ("∞".to_owned(), 12.0),
     };
     let font = egui::FontId::proportional(size);
-    let middle = shape.center();
-    painter.text(
-        middle,
-        Align2::CENTER_CENTER,
-        text,
-        font,
-        visuals.text_color(),
-    );
+    // (by what can be seen of it: a "1" has more free space at its left)
+    let text = painter.layout_no_wrap(text, font, visuals.text_color());
+    let corner = shape.center() - text.mesh_bounds.center().to_vec2();
+    painter.galley(corner, text, visuals.text_color());
 }
 
 /// A button for something that is on now has a surface. (C1)

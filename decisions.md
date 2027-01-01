@@ -36,6 +36,7 @@ You can try points 2, 4, 5, 6, 8, 11, 12, 14, 15, 16, 17 and 18 in the [example 
 - Themes get a repository of their own, see point 20.
 
 The points below keep their numbers.
+- Only the window buttons in the header bar are glass.
 
 ## 1. Same height for all header bars?
 
@@ -224,7 +225,9 @@ The window buttons look like drops of glass. The menu button did too, but the bu
 
 ![Three header bars. In A, only the window buttons are glass. In B, all buttons with only an icon are glass. In C, no button is glass.](mockups/header-buttons.png)
 
-**Recommendation:** A. The window buttons are the same in every app, and the glass sets them apart from the commands of the app. In B, the bar has up to eight circles, and nothing stands out any more. In C, the window buttons look like commands of the app.
+Decided: A, only the window buttons are glass.
+
+They are the same in every app, and the glass sets them apart from the commands of the app. In B, the bar has up to eight circles, and nothing stands out any more. In C, the window buttons look like commands of the app.
 
 ## Where I would push back
 

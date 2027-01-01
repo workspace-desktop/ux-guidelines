@@ -1895,3 +1895,20 @@ fn the_arrow_keys_go_through_the_colors() {
     window.press(Key::ArrowRight, &mut add);
     assert!(at(&window).is_some_and(|at| yellow.contains(at)));
 }
+
+#[test]
+fn what_is_beside_a_field_never_covers_it() {
+    for text in ["", "11"] {
+        let (mut window, mut text) = (Window::new(), text.to_owned());
+        let mut field = Rect::NOTHING;
+        window.frame(vec![], |ui| {
+            ui.horizontal(|ui| {
+                field = ui.available_rect_before_wrap();
+                Field::search("Find", &mut text).width(200.0).show(ui);
+                Button::new("New").show(ui);
+            });
+        });
+        let end = field.left() + 200.0;
+        assert!(window.rect("New").left() >= end + 10.0, "{text:?}");
+    }
+}
