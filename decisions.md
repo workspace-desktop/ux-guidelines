@@ -34,9 +34,9 @@ You can try points 2, 4, 5, 6, 8, 11, 12, 14, 15, 16, 17 and 18 in the [example 
 - People can choose how round the corners are, with three steps as in COSMIC. (C9)
 - Apps aren't flat and show the accent color. (C8, C10) Where exactly the accent color goes is my proposal.
 - Themes get a repository of their own, see point 20.
+- Only the window buttons in the header bar are glass, see point 24.
 
 The points below keep their numbers.
-- Only the window buttons in the header bar are glass.
 
 ## 1. Same height for all header bars?
 
