@@ -400,12 +400,16 @@ impl Outside {
         {
             self.later = raw.events.split_off(click + moved);
         }
+        if self.menus.is_empty() {
+            self.is_away = None;
+        }
         for event in &raw.events {
             match event {
                 To::PointerMoved(at) => (self.in_window, self.is_gone) = (Some(*at), false),
                 To::PointerGone => (self.in_window, self.is_gone) = (None, true),
                 To::WindowFocused(true) => self.is_away = None,
-                To::WindowFocused(false) => self.is_away = raw.time,
+                // (a menu can also open in a window that doesn't get the keyboard)
+                To::WindowFocused(false) if !self.menus.is_empty() => self.is_away = raw.time,
                 _ => {}
             }
         }
@@ -1399,6 +1403,22 @@ mod tests {
         }
         assert!(!test.is_open());
         assert!(matches!(test.asked()[..], [Command::End]));
+        // (a menu can also open in a window that doesn't get the keyboard)
+        let mut test = Test::open();
+        test.place(pos2(100.0, 0.0));
+        test.says([Event::Dismissed]);
+        for lost in [vec![To::WindowFocused(false)], vec![]] {
+            test.frame(lost);
+        }
+        for _ in 0..100 {
+            test.frame(vec![]);
+        }
+        test.open_menu();
+        test.frame(vec![]);
+        for _ in 0..100 {
+            test.frame(vec![]);
+        }
+        assert!(test.is_open());
         // the desktop knows
         let mut test = Test::open();
         test.place(pos2(100.0, 0.0));

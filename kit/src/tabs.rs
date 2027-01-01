@@ -3,19 +3,19 @@
 //! The kit keeps the tabs, so they work the same in every app: the order, which are pinned, and the
 //! ones that were closed. An app only says what is in them.
 
-use crate::header::{self, BUTTON};
+use crate::header::{self, BUTTON, Before};
 use crate::icon::{self, Icon};
 use crate::look::look;
 use crate::menu::{self, Command, Item};
-use crate::parts::{Button, Field, short, tell_chosen};
+use crate::parts::{Button, Field, short, tell_chosen, uses_keys};
 use crate::style::{self, dim, raised, veil};
 use crate::tip::Tip;
 use egui::epaint::{ClippedShape, text::TextOptions};
 use egui::layers::ShapeIdx;
 use egui::{
-    Align2, CentralPanel, Context, EventFilter, Frame, Id, Key, Modifiers, PointerButton, Popup,
-    Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
-    Visuals, WidgetInfo, emath::TSTransform, pos2, vec2,
+    Align2, CentralPanel, Context, Event, EventFilter, Frame, Id, Key, Modifiers, PointerButton,
+    Popup, Pos2, Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder,
+    Vec2, Visuals, WidgetInfo, emath::TSTransform, pos2, vec2,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -109,6 +109,11 @@ pub(crate) struct Strip {
     /// The overview as it was drawn last, and where the picture of each tab was in it.
     grid: Vec<ClippedShape>,
     pictures: HashMap<u64, Rect>,
+    /// What had the keyboard before the overview, and what has it in there.
+    before: Before,
+    focused: Option<Id>,
+    /// Where and when a click has opened a tab in the overview.
+    clicked: Option<(Pos2, f64)>,
     /// Whether that or the open tab was there in the last frame, and since when.
     was_grid: bool,
     since: Option<f64>,
@@ -387,7 +392,9 @@ impl Strip {
             };
             ui.memory_mut(|m| m.set_focus_lock_filter(of(focused), arrows));
             let n = self.place(focused).unwrap_or(0);
-            let pressed = |key| ui.input(|i| i.key_pressed(key) && !i.modifiers.any());
+            // (a right-click menu needs them for itself)
+            let has_menu = Popup::is_any_open(ui.ctx());
+            let pressed = |key| !has_menu && ui.input(|i| i.key_pressed(key) && !i.modifiers.any());
             let to = match (pressed(Key::ArrowLeft), pressed(Key::ArrowRight)) {
                 (true, false) => n.checked_sub(1),
                 (false, true) => Some(n + 1),
@@ -537,15 +544,52 @@ impl Strip {
     /// nobody can see then.
     pub(crate) fn take_keys(&mut self, ctx: &Context) {
         (self.closes, self.has_ended) = (None, false);
-        if !self.is_overview || Popup::is_any_open(ctx) {
+        self.pass_focus(ctx);
+        if !self.is_overview || Popup::is_any_open(ctx) || ctx.text_edit_focused() {
             return;
         }
+        // (also if something else has the keyboard, as nobody can see what it would delete)
+        let mut is_pressed = false;
+        ctx.input_mut(|i| {
+            i.events.retain(|event| match event {
+                Event::Key {
+                    key: Key::Delete,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } => {
+                    is_pressed |= !modifiers.any();
+                    false
+                }
+                _ => true,
+            });
+        });
         let focused = ctx.memory(|m| m.focused());
         let is_it = |tab: &&Tab| focused == Some(Id::unique(("kit-overview", tab.id)));
-        if let Some(tab) = self.all.iter().find(is_it)
-            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete))
-        {
-            self.closes = Some(tab.id);
+        self.closes = self.all.iter().find(is_it).map(|tab| tab.id);
+        self.closes.take_if(|_| !is_pressed);
+    }
+
+    /// After the overview, the keyboard goes back to where it was. (K7)
+    fn pass_focus(&mut self, ctx: &Context) {
+        let (uses_keys, button) = (uses_keys(ctx), header::button_id("overview"));
+        if self.is_overview {
+            self.before.remember(ctx);
+            return;
+        }
+        let before = &mut self.before;
+        if before.is_empty() {
+            before.check(ctx, button);
+            return;
+        }
+        // (a question may have it already)
+        let focused = ctx.memory(|m| m.focused());
+        if focused.is_some() && focused != self.focused {
+            before.forget();
+        } else if uses_keys {
+            before.give_back(ctx, button);
+        } else {
+            before.give_back_after_click(ctx);
         }
     }
 
@@ -562,10 +606,11 @@ impl Strip {
         if full >= was_full && how == was {
             return;
         }
-        let seen = self.seen.values_mut().flat_map(|seen| &mut seen.shapes);
-        for it in seen.chain(&mut self.grid) {
+        for it in self.seen.values_mut().flat_map(|seen| &mut seen.shapes) {
             renew(ui, &mut it.shape);
         }
+        // (that is only there for a moment, and some of it is smaller than it was)
+        self.grid.clear();
     }
 
     /// How far the page has become its picture or the other way round, from 0 to 1.
@@ -674,8 +719,6 @@ impl Strip {
         }
         if is_escape {
             self.is_overview = false;
-            let button = header::button_id("overview");
-            ui.memory_mut(|m| m.request_focus(button));
             return false;
         }
         if shown.is_empty() {
@@ -694,7 +737,8 @@ impl Strip {
             ui.spacing_mut().item_spacing = Vec2::splat(GAP);
             // One stop for the Tab key, and the arrow keys go through them. (K5)
             let mut to = None;
-            if let Some(now) = focused {
+            // (a right-click menu needs them for itself)
+            if let Some(now) = focused.filter(|_| !Popup::is_any_open(ui.ctx())) {
                 let arrows = EventFilter {
                     horizontal_arrows: true,
                     vertical_arrows: true,
@@ -738,7 +782,14 @@ impl Strip {
             }
         });
         match act {
-            Some((n, None)) => self.choose(self.all[n].id),
+            Some((n, None)) => {
+                self.clicked = ui.input(|i| {
+                    let at = i.pointer.interact_pos();
+                    let at = at.filter(|_| i.pointer.primary_clicked());
+                    at.map(|at| (at, i.time))
+                });
+                self.choose(self.all[n].id);
+            }
             Some((n, Some(act))) => {
                 let count = self.all.len();
                 self.run(n, act);
@@ -1118,6 +1169,7 @@ impl<T> Tabs<T> {
                 let whole = ui.max_rect();
                 let mut inside = ui.new_child(UiBuilder::new().max_rect(whole));
                 let wants_new = self.strip.overview(&mut inside, new.is_some());
+                self.strip.focused = ui.memory(|m| m.focused());
                 self.strip.grid = after(from);
                 if part < 1.0 {
                     self.strip.shrink(ui, part);
@@ -1145,6 +1197,14 @@ impl<T> Tabs<T> {
                 let mut ui = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("tab", id)));
                 add(&mut ui, page)
             });
+            // The second click of a double click isn't for what is under the picture now.
+            let delay = ui.options(|it| it.input_options.max_double_click_delay);
+            let now = ui.input(|i| i.time);
+            self.strip.clicked.take_if(|(_, at)| now - *at > delay);
+            if let Some((at, _)) = self.strip.clicked {
+                let near = Rect::from_center_size(at, Vec2::splat(16.0));
+                ui.interact(near, Id::unique("kit-overview-click"), Sense::CLICK);
+            }
             if self.strip.next.is_some() || self.strip.needs_picture {
                 let seen = Seen {
                     shapes: after(from),

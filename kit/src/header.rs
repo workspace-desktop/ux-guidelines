@@ -61,6 +61,10 @@ impl Before {
         }
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.had.is_none()
+    }
+
     pub fn forget(&mut self) {
         self.had = None;
     }
@@ -70,6 +74,13 @@ impl Before {
         let to = self.had.take().flatten().unwrap_or(button);
         ctx.memory_mut(|memory| memory.request_focus(to));
         self.checks = 4;
+    }
+
+    /// After a click, a button that has the keyboard now would only be in the way.
+    pub fn give_back_after_click(&mut self, ctx: &Context) {
+        if let Some(to) = self.had.take().flatten() {
+            ctx.memory_mut(|memory| memory.request_focus(to));
+        }
     }
 
     /// Call it in each frame. The button also gets it if the page has changed since.
@@ -311,6 +322,13 @@ impl<'a, C: Clone> Header<'a, C> {
                 return again;
             }
         }
+        let search = self.search.as_ref().map(|(button, ..)| button);
+        let stays = self.stays
+            || self
+                .sidebar
+                .iter()
+                .chain(search)
+                .any(|it| it.is_pressed(ui.ctx()));
         let chosen = chosen.or_else(|| menu::shortcuts(ui.ctx(), self.menu, buttons));
         // Nothing should happen to a page that nobody can see, so the page is there again.
         if chosen.is_some()
@@ -321,7 +339,7 @@ impl<'a, C: Clone> Header<'a, C> {
             search.close(ui.ctx());
         }
         if chosen.is_some()
-            && !self.stays
+            && !stays
             && let Some(tabs) = &mut self.tabs
         {
             tabs.end_overview();

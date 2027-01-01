@@ -1,5 +1,5 @@
 use super::thing::Cell;
-use super::{Field, Thing, focus_ring, own_id, short};
+use super::{Field, Thing, focus_ring, own_id, short, uses_keys};
 use crate::icon;
 use crate::menu::{self, Item};
 use crate::style::{self, accent, raised, veil};
@@ -40,6 +40,10 @@ const LINE: f32 = 10.0;
 const LATER: usize = usize::MAX;
 /// How long the whole list is searched for that in every frame, in seconds.
 const SEARCHES: f64 = 5.0;
+/// After that, it is only searched again so often.
+const RESTS: f64 = 0.5;
+/// So long, a new name waits for its thing if that isn't in the list any more.
+const GONE: f64 = 1.0;
 /// How soon the next letter has to come when people type a name, in seconds.
 const TYPING: f64 = 1.0;
 
@@ -61,8 +65,10 @@ pub struct Picked<K> {
     /// What was in the list when it was searched for something that comes later: how much, the first
     /// and the last. After a while, it is only searched again when that is different.
     searched: Option<(usize, K, K)>,
-    /// Until then, in seconds.
-    searches: Option<f64>,
+    /// Until then it is searched in every frame, and when that was the last time.
+    searches: Option<(f64, f64)>,
+    /// Since when the one that gets a new name isn't in the list.
+    gone: Option<f64>,
 }
 
 impl<K> Default for Picked<K> {
@@ -76,6 +82,7 @@ impl<K> Default for Picked<K> {
             jump: None,
             searched: None,
             searches: None,
+            gone: None,
         }
     }
 }
@@ -111,6 +118,7 @@ impl<K: Clone + Eq + Hash> Picked<K> {
         self.at = Some((LATER, key.clone()));
         self.from = Some((LATER, key));
         (self.shows, self.searched, self.searches) = (true, None, None);
+        self.gone = None;
         self.give_up_rename();
     }
 
@@ -416,16 +424,15 @@ where
             ui.ctx()
                 .accesskit_node_builder(id, |node| node.set_multiselectable());
         }
-        self.find(count, ui.input(|i| i.time), &key);
-        // The keyboard needs a place that can be seen. (K6)
-        let uses_keys = uses_keys(ui);
-        if (goes_on || list.gained_focus()) && uses_keys && self.picked.at.is_none() && count > 0 {
-            let is_chosen = |n: &usize| self.picked.has(&key(*n));
-            let first = (0..count).find(|n| self.picked.is_empty() || is_chosen(n));
-            let first = first.unwrap_or(0);
-            self.picked.at = Some((first, key(first)));
-            (self.picked.from, self.picked.shows) = (self.picked.at.clone(), true);
+        // (the field for a new name would take the keyboard away from where somebody has gone)
+        let is_waiting = self.picked.at.as_ref().is_some_and(|(n, _)| *n == LATER);
+        let goes_away = || ui.input(|i| i.pointer.any_pressed() || i.key_pressed(Key::Tab));
+        if is_waiting && self.picked.searches.is_some() && goes_away() {
+            self.picked.give_up_rename();
         }
+        let now = ui.input(|i| i.time);
+        self.find(count, now, &key);
+        let uses_keys = uses_keys(ui.ctx());
         let mut did = None;
         if list.has_focus() && !Popup::is_any_open(ui.ctx()) {
             let page = (f64::from(view.height()) / places.step()) as usize;
@@ -440,6 +447,18 @@ where
         area.show_viewport(&mut inside, |ui, part| {
             ui.set_height(places.height(count));
             places.down = part.top().into();
+            let shown = places.shown(count);
+            // The keyboard needs a place that can be seen. (K6)
+            if uses_keys && list.has_focus() && self.picked.at.is_none() && count > 0 {
+                let is_chosen = |n: &usize| self.picked.has(&key(*n));
+                let mut first = shown.clone().find(is_chosen);
+                if first.is_none() && !self.picked.is_empty() {
+                    first = (0..count).find(is_chosen);
+                }
+                let first = first.unwrap_or(shown.start.min(count - 1));
+                self.picked.at = Some((first, key(first)));
+                (self.picked.from, self.picked.shows) = (self.picked.at.clone(), true);
+            }
             let at = self.picked.place();
             if let Some(at) = at
                 && std::mem::take(&mut self.picked.shows)
@@ -451,7 +470,6 @@ where
             }
             let band = self.band(ui, &list, &places, count, &key);
             // (the field for a new name stays there, or the keyboard would be lost)
-            let shown = places.shown(count);
             let renamed = at.filter(|at| {
                 let is_it = |(it, ..): &(K, String, bool)| *it == key(*at);
                 !shown.contains(at) && self.picked.renames.as_ref().is_some_and(is_it)
@@ -504,9 +522,14 @@ where
                 painter.rect_stroke(band, round, line, StrokeKind::Inside);
             }
         });
-        // (it is gone)
+        // (an app may read the folder again, so it can be back soon)
         if !has_field && self.picked.renames.as_ref().is_some_and(|(.., new)| !new) {
-            did = did.or(self.end_rename());
+            let left = *self.picked.gone.get_or_insert(now) + GONE - now;
+            if left <= 0.0 {
+                did = did.or(self.end_rename());
+            }
+            ui.ctx()
+                .request_repaint_after_secs(left.max(0.0) as f32 + 0.01);
         }
         if count == 0
             && let Some(add) = self.empty.take()
@@ -542,8 +565,11 @@ where
         let picked = &mut *self.picked;
         let last = count.checked_sub(1);
         let now = last.map(|last| (count, key(0), key(last)));
-        let until = *picked.searches.get_or_insert(time + SEARCHES);
-        let is_same = picked.searched == now && time > until;
+        let (until, before) = *picked.searches.get_or_insert((time + SEARCHES, time));
+        let is_same = picked.searched == now && time > until && time < before + RESTS;
+        if !is_same {
+            picked.searches = Some((until, time));
+        }
         picked.searched = now;
         for place in [&mut picked.from, &mut picked.at] {
             let Some((n, known)) = place else {
@@ -557,11 +583,17 @@ where
             if is_later {
                 if let Some(found) = found {
                     *n = found;
+                    picked.shows = true;
                     // (the app may have left it out until now)
                     if picked.all.is_empty() {
                         picked.all.insert(known.clone());
                     }
                 }
+                continue;
+            }
+            let mut renames = picked.renames.iter();
+            if found.is_none() && renames.any(|(it, ..)| it == known) {
+                *n = LATER;
                 continue;
             }
             // (what comes after it has its place now)
@@ -699,6 +731,7 @@ where
                     }
                 }
                 Key::A if how.command && !self.is_one => {
+                    self.picked.give_up_rename();
                     self.picked.all = (0..count).map(key).collect();
                     continue;
                 }
@@ -834,6 +867,10 @@ where
             state.store(ui.ctx(), id);
             ui.memory_mut(|memory| memory.request_focus(id));
         }
+        // (it was gone for a moment, and nobody has gone somewhere else)
+        if self.picked.gone.take().is_some() && ui.memory(|m| m.focused().is_none()) {
+            ui.memory_mut(|m| m.request_focus(id));
+        }
         let edit = Field::new("New name", text).id(id).at(ui, place, place);
         // (also if the whole list wasn't there for a while)
         if edit.has_focus() && !edit.lost_focus() {
@@ -849,6 +886,10 @@ where
 
     fn end_rename(&mut self) -> Option<Did<K, C>> {
         let (key, text, _) = self.picked.renames.take()?;
+        self.picked.gone = None;
+        for place in [&mut self.picked.at, &mut self.picked.from] {
+            place.take_if(|(n, _)| *n == LATER);
+        }
         let text = text.trim();
         (!text.is_empty()).then(|| Did::Rename(key, text.to_owned()))
     }
@@ -1003,24 +1044,6 @@ where
         ui.painter().hline(place.x_range(), y, line);
         cells
     }
-}
-
-/// Whether the last thing that somebody used was the keyboard. After a double click on a folder, a
-/// ring in the next one would only be in the way.
-fn uses_keys(ui: &Ui) -> bool {
-    let id = Id::unique("kit-list-uses-keys");
-    let last = ui.input(|i| {
-        let mut all = i.events.iter().rev();
-        all.find_map(|event| match event {
-            Event::PointerButton { .. } => Some(false),
-            Event::Key { pressed: true, .. } => Some(true),
-            _ => None,
-        })
-    });
-    if let Some(last) = last {
-        ui.data_mut(|d| d.insert_temp(id, last));
-    }
-    ui.data(|d| d.get_temp(id)).unwrap_or(true)
 }
 
 fn set_width(order: &mut Order, widths: &[f32], column: usize, width: f32) {

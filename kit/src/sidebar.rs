@@ -161,6 +161,12 @@ impl Sidebar {
         let (ctx, id) = (ui.ctx().clone(), Id::unique("kit-sidebar-over"));
         let time = if look(&ctx).is_calm { 0.0 } else { SLIDES };
         let part = ctx.animate_bool_with_time(id, self.is_over, time);
+        let is_new = self.is_new;
+        match (is_new, self.is_over) {
+            (true, _) => self.before.remember(&ctx),
+            (_, false) => self.before.forget(),
+            _ => {}
+        }
         if part == 0.0 {
             return None;
         }
@@ -170,12 +176,6 @@ impl Sidebar {
             false => room.right() - part * width,
         };
         let rect = Rect::from_min_size(pos2(left, room.top()), vec2(width, room.height()));
-        let is_new = self.is_new;
-        match (is_new, self.is_over) {
-            (true, _) => self.before.remember(&ctx),
-            (_, false) => self.before.forget(),
-            _ => {}
-        }
         let area = Area::new(id)
             .order(Order::Middle)
             .fixed_pos(rect.min)
@@ -248,7 +248,9 @@ fn list<C: Clone>(
             ..Default::default()
         };
         ui.memory_mut(|m| m.set_focus_lock_filter(of(now), arrows));
-        let pressed = |key| ui.input(|i| i.key_pressed(key));
+        // (a right-click menu needs them for itself)
+        let has_menu = Popup::is_any_open(ui.ctx());
+        let pressed = |key| !has_menu && ui.input(|i| i.key_pressed(key));
         let to = match () {
             _ if pressed(Key::ArrowDown) => now + 1,
             _ if pressed(Key::ArrowUp) => now.saturating_sub(1),

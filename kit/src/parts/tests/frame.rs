@@ -33,6 +33,7 @@ struct All {
     /// What is open in the list of the page, and what is chosen there.
     folder: &'static str,
     picked: Picked<usize>,
+    opens: usize,
     /// What the page that was drawn last is called.
     shown: &'static str,
 }
@@ -55,6 +56,7 @@ impl All {
             more: Vec::new(),
             folder: "a",
             picked: Picked::default(),
+            opens: 0,
             shown: "",
         };
         for _ in 0..3 {
@@ -74,6 +76,7 @@ impl All {
             more,
             folder,
             picked,
+            opens,
             shown,
         } = self;
         let mut what = None;
@@ -131,7 +134,8 @@ impl All {
                 let picture = Picture::Icon(icon::FILE, egui::Color32::GRAY);
                 let thing = |_| Thing::new(picture, "Thing");
                 let name = format!("List in {folder}");
-                List::new(&name, picked).show(ui, 3, |n| n, thing);
+                let did = List::new(&name, picked).show(ui, 3, |n| n, thing);
+                *opens += usize::from(matches!(did, Some(Did::Open(_))));
                 None
             }));
         });
@@ -868,6 +872,21 @@ fn the_button_gets_the_keyboard_if_nothing_had_it() {
     app.ctrl(Key::B);
     app.key(Key::Escape);
     assert_eq!(app.focused(), before);
+
+    // (the same without animations)
+    let mut look = crate::look::look(&app.window.ctx);
+    look.is_calm = true;
+    crate::look::set_look(&app.window.ctx, look);
+    app.tab_to("In the page");
+    app.ctrl(Key::B);
+    for _ in 0..4 {
+        app.key(Key::Tab);
+    }
+    app.ctrl(Key::B);
+    app.tab_to("Back");
+    app.ctrl(Key::B);
+    app.key(Key::Escape);
+    assert_eq!(app.focused(), before);
 }
 
 #[test]
@@ -959,5 +978,135 @@ fn pictures_of_tabs_stay_when_the_desktop_changes() {
         let now = now.rows.iter().flat_map(|row| &row.visuals.mesh.vertices);
         let now: Vec<_> = now.map(|it| it.uv).collect();
         assert_eq!(all, [now.clone(), now], "{change}");
+    }
+}
+
+#[test]
+fn delete_never_goes_to_a_page_that_nobody_can_see() {
+    let mut app = All::new(900.0, &["a", "b", "c"]);
+    app.tabs.run(Act::Overview);
+    app.settle();
+    let close = app.window.all("Close b");
+    let close = close.last().and_then(|node| node.bounds()).unwrap();
+    let at = pos2(close.x0 as f32 + 8.0, close.y0 as f32 + 8.0);
+    app.click_at(at, PointerButton::Primary);
+    assert_eq!(app.names(), "a c");
+    app.did.clear();
+    for held in [Modifiers::NONE, Modifiers::SHIFT] {
+        let mut press = event(Key::Delete, true);
+        if let Event::Key { modifiers, .. } = &mut press {
+            *modifiers = held;
+        }
+        app.frame(vec![press]);
+        app.settle();
+        assert_eq!((app.did.len(), app.names()), (0, "a c".into()));
+    }
+    assert!(app.tabs.is_overview());
+}
+
+#[test]
+fn the_keyboard_goes_back_when_the_overview_ends() {
+    let mut app = All::new(900.0, &["a", "b"]);
+    app.tab_to("List in a");
+    let before = app.focused();
+    for end in ["its keys", "Escape", "a tab"] {
+        app.ctrl_shift(Key::O);
+        assert!(app.tabs.is_overview() && app.focused() != before, "{end}");
+        match end {
+            "its keys" => app.ctrl_shift(Key::O),
+            "Escape" => app.key(Key::Escape),
+            _ => {
+                // (what another one has isn't there)
+                app.tab_to("b");
+                app.key(Key::Enter);
+            }
+        }
+        assert!(!app.tabs.is_overview(), "{end}");
+        assert_eq!(app.focused(), before, "{end}");
+    }
+    // after a click, no button has a ring
+    app.click_at(pos2(450.0, 500.0), PointerButton::Primary);
+    app.window.ctx.memory_mut(|m| {
+        let focused = m.focused().unwrap();
+        m.surrender_focus(focused);
+    });
+    app.ctrl_shift(Key::O);
+    let at = app
+        .window
+        .all("a")
+        .last()
+        .and_then(|it| it.bounds())
+        .unwrap();
+    app.click_at(
+        pos2(at.x0 as f32 + 60.0, at.y0 as f32 + 60.0),
+        PointerButton::Primary,
+    );
+    assert!(!app.tabs.is_overview());
+    assert_eq!((app.shown, app.focused()), ("a", None));
+}
+
+#[test]
+fn the_menu_of_a_picture_has_the_arrow_keys() {
+    let mut app = All::new(900.0, &["a", "b"]);
+    app.ctrl_shift(Key::O);
+    app.tab_to("b");
+    app.key(Key::Menu);
+    assert!(app.has("Pin tab"));
+    app.key(Key::ArrowDown);
+    app.key(Key::Enter);
+    assert!(app.has("b, pinned"), "{}", app.names());
+    assert!(app.tabs.is_overview());
+}
+
+#[test]
+fn a_double_click_on_a_picture_only_opens_the_tab() {
+    let mut app = All::new(900.0, &["a", "b"]);
+    app.ctrl_shift(Key::O);
+    // (a thing of the page is there too)
+    let to = app
+        .window
+        .all("a")
+        .last()
+        .and_then(|it| it.bounds())
+        .unwrap();
+    let mut at = pos2(to.x0 as f32 + 60.0, to.y0 as f32 + 30.0);
+    at.y = at.y.max(to.y0 as f32 + 10.0);
+    for _ in 0..2 {
+        for pressed in [true, false] {
+            let press = Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            app.frame(vec![Event::PointerMoved(at), press]);
+        }
+    }
+    app.settle();
+    assert_eq!((app.shown, app.opens), ("a", 0));
+    assert!(app.picked.is_empty());
+    // and the next click is for the page again
+    app.window.time += 1.0;
+    app.click_at(at, PointerButton::Primary);
+    assert!(!app.picked.is_empty(), "nothing is at {at}");
+}
+
+#[test]
+fn the_sidebar_and_the_search_leave_the_overview_alone() {
+    for by_keys in [true, false] {
+        let mut app = All::new(900.0, &["a", "b"]);
+        app.ctrl_shift(Key::O);
+        match by_keys {
+            true => app.ctrl(Key::B),
+            false => app.click("Sidebar"),
+        }
+        assert!(app.tabs.is_overview(), "{by_keys}");
+        match by_keys {
+            true => app.ctrl(Key::K),
+            false => app.click("Search everything"),
+        }
+        assert!(app.search.is_open());
+        app.key(Key::Escape);
+        assert!(app.tabs.is_overview() && !app.search.is_open(), "{by_keys}");
     }
 }

@@ -583,6 +583,14 @@ fn the_menu_key_is_for_what_is_chosen() {
     assert!(!list.window.all("Of the list").is_empty());
     list.key(Key::Escape, NONE);
 
+    // the arrow keys are for the menu, and not for the list
+    list.click("b", NONE);
+    list.key(Key::Menu, NONE);
+    list.key(Key::ArrowDown, NONE);
+    list.key(Key::Enter, NONE);
+    assert_eq!(list.did, [Did::Menu("Of this")]);
+    assert_eq!(list.chosen(), "b");
+
     // the app has chosen some, and the keyboard was nowhere
     let mut list = Names::new("a b c", How::Rows);
     list.picked.set(["b".to_owned(), "c".to_owned()]);
@@ -701,5 +709,94 @@ fn the_keyboard_has_a_place_that_can_be_seen() {
     list.frame(vec![]);
     assert!(rings(&list).is_empty());
     list.key(Key::A, CTRL);
-    assert_eq!((rings(&list), list.chosen().as_str()), (vec![], "a b"));
+    assert_eq!((rings(&list), list.chosen().as_str()), (vec![30.0], "a b"));
+    // also if the things in a folder come later than the folder
+    let names = std::mem::take(&mut list.names);
+    list.picked = Picked::default();
+    list.frame(vec![]);
+    list.names = names;
+    list.frame(vec![]);
+    list.frame(vec![]);
+    assert_eq!(rings(&list), [30.0]);
+}
+
+#[test]
+fn all_can_be_chosen_without_scrolling_away() {
+    let mut list = Names::new("n0", How::Rows);
+    list.click("n0", NONE);
+    list.names = many(0, 200);
+    list.picked = Picked::default();
+    list.picked.jump(egui::Align::Max);
+    for _ in 0..30 {
+        list.frame(vec![]);
+    }
+    list.key(Key::A, CTRL);
+    for _ in 0..30 {
+        list.frame(vec![]);
+    }
+    assert_eq!(list.chosen().split(' ').count(), 200);
+    assert!(list.at("n199").y < 600.0);
+}
+
+#[test]
+fn a_new_name_stays_while_the_folder_is_read_again() {
+    let mut list = Names::new("a z b", How::Rows);
+    list.picked.rename("z".into(), "z");
+    list.frame(vec![]);
+    list.frame(vec![Event::Text("hal".into())]);
+    let names = std::mem::take(&mut list.names);
+    for _ in 0..10 {
+        list.frame(vec![]);
+    }
+    list.names = names.iter().rev().cloned().collect();
+    list.frame(vec![]);
+    list.frame(vec![]);
+    list.frame(vec![Event::Text("f".into())]);
+    assert_eq!(list.did, []);
+    list.key(Key::Enter, NONE);
+    assert_eq!(list.did, [Did::Rename("z".into(), "half".into())]);
+
+    // if it doesn't come back, nobody can type there any more
+    list.picked.rename("z".into(), "z");
+    list.frame(vec![]);
+    list.frame(vec![Event::Text("gone".into())]);
+    list.names.retain(|name| name != "z");
+    list.did.clear();
+    for _ in 0..60 {
+        list.frame(vec![]);
+    }
+    assert_eq!(list.did, [Did::Rename("z".into(), "gone".into())]);
+    list.key(Key::ArrowDown, NONE);
+    assert_eq!(list.did.len(), 1);
+}
+
+#[test]
+fn nothing_takes_the_keyboard_from_somebody_who_has_gone_on() {
+    for (key, how) in [(Key::A, CTRL), (Key::Tab, NONE)] {
+        let mut list = Names::new("a b", How::Rows);
+        list.click("a", NONE);
+        list.picked.rename("new".into(), "new");
+        list.frame(vec![]);
+        list.key(key, how);
+        list.names.push("new".into());
+        list.frame(vec![]);
+        list.frame(vec![]);
+        assert!(list.window.all("New name").is_empty(), "{key:?}");
+    }
+}
+
+#[test]
+fn something_slow_still_gets_the_keyboard() {
+    let mut list = Names::new("a b c d", How::Rows);
+    list.click("b", NONE);
+    list.picked.only("bb".into());
+    for _ in 0..500 {
+        list.frame(vec![]);
+    }
+    list.names[1] = "bb".into();
+    for _ in 0..30 {
+        list.frame(vec![]);
+    }
+    list.key(Key::ArrowDown, NONE);
+    assert_eq!(list.chosen(), "c");
 }

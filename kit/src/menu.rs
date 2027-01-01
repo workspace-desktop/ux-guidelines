@@ -14,9 +14,10 @@ use crate::style::{self, accent, dim, mark, off, raised, ring};
 use crate::tip::Tip;
 use egui::containers::menu::{MenuConfig, MenuState, SubMenu};
 use egui::{
-    Align2, Color32, Context, Event, FontId, Frame, Id, Key, KeyboardShortcut, LayerId, Margin,
-    Modifiers, Order, Popup, PopupCloseBehavior, Pos2, Rect, RectAlign, Response, Role, ScrollArea,
-    Sense, SetOpenCommand, StrokeKind, Style, TextStyle, Ui, Vec2, Widget, WidgetInfo, pos2, vec2,
+    Align2, Color32, Context, Event, EventFilter, FontId, Frame, Id, Key, KeyboardShortcut,
+    LayerId, Margin, Modifiers, Order, Popup, PopupCloseBehavior, Pos2, Rect, RectAlign, Response,
+    Role, ScrollArea, Sense, SetOpenCommand, StrokeKind, Style, TextStyle, Ui, Vec2, Widget,
+    WidgetInfo, pos2, vec2,
 };
 
 const MARGIN: i8 = 6;
@@ -114,6 +115,23 @@ impl<C> Command<C> {
             is_one_of: self.is_one_of,
             missing: self.missing,
         }
+    }
+
+    /// Whether somebody presses exactly its keys. They still count after that.
+    pub(crate) fn is_pressed(&self, ctx: &Context) -> bool {
+        let Some(keys) = self.shortcut else {
+            return false;
+        };
+        let is_it = |event: &Event| match event {
+            Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } => *key == keys.logical_key && modifiers.matches_exact(keys.modifiers),
+            _ => false,
+        };
+        ctx.input(|i| i.events.iter().any(is_it))
     }
 
     pub(crate) fn can_run(&self) -> bool {
@@ -264,6 +282,12 @@ pub(crate) fn context_of<C: Clone>(
         ctx.data_mut(|d| d.insert_temp(by, (focused.rect, focused.id)));
     }
     let by = ctx.data(|d| d.get_temp::<(Rect, Id)>(by));
+    // What had the focus may have kept the arrow keys for itself, and the menu needs them now.
+    if let Some((_, opener)) = by
+        && (focused.is_some() || Popup::is_id_open(ctx, id))
+    {
+        ctx.memory_mut(|m| m.set_focus_lock_filter(opener, EventFilter::default()));
+    }
     let opens = is_clicked || focused.is_some();
     let mut popup =
         Popup::context_menu(item).open_memory(opens.then_some(SetOpenCommand::Bool(true)));

@@ -159,5 +159,24 @@ fn text(ui: &Ui, text: &str) -> Arc<Galley> {
         .layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER)
 }
 
+/// Whether the last thing that somebody used was the keyboard. After a click, a ring somewhere else
+/// would only be in the way. Call it in each frame.
+pub(crate) fn uses_keys(ctx: &Context) -> bool {
+    use egui::Event;
+    let id = Id::unique("kit-uses-keys");
+    let last = ctx.input(|i| {
+        let mut all = i.events.iter().rev();
+        all.find_map(|event| match event {
+            Event::PointerButton { .. } => Some(false),
+            Event::Key { pressed: true, .. } => Some(true),
+            _ => None,
+        })
+    });
+    if let Some(last) = last {
+        ctx.data_mut(|d| d.insert_temp(id, last));
+    }
+    last.unwrap_or_else(|| ctx.data(|d| d.get_temp(id)).unwrap_or(true))
+}
+
 #[cfg(test)]
 mod tests;
