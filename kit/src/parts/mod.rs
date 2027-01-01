@@ -17,12 +17,14 @@ mod field;
 mod fold;
 mod folder;
 mod keys;
+mod list;
 mod message;
 mod notice;
 mod number;
 mod person;
 mod picture;
 mod slider;
+mod split;
 mod thing;
 mod work;
 
@@ -38,12 +40,15 @@ pub use field::Field;
 pub use fold::fold;
 pub use folder::{Card, Folder};
 pub use keys::shortcuts;
+pub use list::{Column, Did, List, Order, Picked};
 pub use message::{banner, empty, link};
 pub use notice::Notices;
 pub use number::Number;
 pub use person::person;
 pub use picture::Picture;
 pub use slider::Slider;
+pub use split::Split;
+pub(crate) use split::{LINE, Moved, handle};
 pub use thing::{Doing, How, Thing};
 pub use work::{Progress, spinner};
 
@@ -130,11 +135,11 @@ fn lines(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
 }
 
 /// A line of text that ends with three dots if it is wider than that.
-fn short(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
+pub(crate) fn short(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
     let font = TextStyle::Button.resolve(ui.style());
     let color = egui::Color32::PLACEHOLDER;
     let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
-    job.wrap = TextWrapping::truncate_at_width(width);
+    job.wrap = TextWrapping::truncate_at_width(width.max(0.0));
     ui.painter().layout_job(job)
 }
 

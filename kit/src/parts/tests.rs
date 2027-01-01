@@ -3,12 +3,16 @@ use crate::style::Kind;
 use egui::accesskit::{Node, Toggled};
 use egui::{Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput, pos2, vec2};
 
+mod frame;
+mod list;
+
 /// A window with something in it. The parts are found by the name that screen readers get.
 struct Window {
     ctx: Context,
     time: f64,
     size: egui::Vec2,
     nodes: Vec<Node>,
+    modifiers: Modifiers,
 }
 
 impl Window {
@@ -21,10 +25,12 @@ impl Window {
             time: 0.0,
             size: vec2(800.0, 600.0),
             nodes: Vec::new(),
+            modifiers: Modifiers::NONE,
         }
     }
 
-    fn frame(&mut self, events: Vec<Event>, mut add: impl FnMut(&mut Ui)) {
+    fn frame(&mut self, mut events: Vec<Event>, mut add: impl FnMut(&mut Ui)) {
+        events.insert(0, Event::ModifiersChanged(self.modifiers));
         self.time += 0.02;
         let raw = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),

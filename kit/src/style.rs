@@ -504,10 +504,16 @@ pub fn rim(visuals: &Visuals) -> Stroke {
 }
 
 /// What is behind everything in a window.
-pub(crate) fn window(painter: &Painter, visuals: &Visuals, rect: Rect, round: f32) {
+pub(crate) fn window(
+    painter: &Painter,
+    visuals: &Visuals,
+    rect: Rect,
+    round: impl Into<CornerRadius>,
+) {
+    let round = round.into();
     let [top, bottom] = window_colors(visuals.dark_mode);
     painter.rect_filled(rect, round, bottom);
-    painter.add(fading(painter, rect, round.into(), top, false));
+    painter.add(fading(painter, rect, round, top, false));
 }
 
 pub(crate) fn install(ctx: &Context) {

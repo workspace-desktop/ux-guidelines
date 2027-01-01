@@ -11,9 +11,9 @@ use workspace_kit::icon::{self, Icon};
 use workspace_kit::look::{self, Look, MenuPlace, look, set_look};
 use workspace_kit::menu::{Command, Item};
 use workspace_kit::parts::{
-    About, Button, Calendar, Card, Check, Day, Dialog, Doing, Field, Folder, How, Notices, Number,
-    OneOf, PickColor, Picture, Progress, Slider, Thing, badge, banner, card, empty, fold, heading,
-    line, person, shortcuts, spinner,
+    About, Button, Calendar, Card, Check, Column, Day, Dialog, Did, Doing, Field, Folder, How,
+    List, Notices, Number, OneOf, Order, PickColor, Picked, Picture, Progress, Slider, Thing,
+    badge, banner, card, empty, fold, heading, line, person, shortcuts, spinner,
 };
 use workspace_kit::style::{self, Kind};
 use workspace_kit::tip::Hint;
@@ -78,6 +78,11 @@ struct Parts {
     notices: Notices<Do>,
     /// How the things at work are shown, whether they move, and which one is chosen.
     things: View,
+    /// The list with columns.
+    has_tree: bool,
+    picked: Picked<&'static str>,
+    order: Order,
+    is_closed: bool,
     runs: bool,
     chosen: usize,
     merges: bool,
@@ -494,10 +499,10 @@ impl Parts {
         ];
         let thing = |n: usize| {
             let (name, details, picture, doing) = &all[n];
-            let thing = Thing::new(*picture, name).doing(doing.as_ref());
+            let thing = Thing::new(*picture, *name).doing(doing.as_ref());
             match self.things {
                 View::List => thing,
-                _ => thing.details(details),
+                _ => thing.details(*details),
             }
         };
         let mut chosen = self.chosen;
@@ -591,6 +596,79 @@ impl Parts {
                 person(ui, "Sun", Some(self.photo.id()), 36.0);
             });
         });
+    }
+
+    fn lists(&mut self, ui: &mut Ui) {
+        heading(ui, "Tables and trees");
+        OneOf::new(
+            "Show as",
+            &mut self.has_tree,
+            [(false, "Table"), (true, "Tree")],
+        )
+        .tabs(ui);
+        const COLUMNS: [Column; 3] = [
+            Column::new("Name", 0.0),
+            Column::new("Size", 80.0).at_end(),
+            Column::new("Kind", 90.0),
+        ];
+        // (name, size, kind, and whether it is in the folder)
+        let mut all = vec![
+            ("Recipes", 0, "Folder", false),
+            ("Bread.md", 4, "Text", true),
+            ("Plum cake.md", 12, "Text", true),
+            ("Soup.md", 7, "Text", true),
+            ("Garden plan.pdf", 820, "PDF", false),
+            ("Harbor.jpg", 2400, "Picture", false),
+            ("Packing list.txt", 1, "Text", false),
+            ("Song idea.flac", 31000, "Music", false),
+        ];
+        let Order { by, is_down, .. } = self.order;
+        all.sort_by(|a, b| {
+            let order = match by {
+                0 => a.0.cmp(b.0),
+                1 => a.1.cmp(&b.1),
+                _ => a.2.cmp(b.2),
+            };
+            let order = if is_down { order.reverse() } else { order };
+            // (the folder, what is in it, and then the rest)
+            let place = |it: &(&str, u32, &str, bool)| match it {
+                (_, 0, ..) => 0,
+                (.., true) => 1,
+                _ => 2,
+            };
+            place(a).cmp(&place(b)).then(order)
+        });
+        let has_tree = self.has_tree;
+        all.retain(|it| !it.3 || has_tree && !self.is_closed);
+        let (folder, file) = (Picture::Folder(Folder::new(ui)), style::dim(ui.visuals()));
+        let thing = |n: usize| {
+            let (name, size, kind, is_in) = all[n];
+            let size = if size == 0 {
+                String::new()
+            } else {
+                format!("{size} kB")
+            };
+            let picture = match size.is_empty() {
+                true => folder,
+                false => Picture::Icon(icon::FILE, file),
+            };
+            let is_folder = size.is_empty();
+            let thing = Thing::new(picture, name).level(usize::from(is_in));
+            let thing = thing.cells([size, kind.to_owned()]);
+            if is_folder {
+                thing.folds(!self.is_closed)
+            } else {
+                thing
+            }
+        };
+        let list = List::new("Files to try", &mut self.picked).columns(&COLUMNS, &mut self.order);
+        let list = if has_tree { list.tree() } else { list };
+        // (a list fills its place, so here it needs one of its own)
+        let size = vec2(ui.available_width(), 300.0);
+        let did = ui.allocate_ui(size, |ui| list.show(ui, all.len(), |n| all[n].0, thing));
+        if let Some(Did::Fold(_)) = did.inner {
+            self.is_closed ^= true;
+        }
     }
 
     fn pages(&mut self, ui: &mut Ui) {
@@ -758,6 +836,7 @@ impl Parts {
                         8 => self.dates(ui),
                         9 => self.numbers(ui),
                         10 => self.pages(ui),
+                        11 => self.lists(ui),
                         _ => what = what.or(self.messages(ui)),
                     });
                     ui.add_space(GAP - 8.0);
@@ -769,15 +848,15 @@ impl Parts {
             ui.spacing_mut().item_spacing.x = GAP;
             ui.add_space(GAP);
             match count as usize {
-                1 => cards(ui, &[0, 6, 8, 1, 5, 2, 9, 3, 4, 10, 7]),
+                1 => cards(ui, &[0, 6, 11, 8, 1, 5, 2, 9, 3, 4, 10, 7]),
                 2 => {
-                    cards(ui, &[0, 8, 1, 5, 2, 10]);
+                    cards(ui, &[0, 8, 11, 1, 5, 2, 10]);
                     cards(ui, &[6, 9, 3, 4, 7]);
                 }
                 _ => {
                     cards(ui, &[0, 8, 1, 10]);
                     cards(ui, &[6, 9, 5, 7]);
-                    cards(ui, &[3, 2, 4]);
+                    cards(ui, &[3, 11, 2, 4]);
                 }
             }
         });
@@ -967,6 +1046,10 @@ fn picture(ctx: &Context, name: &str, size: [usize; 2], is_night: bool) -> Textu
 fn main() -> eframe::Result {
     let parts = |ctx: &Context| Parts {
         things: View::Icons,
+        has_tree: false,
+        picked: Picked::default(),
+        order: Order::default(),
+        is_closed: false,
         runs: true,
         chosen: 0,
         merges: true,

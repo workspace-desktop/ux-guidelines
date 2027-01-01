@@ -14,7 +14,11 @@ pub mod look;
 pub mod menu;
 mod outside;
 pub mod parts;
+pub mod search;
+pub mod second;
+pub mod sidebar;
 pub mod style;
+pub mod tabs;
 pub mod tip;
 
 pub use eframe;

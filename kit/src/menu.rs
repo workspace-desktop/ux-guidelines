@@ -38,9 +38,9 @@ pub struct Command<C> {
     pub(crate) icon: Option<Icon>,
     shortcut: Option<KeyboardShortcut>,
     says: String,
-    checked: Option<bool>,
+    pub(crate) checked: Option<bool>,
     is_one_of: bool,
-    missing: Option<String>,
+    pub(crate) missing: Option<String>,
 }
 
 impl<C> Command<C> {
@@ -68,10 +68,15 @@ impl<C> Command<C> {
         self
     }
 
-    /// Another text in the place of the keys.
-    pub(crate) fn says(mut self, text: &str) -> Self {
+    /// Words at the end of the entry, in the place of the keys, such as how many new messages are in a
+    /// place of the sidebar.
+    pub fn says(mut self, text: impl Into<String>) -> Self {
         self.says = text.into();
         self
+    }
+
+    pub(crate) fn at_end(&self) -> &str {
+        &self.says
     }
 
     /// Something that is on or off.
@@ -93,6 +98,20 @@ impl<C> Command<C> {
             self.missing = Some(missing.into());
         }
         self
+    }
+
+    /// The same for what the app calls it.
+    pub(crate) fn map<D>(self, to: impl Fn(C) -> D) -> Command<D> {
+        Command {
+            id: to(self.id),
+            name: self.name,
+            icon: self.icon,
+            shortcut: self.shortcut,
+            says: self.says,
+            checked: self.checked,
+            is_one_of: self.is_one_of,
+            missing: self.missing,
+        }
     }
 
     pub(crate) fn can_run(&self) -> bool {

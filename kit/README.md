@@ -2,7 +2,7 @@
 
 The parts that all apps of Workspace share, in Rust with [egui](https://github.com/emilk/egui). They follow the [UX guidelines](../guidelines.md), so a new app looks and works right from its first day.
 
-It has the window with its header bar and bottom bar, menus that can leave the window, and what goes in between: buttons, text fields, choices, cards, notices and questions.
+It has the window with its header bar, tabs, sidebar, search and bottom bar, menus that can leave the window, and what goes in between: lists, tables, buttons, text fields, choices, cards, notices and questions.
 
 ![A small window of a file manager. Its right-click menu and a submenu reach past the edge of the window.](menu.png)
 
@@ -15,11 +15,13 @@ cargo run --example files -- 480 360
 cargo run --example parts
 ```
 
-The first example is a file manager that only pretends. It never touches your files. The second command opens it in the smallest size, where the buttons move to the main menu and the menus leave the window. "Appearance" in the main menu lets you try what the desktop sets for all apps: light colors, window buttons on the left, the corners and the accent color. It also has the menu bar, which no desktop can choose yet.
+The first example is a file manager that only pretends, with tabs, a sidebar, a search and a table. It never touches your files. The second command opens it in the smallest size, where the buttons move to the main menu and the menus leave the window. "Appearance" in the main menu lets you try what the desktop sets for all apps: light colors, window buttons on the left, the corners and the accent color. It also has the menu bar, which no desktop can choose yet.
+
+![The example: tabs in the header bar, the path below it, a sidebar with places, and a table with three files chosen.](files.png)
 
 The third command opens a page with every part of the kit in each of its states. It can change the look too, also the font. That is only for trying: the kit uses Adwaita Sans.
 
-![The page with all parts: buttons, choices, text fields, progress, a notice and a question.](parts.png)
+![Some of the parts: a calendar, buttons, files at work, a number, a color, choices and a table.](parts.png)
 
 You need Rust 1.95 or newer, and Wayland or X11. On Ubuntu, install `build-essential`, `pkg-config`, `libxkbcommon-dev` and `libxkbcommon-x11-dev` first.
 
@@ -60,7 +62,7 @@ fn main() -> eframe::Result {
 }
 ```
 
-Use the `egui` and `eframe` that the kit passes on, so that the versions match. [examples/files.rs](examples/files.rs) also shows the bottom bar, right-click menus and submenus. Every command needs an icon. `icon` has those that many apps share, and any other from [Phosphor](https://phosphoricons.com) works too.
+Use the `egui` and `eframe` that the kit passes on, so that the versions match. [examples/files.rs](examples/files.rs) also shows tabs, the sidebar, the search, the second row, the bottom bar and right-click menus. Every command needs an icon. `icon` has those that many apps share, and any other from [Phosphor](https://phosphoricons.com) works too.
 
 ## Parts for the content
 
@@ -101,6 +103,8 @@ fn page(ui: &mut Ui, name: &mut String, sort: &mut u8, hidden: &mut bool) {
 | `About`, `shortcuts` | The windows that every app has: what it is, and all of its keys with a search | K8 |
 | `Calendar`, `Day` | A month to look at or to choose a day, with dots for events, limits and the numbers of the weeks. `field` is a button that opens it. Names and the start of the week come from the region | C1, K5, N2 |
 | `Thing` | Something that people have, such as a file, as a tile or as a row. Its picture shows what happens to it: it builds up, gets crumpled or gets squeezed. A `Folder` has pictures of what is in it, as in Filespace, and they move along. With `Picture::paint`, an app can do the same in layouts of its own | C5, N2, Q9 |
+| `List`, `Picked`, `Order` | Things that people can choose: a list, a table with columns, a tree or a grid. It works with Ctrl, Shift, the arrow keys and a frame around things, gives a new name in place, and has a right-click menu. A million things are no problem | K5, M5, S7, S8 |
+| `Split` | Two views with a line between them that people can move | T6 |
 | `Notices` | What has just happened, with a button such as "Undo". They slide in from the edge that is closest to the pointer or the focus, and all of them stay together. An error stays until somebody closes it | N3, Q1, Q2, Q8 |
 | `Dialog` | A question or a small form. People can move it, and it doesn't lock the window. If one of its buttons is a `danger`, Enter presses none of them at first | C12, K7, Q3, Q4, Q7 |
 
@@ -112,6 +116,11 @@ fn page(ui: &mut Ui, name: &mut String, sort: &mut u8, hidden: &mut bool) {
 | The bar moves the window, also by its title and its buttons. A double click maximizes, a right click opens the window menu | H9, H10, H12 and most of H11 |
 | `bottom`: the filter, the information and the buttons that jump to the top and to the bottom | B1, B2, L4, most of K4 and B4 |
 | `look`: light or dark, the accent color, the corners, the side of the window buttons, less motion and blur. They come from the desktop and change at once. The corners and the strength of the blur come only from Workspace, and new ones wait until the window gets the focus | C5, C8, C9, C12, H18 |
+| `tabs`: tabs with pins, an overview with pictures of what is in them, and closed ones that come back. What isn't saved doesn't just close | T1 to T3, T7 to T10, H14 |
+| `sidebar`: places and groups of them. In a narrow window, it opens over the page | T4, T5, T6, K7 |
+| `search`: the button that becomes a text field, and the results, which fill the window. The commands of the main menu are among them | L1, L2, L5 to L7 |
+| `second`: back, the path, actions and the search for the open page | H2, H14, L3 |
+| `Header::pages`: a few pages side by side, or a button for all of them | H14 |
 | The main menu as a button or as a menu bar in the window | M9, M11 |
 | The edge of the window resizes it, and the outline follows the corners | S9, C7 |
 | `style`: soft light on bars, buttons and menus | C10 |
@@ -129,7 +138,9 @@ If the desktop gives a menu no place of its own, or doesn't answer within a seco
 ## What is missing
 
 - Themes. The kit has the colors of the theme "Workspace" built in. A library for all themes is planned in a repository of its own.
-- Tabs for documents, the page switcher, the sidebar button, the second row and the search.
+- Buttons that people place themselves in the second row and the bottom bar (H20), and menus that they change (M15).
+- The button "Keep in a tab" in the search (L6), the setting for the side of the sidebar (T11), and a tab that moves to another window.
+- Files that are pulled from a list to another place or another app. Cut, copy and paste have to do until then.
 - Some settings of the desktop: the size of the text, the time for a double click, which window buttons there are and the place of the main menu. Apps can't know that place yet, so it starts as a button.
 - The left and right keys between the groups of the menu bar. Tab and Enter work.
 - Move and Resize in the window menu (H11). egui can only start them while a mouse button is down. The menu shows them dimmed and says how it works with the mouse.
@@ -137,7 +148,6 @@ If the desktop gives a menu no place of its own, or doesn't answer within a seco
 - Submenus that open in place if the screen has no room beside the menu (M13).
 - The main menu at the top of the screen (M9).
 - Drop-down lists of egui itself stay in the window. Use `OneOf::list` instead.
-- Lists, tables and trees with columns and keyboard control.
 - Changing the keyboard shortcuts (K8). The kit only lists them.
 - Text from right to left. egui can't show it yet.
 

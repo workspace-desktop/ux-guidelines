@@ -1,0 +1,923 @@
+//! Tabs for documents, folders and the like, and the overview of all of them. (T1 to T3, T7 to T10)
+//!
+//! The kit keeps the tabs, so they work the same in every app: the order, which are pinned, and the
+//! ones that were closed. An app only says what is in them.
+
+use crate::header::{self, BUTTON};
+use crate::icon::{self, Icon};
+use crate::look::{Look, look};
+use crate::menu::{self, Command, Item};
+use crate::parts::{Button, Field, short};
+use crate::style::{self, dim, raised, veil};
+use crate::tip::Tip;
+use egui::epaint::ClippedShape;
+use egui::{
+    Align2, CentralPanel, EventFilter, Frame, Id, Key, Modifiers, PointerButton, Popup, Rect,
+    Response, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
+    emath::TSTransform, pos2, vec2,
+};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// How wide a tab is, and how narrow it gets. (H14)
+const WIDE: f32 = 210.0;
+pub(crate) const LEAST: f32 = 120.0;
+/// A pinned tab with a short name, and one with only an icon. (T8, T10)
+const PINNED: f32 = 92.0;
+const PINNED_ICON: f32 = 40.0;
+pub(crate) const APART: f32 = 4.0;
+/// The button in a tab that closes it.
+const CLOSE: f32 = 28.0;
+/// How many closed tabs can be opened again.
+const CLOSED: usize = 20;
+/// The pictures in the overview.
+const PICTURE: f32 = 260.0;
+const BELOW: f32 = 40.0;
+
+/// What people can do with the open tab. All of it is in the main menu, see [`Tabs::menu`]. (T2, T3)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    Next,
+    Previous,
+    /// Pin it, or not any more.
+    Pin,
+    Left,
+    Right,
+    Duplicate,
+    Close,
+    CloseOthers,
+    /// Open the one again that was closed last.
+    Reopen,
+    Overview,
+}
+
+#[derive(Clone, Debug)]
+struct Tab {
+    id: u64,
+    name: String,
+    icon: Option<Icon>,
+    is_pinned: bool,
+    /// There is something in it that isn't saved.
+    is_changed: bool,
+}
+
+/// What was in a tab when it was seen last.
+#[derive(Clone)]
+struct Seen {
+    shapes: Arc<[ClippedShape]>,
+    place: Rect,
+    /// With other colors, nobody could read it.
+    look: Look,
+}
+
+/// The tabs without what is in them.
+#[derive(Default)]
+pub(crate) struct Strip {
+    all: Vec<Tab>,
+    /// The open one.
+    now: u64,
+    /// The one that opens after this frame, when there is a picture of the old one.
+    next: Option<u64>,
+    last_id: u64,
+    /// The closed ones, and where they were.
+    closed: Vec<(usize, Tab)>,
+    /// A copy, and what it is of.
+    copied: Option<(u64, u64)>,
+    can_copy: bool,
+    /// The one that somebody wants to close although it isn't saved.
+    asks: Option<u64>,
+    only_icons: bool,
+    /// The first one in the row that isn't pinned, if not all of them have room.
+    first: usize,
+    seen: HashMap<u64, Seen>,
+    is_overview: bool,
+    /// The overview has just opened: it needs a picture of the open tab, and the keyboard goes to
+    /// its search.
+    needs_picture: bool,
+    is_new: bool,
+    search: String,
+    /// The one that is pulled, and where in the tab it was grabbed.
+    pulled: Option<(u64, f32)>,
+}
+
+/// The tabs of a window. `T` is what the app keeps for each of them.
+pub struct Tabs<T> {
+    pub(crate) strip: Strip,
+    pages: HashMap<u64, T>,
+    copy: Option<fn(&T) -> T>,
+}
+
+impl Strip {
+    fn place(&self, id: u64) -> Option<usize> {
+        self.all.iter().position(|tab| tab.id == id)
+    }
+
+    /// The one that is open, or will be after this frame.
+    fn open(&self) -> u64 {
+        self.next.unwrap_or(self.now)
+    }
+
+    fn at(&self) -> usize {
+        self.place(self.open()).unwrap_or(0)
+    }
+
+    fn pinned(&self) -> usize {
+        self.all.iter().filter(|tab| tab.is_pinned).count()
+    }
+
+    fn choose(&mut self, id: u64) {
+        if self.is_overview && !self.needs_picture {
+            // (nobody sees the old one now, so there is no need to wait)
+            (self.now, self.next) = (id, None);
+        } else {
+            self.next = Some(id).filter(|id| *id != self.now);
+        }
+        self.is_overview = false;
+    }
+
+    /// Where a tab may go: pinned ones stay before the others. (T8)
+    fn range(&self, tab: &Tab) -> std::ops::Range<usize> {
+        match tab.is_pinned {
+            true => 0..self.pinned(),
+            false => self.pinned()..self.all.len(),
+        }
+    }
+
+    fn move_to(&mut self, from: usize, to: usize) {
+        let range = self.range(&self.all[from]);
+        let to = to.clamp(range.start, range.end - 1);
+        let tab = self.all.remove(from);
+        self.all.insert(to, tab);
+    }
+
+    fn close(&mut self, n: usize, is_sure: bool) {
+        if self.all.len() < 2 {
+            return;
+        }
+        if self.all[n].is_changed && !is_sure {
+            self.choose(self.all[n].id);
+            self.asks = Some(self.all[n].id);
+            return;
+        }
+        let tab = self.all.remove(n);
+        self.seen.remove(&tab.id);
+        if self.open() == tab.id {
+            // (the one that is in its place now)
+            self.now = self.all[n.min(self.all.len() - 1)].id;
+            self.next = None;
+        }
+        self.closed.push((n, tab));
+    }
+
+    fn run(&mut self, n: usize, act: Act) {
+        let Some(tab) = self.all.get(n) else {
+            return;
+        };
+        let (id, count) = (tab.id, self.all.len());
+        match act {
+            Act::Next => self.choose(self.all[(n + 1) % count].id),
+            Act::Previous => self.choose(self.all[(n + count - 1) % count].id),
+            Act::Pin => {
+                self.all[n].is_pinned ^= true;
+                // (to the end of the pinned ones, or to the start of the others)
+                let tab = self.all.remove(n);
+                let to = self.pinned();
+                self.all.insert(to, tab);
+            }
+            Act::Left => self.move_to(n, n.saturating_sub(1)),
+            Act::Right => self.move_to(n, n + 1),
+            Act::Duplicate => {
+                self.last_id += 1;
+                let copy = Tab {
+                    id: self.last_id,
+                    is_pinned: false,
+                    ..tab.clone()
+                };
+                self.copied = Some((copy.id, id));
+                self.all.push(copy);
+                self.choose(self.last_id);
+            }
+            Act::Close => self.close(n, false),
+            Act::CloseOthers => {
+                // (nothing that is pinned or not saved)
+                for n in (0..count).rev() {
+                    let tab = &self.all[n];
+                    if tab.id != id && !tab.is_pinned && !tab.is_changed {
+                        self.close(n, false);
+                    }
+                }
+                self.choose(id);
+            }
+            Act::Reopen => {
+                if let Some((n, tab)) = self.closed.pop() {
+                    let id = tab.id;
+                    let range = self.range(&tab);
+                    // (`range` is without this one)
+                    self.all.insert(n.clamp(range.start, range.end), tab);
+                    self.choose(id);
+                }
+            }
+            Act::Overview => {
+                self.is_overview = !self.is_overview;
+                (self.is_new, self.needs_picture) = (self.is_overview, self.is_overview);
+                self.search.clear();
+            }
+        }
+    }
+
+    /// The commands for a tab. In its right-click menu, those that go to another one are left out.
+    fn commands(&self, n: usize, is_all: bool) -> Vec<Item<Act>> {
+        let tab = &self.all[n];
+        let range = self.range(tab);
+        let (ctrl, shift) = (Modifiers::COMMAND, Modifiers::SHIFT);
+        let has_more = self.all.len() > 1;
+        let only = "This is the only tab";
+        let pin = if tab.is_pinned {
+            "Unpin tab"
+        } else {
+            "Pin tab"
+        };
+        let keys = |command: Command<Act>, with, key| match is_all {
+            true => command.keys(with, key),
+            false => command,
+        };
+        let mut all: Vec<Item<Act>> = vec![
+            Command::new(Act::Pin, pin).icon(icon::PIN).into(),
+            Command::new(Act::Left, "Move tab left")
+                .icon(icon::LEFT)
+                .needs(n > range.start, "It is the first one already")
+                .into(),
+            Command::new(Act::Right, "Move tab right")
+                .icon(icon::RIGHT)
+                .needs(n + 1 < range.end, "It is the last one already")
+                .into(),
+        ];
+        if self.can_copy {
+            let copy = Command::new(Act::Duplicate, "Duplicate tab");
+            all.push(copy.icon(icon::COPY).into());
+        }
+        all.push(Item::Line);
+        let close = Command::new(Act::Close, "Close tab").icon(icon::CLOSE);
+        all.push(keys(close, ctrl, Key::W).needs(has_more, only).into());
+        let others = Command::new(Act::CloseOthers, "Close other tabs").icon(icon::CLOSE_OTHERS);
+        all.push(others.needs(has_more, only).into());
+        if !is_all {
+            return all;
+        }
+        let reopen = Command::new(Act::Reopen, "Open closed tab again").icon(icon::UNDO);
+        let reopen = reopen.keys(ctrl | shift, Key::T);
+        let has_closed = !self.closed.is_empty();
+        all.push(reopen.needs(has_closed, "No tab was closed").into());
+        all.push(Item::Line);
+        for (act, name, icon, with) in [
+            (Act::Next, "Next tab", icon::FORWARD, ctrl),
+            (Act::Previous, "Previous tab", icon::BACK, ctrl | shift),
+        ] {
+            let go = Command::new(act, name).icon(icon).keys(with, Key::Tab);
+            all.push(go.needs(has_more, only).into());
+        }
+        let overview = Command::new(Act::Overview, "Overview of all tabs").icon(icon::TILES);
+        all.push(overview.keys(ctrl | shift, Key::O).into());
+        all
+    }
+
+    /// Which of them have room, with the place and the width of each. The open one always has. Pinned
+    /// ones leave last. (H14)
+    fn plan(&mut self, room: f32) -> Vec<(usize, f32, f32)> {
+        let pin = if self.only_icons { PINNED_ICON } else { PINNED };
+        let (count, at) = (self.all.len(), self.at());
+        let mut pinned = self.pinned();
+        let others = count - pinned;
+        let is_pinned = at < pinned;
+        let fits = |pinned: usize| {
+            let room = room - pinned as f32 * (pin + APART) + APART;
+            (room / (LEAST + APART)).max(0.0) as usize
+        };
+        // (one place for the open tab, and for another one if both have room)
+        let needs = if is_pinned { 0 } else { 1 };
+        while pinned > 0 && fits(pinned) < needs.min(others) {
+            pinned -= 1;
+        }
+        while pinned > 1 && pinned as f32 * (pin + APART) - APART > room {
+            pinned -= 1;
+        }
+        let shown = fits(pinned).max(needs).min(others);
+        let of_pinned = match is_pinned && at >= pinned {
+            true => at + 1 - pinned..at + 1,
+            false => 0..pinned,
+        };
+        let start = self.pinned();
+        // (the others only move if the open one has no room otherwise: N4)
+        let last = (count - shown).max(start);
+        self.first = self.first.clamp(start, last);
+        if !is_pinned && shown > 0 {
+            self.first = self
+                .first
+                .clamp((at + 1).saturating_sub(shown).max(start), at);
+        }
+        let left = room - of_pinned.len() as f32 * (pin + APART);
+        let width = match shown {
+            0 => 0.0,
+            _ => (left + APART) / shown as f32 - APART,
+        };
+        let width = width.min(WIDE);
+        let mut x = 0.0;
+        let all = of_pinned.chain(self.first..self.first + shown);
+        let all = all.map(|n| {
+            let width = if n < start { pin } else { width };
+            let from = x;
+            x += width + APART;
+            (n, from, width)
+        });
+        all.collect()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.all.len()
+    }
+
+    pub(crate) fn toggle_overview(&mut self) {
+        self.run(0, Act::Overview);
+    }
+
+    /// The menu of the only tab, which looks like a title. (H11)
+    pub(crate) fn title_menu(&mut self, item: &Response) {
+        if let Some(act) = menu::context(item, &self.commands(0, false)) {
+            self.run(0, act);
+        }
+    }
+
+    /// The row of tabs in the header bar.
+    pub(crate) fn show(&mut self, ui: &mut Ui, place: Rect) {
+        let id = Id::unique("kit-tabs");
+        ui.ctx().accesskit_node_builder(id, |node| {
+            node.set_role(Role::TabList);
+            node.set_label("Tabs");
+        });
+        let plan = self.plan(place.width());
+        let of = |tab: u64| id.with(tab);
+        // One stop for the Tab key, and the left and right keys go to the tabs beside it. (K5)
+        let focused = (self.all.iter()).find(|tab| ui.memory(|m| m.has_focus(of(tab.id))));
+        if let Some(focused) = focused.map(|tab| tab.id) {
+            let arrows = EventFilter {
+                horizontal_arrows: true,
+                ..Default::default()
+            };
+            ui.memory_mut(|m| m.set_focus_lock_filter(of(focused), arrows));
+            let n = self.place(focused).unwrap_or(0);
+            let pressed = |key| ui.input(|i| i.key_pressed(key) && !i.modifiers.any());
+            let to = match (pressed(Key::ArrowLeft), pressed(Key::ArrowRight)) {
+                (true, false) => n.checked_sub(1),
+                (false, true) => Some(n + 1),
+                _ => None,
+            };
+            if let Some(to) = to.and_then(|to| self.all.get(to)).map(|tab| tab.id) {
+                self.choose(to);
+                ui.memory_mut(|m| m.request_focus(of(to)));
+            } else if focused != self.open() {
+                ui.memory_mut(|m| m.request_focus(of(self.open())));
+            }
+        }
+        let (mut act, mut swap) = (None, None);
+        let open = self.open();
+        let pointer = ui.input(|i| i.pointer.interact_pos());
+        // (the one that is pulled is above the others)
+        let pulled = self.pulled.map(|(id, ..)| id);
+        let (above, rest): (Vec<_>, Vec<_>) =
+            (plan.iter()).partition(|(n, ..)| Some(self.all[*n].id) == pulled);
+        for (n, x, width) in rest.into_iter().chain(above).copied() {
+            let tab = self.all[n].clone();
+            let at = Rect::from_min_size(
+                pos2(place.left() + x, place.top()),
+                vec2(width, place.height()),
+            );
+            let sense = match tab.id == open {
+                true => Sense::click_and_drag(),
+                false => Sense::CLICK | Sense::DRAG,
+            };
+            let item = ui.interact(at, of(tab.id), sense);
+            let mut shape = Rect::from_center_size(at.center(), vec2(width, BUTTON));
+            if item.clicked() || item.drag_started_by(PointerButton::Primary) {
+                self.choose(tab.id);
+            }
+            if let Some(now) = pointer.filter(|_| item.dragged_by(PointerButton::Primary)) {
+                let pressed = ui.input(|i| i.pointer.press_origin()).unwrap_or(now);
+                let (_, grabbed) = *self.pulled.get_or_insert((tab.id, pressed.x - at.left()));
+                let to = place.left()..=(place.right() - width).max(place.left());
+                let left = (now.x - grabbed).clamp(*to.start(), *to.end());
+                shape = shape.translate(vec2(left - shape.left(), 0.0));
+                // (it takes the place that its middle is on)
+                let middle = shape.center().x - place.left();
+                let over = plan
+                    .iter()
+                    .find(|(_, x, wide)| (*x..x + wide).contains(&middle));
+                let range = self.range(&tab);
+                swap = over
+                    .filter(|(to, ..)| *to != n && range.contains(to))
+                    .map(|(to, ..)| (n, *to));
+                let _ = item
+                    .clone()
+                    .on_hover_and_drag_cursor(egui::CursorIcon::Grabbing);
+            } else if pulled == Some(tab.id) {
+                self.pulled = None;
+            }
+            act = self
+                .tab(ui, &item, shape, &tab, tab.id == open)
+                .map(|act| (n, act))
+                .or(act);
+            if item.middle_clicked() && !tab.is_pinned {
+                act = Some((n, Act::Close));
+            }
+            let commands = self.commands(n, false);
+            act = menu::context(&item, &commands).map(|act| (n, act)).or(act);
+            if self.pulled.is_none() {
+                item.tip(&tab.name);
+            }
+        }
+        if let Some((from, to)) = swap {
+            self.move_to(from, to);
+            ui.ctx().request_repaint();
+        }
+        if let Some((n, act)) = act {
+            self.run(n, act);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// Returns what its button does.
+    fn tab(&self, ui: &Ui, item: &Response, shape: Rect, tab: &Tab, is_open: bool) -> Option<Act> {
+        let (painter, visuals) = (ui.painter(), ui.visuals());
+        let round = style::round(ui.ctx(), 8.0);
+        if is_open {
+            // (a surface with an outline all around: C2)
+            style::chip(painter, visuals, shape, round);
+        } else {
+            let part = if item.hovered() { 0.14 } else { 0.05 };
+            painter.add(raised(painter, visuals, shape, round, part));
+        }
+        if item.has_focus() {
+            painter.rect_stroke(shape, round, style::ring(visuals), StrokeKind::Inside);
+        }
+        let label = match (tab.is_pinned, tab.is_changed) {
+            (false, false) => tab.name.clone(),
+            (true, false) => format!("{}, pinned", tab.name),
+            (false, true) => format!("{}, not saved", tab.name),
+            (true, true) => format!("{}, pinned, not saved", tab.name),
+        };
+        item.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, &label));
+        // (its name can always be read: C3)
+        let color = visuals.text_color();
+        let slot = |x: f32, width: f32| {
+            Rect::from_min_size(pos2(x, shape.top()), vec2(width, shape.height()))
+        };
+        if tab.is_pinned && self.only_icons {
+            let icon = tab.icon.unwrap_or(icon::PIN);
+            icon.paint(painter, shape, 18.0, color);
+            return None;
+        }
+        let mut left = shape.left() + 10.0;
+        let icon = if tab.is_pinned {
+            Some(icon::PIN)
+        } else {
+            tab.icon
+        };
+        if let Some(icon) = icon {
+            icon.paint(
+                painter,
+                slot(left, 16.0),
+                16.0,
+                if is_open { color } else { dim(visuals) },
+            );
+            left += 16.0 + 7.0;
+        }
+        let mut right = shape.right() - 10.0;
+        let mut act = None;
+        if !tab.is_pinned {
+            // (always there, and not only under the pointer: T1)
+            let hit = slot(shape.right() - CLOSE - 1.0, CLOSE);
+            act = close(ui, item.id, hit, &tab.name).then_some(Act::Close);
+            right = hit.left() - 2.0;
+        }
+        if tab.is_changed {
+            painter.circle_filled(
+                pos2(right - 5.0, shape.center().y),
+                4.0,
+                style::accent(visuals),
+            );
+            right -= 14.0;
+        }
+        let name = short(ui, &tab.name, right - left);
+        let at = Align2::LEFT_CENTER.anchor_size(pos2(left, shape.center().y), name.size());
+        painter.galley(at.min, name, color);
+        act
+    }
+
+    /// Returns whether somebody wants a new tab.
+    fn overview(&mut self, ui: &mut Ui, has_new: bool) -> bool {
+        const MARGIN: f32 = 16.0;
+        const GAP: f32 = 16.0;
+        let mut wants_new = false;
+        let whole = ui.max_rect().shrink2(vec2(MARGIN, 12.0));
+        let mut inside = ui.new_child(UiBuilder::new().max_rect(whole).id_salt("overview"));
+        let ui = &mut inside;
+        let is_escape = !Popup::is_any_open(ui.ctx())
+            && self.search.is_empty()
+            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+        let mut ends = is_escape;
+        ui.horizontal(|ui| {
+            let field = Field::search("Search the tabs", &mut self.search);
+            let item = field.width(280.0).show(ui);
+            if std::mem::take(&mut self.is_new) {
+                item.request_focus();
+            }
+            ends |= item.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            ui.add_space(8.0);
+            if has_new {
+                wants_new = Button::new("New tab").icon(icon::ADD).show(ui);
+            }
+        });
+        ui.add_space(10.0);
+        let part = self.search.to_lowercase();
+        let has_part = |n: &usize| self.all[*n].name.to_lowercase().contains(&part);
+        let shown: Vec<usize> = (0..self.all.len()).filter(has_part).collect();
+        if ends && !is_escape {
+            // (Enter opens the first one that was found)
+            match shown.first() {
+                Some(n) if !part.is_empty() => self.choose(self.all[*n].id),
+                _ => {}
+            }
+            return wants_new;
+        }
+        if is_escape {
+            self.is_overview = false;
+            let button = header::button_id("overview");
+            ui.memory_mut(|m| m.request_focus(button));
+            return false;
+        }
+        if shown.is_empty() {
+            crate::parts::empty(ui, icon::SEARCH, "No tab is called like that", "", None);
+            return wants_new;
+        }
+        let mut act = None;
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            // The pictures grow to fill the width. (T7)
+            let room = ui.available_width() - 4.0;
+            let across = (((room + GAP) / (PICTURE + GAP)) as usize).max(1);
+            let width = ((room + GAP) / across as f32 - GAP).min(1.6 * PICTURE);
+            ui.spacing_mut().item_spacing = Vec2::splat(GAP);
+            for line in shown.chunks(across) {
+                let size = vec2(room, width * 0.62 + BELOW);
+                let (_, rect) = ui.allocate_space(size);
+                for (n, tab) in line.iter().enumerate() {
+                    let corner = rect.min + vec2(2.0 + n as f32 * (width + GAP), 2.0);
+                    let at = Rect::from_min_size(corner, vec2(width, size.y));
+                    act = self.picture(ui, at, *tab).map(|act| (*tab, act)).or(act);
+                }
+            }
+        });
+        match act {
+            Some((n, None)) => self.choose(self.all[n].id),
+            Some((n, Some(act))) => self.run(n, act),
+            None => {}
+        }
+        wants_new
+    }
+
+    /// A tab in the overview. Returns what to do with it, or nothing to open it.
+    fn picture(&self, ui: &mut Ui, rect: Rect, n: usize) -> Option<Option<Act>> {
+        let (tab, is_open) = (&self.all[n], self.all[n].id == self.now);
+        let id = Id::unique(("kit-overview", tab.id));
+        let item = ui.interact(rect, id, Sense::click());
+        let label = if tab.is_pinned {
+            format!("{}, pinned", tab.name)
+        } else {
+            tab.name.clone()
+        };
+        item.widget_info(|| WidgetInfo::selected(Role::ListItem, true, is_open, &label));
+        let (painter, visuals) = (ui.painter(), ui.visuals());
+        let round = style::round(ui.ctx(), 12.0);
+        if is_open {
+            style::chosen(painter, visuals, rect, round);
+        } else {
+            let part = if item.hovered() { 0.14 } else { 0.06 };
+            painter.add(raised(painter, visuals, rect, round, part));
+            painter.rect_stroke(rect, round, style::rim(visuals), StrokeKind::Inside);
+        }
+        let mut view = rect.shrink(6.0);
+        view.max.y = rect.bottom() - BELOW;
+        let inner = style::round(ui.ctx(), 7.0);
+        style::window(painter, visuals, view, inner);
+        let now = look(ui.ctx());
+        match self.seen.get(&tab.id).filter(|seen| seen.look == now) {
+            Some(seen) => paint_seen(ui, seen, view.shrink(1.0)),
+            None => {
+                let icon = tab.icon.unwrap_or(icon::FILE);
+                icon.paint(painter, view, 48.0, style::mark(visuals, 0.4));
+            }
+        }
+        let edge = Stroke::new(1.0, veil(visuals, 0.2));
+        painter.rect_stroke(view, inner, edge, StrokeKind::Inside);
+        let row = Rect::from_min_max(
+            pos2(rect.left() + 6.0, view.bottom()),
+            rect.max - vec2(6.0, 0.0),
+        );
+        let mut act = None;
+        let mut right = row.right();
+        // (both are in the right-click menu too, for the keyboard)
+        if !tab.is_pinned && self.all.len() > 1 {
+            let hit = Rect::from_min_max(pos2(right - 32.0, row.top()), pos2(right, row.bottom()));
+            act = close(ui, id, hit, &tab.name).then_some(Some(Act::Close));
+            right = hit.left();
+        }
+        let hit = Rect::from_min_max(pos2(right - 32.0, row.top()), pos2(right, row.bottom()));
+        let name = if tab.is_pinned { "Unpin" } else { "Pin" };
+        let icon = if tab.is_pinned {
+            icon::PINNED
+        } else {
+            icon::PIN
+        };
+        if small(
+            ui,
+            id.with("pin"),
+            hit,
+            icon,
+            &format!("{name} {}", tab.name),
+            name,
+        ) {
+            act = Some(Some(Act::Pin));
+        }
+        let mut left = row.left() + 6.0;
+        if let Some(icon) = tab.icon {
+            let slot = Rect::from_min_size(pos2(left, row.top()), vec2(18.0, row.height()));
+            icon.paint(painter, slot, 17.0, visuals.text_color());
+            left += 25.0;
+        }
+        let words = short(ui, &tab.name, hit.left() - 4.0 - left);
+        let at = Align2::LEFT_CENTER.anchor_size(pos2(left, row.center().y), words.size());
+        painter.galley(at.min, words, visuals.text_color());
+        if item.has_focus() {
+            let round = style::round(ui.ctx(), 14.0);
+            let ring = style::ring(visuals);
+            painter.rect_stroke(rect.expand(2.0), round, ring, StrokeKind::Inside);
+        }
+        if item.has_focus() && !tab.is_pinned && ui.input(|i| i.key_pressed(Key::Delete)) {
+            act = Some(Some(Act::Close));
+        }
+        act = act.or(menu::context(&item, &self.commands(n, false)).map(Some));
+        act.or(item.clicked().then_some(None))
+    }
+}
+
+/// What was in a tab, but smaller, in the upper left corner of `view`.
+fn paint_seen(ui: &Ui, seen: &Seen, view: Rect) {
+    let size = seen.place.size().max(Vec2::splat(1.0));
+    let scale = (view.width() / size.x).max(view.height() / size.y);
+    let from = seen.place.min.to_vec2() * scale;
+    let to_view = TSTransform::new(view.min.to_vec2() - from, scale);
+    let view = view.intersect(ui.clip_rect());
+    for ClippedShape {
+        clip_rect, shape, ..
+    } in seen.shapes.iter()
+    {
+        let clip = (to_view * *clip_rect).intersect(view);
+        if clip.is_positive() {
+            let mut shape = shape.clone();
+            shape.transform(to_view);
+            ui.painter().with_clip_rect(clip).add(shape);
+        }
+    }
+}
+
+fn close(ui: &Ui, id: Id, hit: Rect, name: &str) -> bool {
+    small(
+        ui,
+        id.with("close"),
+        hit,
+        icon::CLOSE,
+        &format!("Close {name}"),
+        "Close",
+    )
+}
+
+/// A small button in something that can be clicked too. The keyboard has other ways for what it does.
+fn small(ui: &Ui, id: Id, hit: Rect, icon: Icon, name: &str, tip: &str) -> bool {
+    let item = ui.interact(hit, id, Sense::CLICK);
+    item.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    let (painter, visuals) = (ui.painter(), ui.visuals());
+    let shape = Rect::from_center_size(hit.center(), Vec2::splat(22.0));
+    if item.hovered() {
+        let part = if item.is_pointer_button_down_on() {
+            0.34
+        } else {
+            0.22
+        };
+        painter.add(raised(
+            painter,
+            visuals,
+            shape,
+            style::round(ui.ctx(), 11.0),
+            part,
+        ));
+    }
+    icon.paint(painter, shape, 13.0, visuals.text_color());
+    let is_clicked = item.clicked();
+    item.tip(tip);
+    is_clicked
+}
+
+impl<T> Tabs<T> {
+    /// A window has at least one tab.
+    pub fn new(name: impl Into<String>, page: T) -> Self {
+        let mut tabs = Self {
+            strip: Strip::default(),
+            pages: HashMap::new(),
+            copy: None,
+        };
+        tabs.open(name, page);
+        (tabs.strip.now, tabs.strip.next) = (tabs.strip.open(), None);
+        tabs
+    }
+
+    /// Tabs can be duplicated, and `copy` does that with what is in one.
+    pub fn copies(mut self, copy: fn(&T) -> T) -> Self {
+        (self.copy, self.strip.can_copy) = (Some(copy), true);
+        self
+    }
+
+    /// The icons of the tabs differ, such as those of websites, so a pinned tab only needs that. (T10)
+    pub fn only_icons(mut self) -> Self {
+        self.strip.only_icons = true;
+        self
+    }
+
+    /// Open a new tab at the end and go there.
+    pub fn open(&mut self, name: impl Into<String>, page: T) {
+        let strip = &mut self.strip;
+        strip.last_id += 1;
+        let id = strip.last_id;
+        strip.all.push(Tab {
+            id,
+            name: name.into(),
+            icon: None,
+            is_pinned: false,
+            is_changed: false,
+        });
+        self.pages.insert(id, page);
+        strip.choose(id);
+        // What can't be opened again is gone for good.
+        let old = strip.closed.len().saturating_sub(CLOSED);
+        for (_, tab) in strip.closed.drain(..old) {
+            self.pages.remove(&tab.id);
+        }
+    }
+
+    /// The name of the open tab.
+    pub fn name(&self) -> &str {
+        &self.strip.all[self.strip.at()].name
+    }
+
+    pub fn set_name(&mut self, name: impl Into<String>) {
+        let at = self.strip.at();
+        self.strip.all[at].name = name.into();
+    }
+
+    pub fn set_icon(&mut self, icon: Icon) {
+        let at = self.strip.at();
+        self.strip.all[at].icon = Some(icon);
+    }
+
+    /// There is something in the open tab that isn't saved. The tab shows that, and it doesn't close
+    /// before the app has asked, see [`Tabs::asks`].
+    pub fn set_changed(&mut self, is_changed: bool) {
+        let at = self.strip.at();
+        self.strip.all[at].is_changed = is_changed;
+    }
+
+    /// Whether the open tab is pinned. Then an app opens another page in a new tab. (T9)
+    pub fn is_pinned(&self) -> bool {
+        self.strip.all[self.strip.at()].is_pinned
+    }
+
+    /// Only the tabs know how to copy what is in one, and not the row of them.
+    fn fill_copy(&mut self) {
+        if let Some((new, from)) = self.strip.copied.take()
+            && let (Some(copy), Some(page)) = (self.copy, self.pages.get(&from))
+        {
+            let page = copy(page);
+            self.pages.insert(new, page);
+        }
+    }
+
+    /// What is in the open tab.
+    pub fn page(&self) -> &T {
+        let id = self.strip.open();
+        // (a new copy may not be there yet)
+        let of = |id: u64| match self.strip.copied {
+            Some((new, from)) if new == id => from,
+            _ => id,
+        };
+        self.pages.get(&of(id)).expect("each tab has a page")
+    }
+
+    pub fn page_mut(&mut self) -> &mut T {
+        self.fill_copy();
+        self.pages
+            .get_mut(&self.strip.open())
+            .expect("each tab has a page")
+    }
+
+    /// Each tab in its order: its name, whether it is pinned, and what is in it. An app saves the
+    /// pinned ones, so that they are there after a restart. (T8)
+    pub fn iter(&self) -> impl Iterator<Item = (&str, bool, &T)> {
+        let all = self.strip.all.iter();
+        all.filter_map(|tab| Some((tab.name.as_str(), tab.is_pinned, self.pages.get(&tab.id)?)))
+    }
+
+    pub fn len(&self) -> usize {
+        self.strip.len()
+    }
+
+    /// There always is one.
+    pub fn is_empty(&self) -> bool {
+        false
+    }
+
+    /// The commands for the main menu, such as in a group "Tabs". (T2, T3) `to` makes one of the
+    /// app's own commands from each.
+    pub fn menu<C>(&self, to: impl Fn(Act) -> C) -> Vec<Item<C>> {
+        let all = self.strip.commands(self.strip.at(), true).into_iter();
+        all.map(|item| match item {
+            Item::Command(command) => Item::Command(command.map(&to)),
+            _ => Item::Line,
+        })
+        .collect()
+    }
+
+    /// Do that with the open tab.
+    pub fn run(&mut self, act: Act) {
+        self.strip.run(self.strip.at(), act);
+    }
+
+    /// Whether somebody wants to close the open tab although it isn't saved. The app asks then, and
+    /// calls [`Tabs::answer`].
+    pub fn asks(&self) -> bool {
+        self.strip.asks == Some(self.strip.open())
+    }
+
+    /// Close it, or keep it open.
+    pub fn answer(&mut self, closes: bool) {
+        if let Some(n) = self.strip.asks.take().and_then(|id| self.strip.place(id))
+            && closes
+        {
+            self.strip.close(n, true);
+        }
+    }
+
+    /// The open tab, or the overview of all of them. It fills what is left of the window. `new` is
+    /// the command for a new tab. Returns that, or what `add` returns.
+    pub fn show<C>(
+        &mut self,
+        ui: &mut Ui,
+        new: Option<C>,
+        add: impl FnOnce(&mut Ui, &mut T) -> Option<C>,
+    ) -> Option<C> {
+        self.fill_copy();
+        let panel = CentralPanel::default().frame(Frame::NONE);
+        let shown = panel.show(ui, |ui| {
+            if self.strip.is_overview && !self.strip.needs_picture {
+                let wants_new = self.strip.overview(ui, new.is_some());
+                return new.filter(|_| wants_new);
+            }
+            // (the next one opens after this frame, when there is a picture of this one)
+            let id = self.strip.now;
+            let layer = ui.layer_id();
+            let count = || ui.ctx().graphics_mut(|all| all.entry(layer).next_idx().0);
+            let from = count();
+            let place = ui.max_rect();
+            let chosen = self.pages.get_mut(&id).and_then(|page| {
+                let mut ui = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("tab", id)));
+                add(&mut ui, page)
+            });
+            if self.strip.next.is_some() || self.strip.needs_picture {
+                let shapes = ui.ctx().graphics(|all| {
+                    let all = all
+                        .get(layer)
+                        .map(|all| all.all_entries().skip(from).cloned());
+                    all.map_or_else(|| Arc::from([]), Iterator::collect)
+                });
+                let look = look(ui.ctx());
+                let seen = Seen {
+                    shapes,
+                    place,
+                    look,
+                };
+                self.strip.seen.insert(id, seen);
+                self.strip.now = self.strip.open();
+                (self.strip.next, self.strip.needs_picture) = (None, false);
+                ui.ctx().request_repaint();
+            }
+            chosen
+        });
+        shown.inner
+    }
+}

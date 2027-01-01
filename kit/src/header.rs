@@ -7,7 +7,9 @@ use crate::frame::{self, CONTROL, Side};
 use crate::icon::{self, Icon};
 use crate::look::{MenuPlace, look};
 use crate::menu::{self, Command, Item};
+use crate::search::Search;
 use crate::style::{self, dim, off, raised, ring};
+use crate::tabs::{self, Strip, Tabs};
 use crate::tip::Tip;
 use egui::{
     Align2, Frame, Id, Panel, Popup, Rect, Response, Role, Sense, StrokeKind, TextStyle, Ui,
@@ -30,7 +32,12 @@ pub(crate) const MENU_BAR: f32 = 32.0;
 
 pub struct Header<'a, C> {
     title: &'a str,
+    sidebar: Option<Command<C>>,
+    search: Option<(Command<C>, &'a str, &'a mut Search)>,
     nav: Vec<Command<C>>,
+    tabs: Option<&'a mut Strip>,
+    new_tab: Option<Command<C>>,
+    pages: Vec<Command<C>>,
     actions: Vec<Command<C>>,
     menu: &'a [Item<C>],
 }
@@ -38,13 +45,31 @@ pub struct Header<'a, C> {
 /// A part of the bar, with its place.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Part {
+    Sidebar,
+    Search,
     /// Back, forward or up.
     Nav(usize),
     Title,
     Grab,
     Action(usize),
+    NewTab,
+    /// The button with the number of tabs.
+    Overview,
     Menu,
     Controls,
+}
+
+/// What an app has in its bar.
+#[derive(Clone, Copy, Default)]
+struct Has<'a> {
+    sidebar: bool,
+    search: bool,
+    /// Which of those buttons is the one for forward.
+    nav: &'a [bool],
+    tabs: bool,
+    new_tab: bool,
+    actions: &'a [f32],
+    menu: bool,
 }
 
 /// Where everything is in a bar of this width, and which parts went to the main menu.
@@ -53,44 +78,60 @@ struct Plan {
     moved: Vec<Part>,
 }
 
-/// `nav` says which of those buttons is the one for forward, the only one that may leave. `edge` is
-/// beside the window buttons.
-fn plan(width: f32, nav: &[bool], actions: &[f32], side: Side, edge: f32, has_menu: bool) -> Plan {
+/// `edge` is beside the window buttons.
+fn plan(width: f32, has: Has, side: Side, edge: f32) -> Plan {
+    let Has { nav, actions, .. } = has;
     let sum = |widths: &[f32]| widths.iter().map(|width| width + GAP).sum::<f32>();
-    let fixed = |nav: usize| {
+    let of = |part: Part, is_there: bool| is_there.then_some(part);
+    let first = [of(Part::Sidebar, has.sidebar), of(Part::Search, has.search)];
+    let first: Vec<Part> = first.into_iter().flatten().collect();
+    let mut nav_now: Vec<Part> = (0..nav.len()).map(Part::Nav).collect();
+    let mut last: Vec<Part> = [
+        of(Part::NewTab, has.new_tab),
+        of(Part::Overview, has.tabs),
+        of(Part::Menu, has.menu),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let fixed = |buttons: usize| {
         // (a margin at the one end, the window buttons at the other)
-        let menu = if has_menu { BUTTON + GAP } else { 0.0 };
-        MARGIN + nav as f32 * (BUTTON + GAP) + GRAB + GAP + menu + 3.0 * CONTROL + GAP + edge
+        MARGIN + buttons as f32 * (BUTTON + GAP) + GRAB + GAP + 3.0 * CONTROL + GAP + edge
     };
-    let room = width - fixed(nav.len());
-    // Actions leave before the title gets even narrower, the last one first.
-    let fits = |count: &usize| sum(&actions[..*count]) + TITLE <= room;
-    let shown = (0..=actions.len()).rev().find(fits);
-    let mut moved: Vec<Part> = (shown.unwrap_or(0)..actions.len())
-        .map(Part::Action)
-        .collect();
-    let mut start: Vec<Part> = (0..nav.len()).map(Part::Nav).collect();
-    if shown.is_none() {
-        let leaves = |part: &Part| matches!(part, Part::Nav(n) if nav[*n]);
-        moved.extend(start.extract_if(.., |part| leaves(part)));
+    let room = width - fixed(first.len() + nav.len() + last.len());
+    // Actions leave before the title gets even narrower, or before there is only room for one tab.
+    // The last one goes first. (H14)
+    let least = if has.tabs {
+        2.0 * tabs::LEAST + tabs::APART
+    } else {
+        TITLE
+    };
+    let fits = |count: &usize| sum(&actions[..*count]) + least <= room;
+    let shown = (0..=actions.len()).rev().find(fits).unwrap_or(0);
+    let mut moved: Vec<Part> = (shown..actions.len()).map(Part::Action).collect();
+    if shown == 0 && room < TITLE {
+        let leaves = |part: &mut Part| match part {
+            Part::Nav(n) => nav[*n],
+            part => *part == Part::NewTab,
+        };
+        moved.extend(last.extract_if(.., leaves));
+        moved.extend(nav_now.extract_if(.., leaves));
     }
-    let shown = shown.unwrap_or(0);
-    let room = width - fixed(start.len()) - sum(&actions[..shown]);
+    let room = width - fixed(first.len() + nav_now.len() + last.len()) - sum(&actions[..shown]);
     let size = |part: &Part| match part {
-        Part::Nav(_) | Part::Menu => BUTTON,
         Part::Title => room.max(0.0),
         Part::Grab => GRAB,
         Part::Action(n) => actions[*n],
         Part::Controls => 3.0 * CONTROL,
+        _ => BUTTON,
     };
     let middle = (0..shown).map(Part::Action);
-    let menu = has_menu.then_some(Part::Menu);
     let (order, from): (Vec<Part>, f32) = match side {
         Side::Right => (
-            (start.into_iter())
+            (first.into_iter().chain(nav_now))
                 .chain([Part::Title, Part::Grab])
                 .chain(middle)
-                .chain(menu)
+                .chain(last)
                 .chain([Part::Controls])
                 .collect(),
             MARGIN,
@@ -99,10 +140,11 @@ fn plan(width: f32, nav: &[bool], actions: &[f32], side: Side, edge: f32, has_me
         Side::Left => (
             [Part::Controls]
                 .into_iter()
-                .chain(menu)
+                .chain(last.into_iter().rev())
                 .chain(middle.rev())
                 .chain([Part::Title, Part::Grab])
-                .chain(start)
+                .chain(nav_now)
+                .chain(first.into_iter().rev())
                 .collect(),
             edge,
         ),
@@ -125,10 +167,43 @@ impl<'a, C: Clone> Header<'a, C> {
     pub fn new(title: &'a str, menu: &'a [Item<C>]) -> Self {
         Self {
             title,
+            sidebar: None,
+            search: None,
             nav: Vec::new(),
+            tabs: None,
+            new_tab: None,
+            pages: Vec::new(),
             actions: Vec::new(),
             menu,
         }
+    }
+
+    /// The button that opens and closes the [`crate::sidebar::Sidebar`], with [`icon::SIDEBAR`].
+    pub fn sidebar(mut self, button: Command<C>) -> Self {
+        self.sidebar = Some(button);
+        self
+    }
+
+    /// The button for the search of the whole app, which becomes a text field. (L1, L5) `button` is
+    /// the command "Search everything" with Ctrl+K, which calls [`Search::open`]. `hint` says what
+    /// it finds, such as "Search all settings".
+    pub fn search(mut self, button: Command<C>, hint: &'a str, search: &'a mut Search) -> Self {
+        self.search = Some((button, hint, search));
+        self
+    }
+
+    /// Tabs in the place of the title, and the button with their number. (T7) `new` is the command
+    /// for a new tab, usually with Ctrl+T. With only one tab, its name is the title.
+    pub fn tabs<T>(mut self, tabs: &'a mut Tabs<T>, new: Option<Command<C>>) -> Self {
+        (self.tabs, self.new_tab) = (Some(&mut tabs.strip), new);
+        self
+    }
+
+    /// The pages of an app that has only a few, in the place of the title. Each is a
+    /// [`Command::one_of`]. In a narrow window, they are a button with the name of the open page. (H14)
+    pub fn pages(mut self, pages: impl IntoIterator<Item = Command<C>>) -> Self {
+        self.pages = pages.into_iter().collect();
+        self
     }
 
     /// Back, forward and up, each with its icon. In a very narrow window, the one with
@@ -145,7 +220,7 @@ impl<'a, C: Clone> Header<'a, C> {
     }
 
     /// Returns what was clicked, or chosen in the main menu, or whose keys were pressed.
-    pub fn show(self, ui: &mut Ui) -> Option<C> {
+    pub fn show(mut self, ui: &mut Ui) -> Option<C> {
         let panel = Panel::top("kit-header")
             .exact_size(HEIGHT)
             .show_separator_line(false)
@@ -170,12 +245,17 @@ impl<'a, C: Clone> Header<'a, C> {
             });
             chosen = chosen.or(row.inner);
         }
-        let buttons = self.nav.iter().chain(&self.actions);
+        let (nav, search) = (
+            self.nav.iter(),
+            self.search.as_ref().map(|(button, ..)| button),
+        );
+        let more = (self.sidebar.iter()).chain(search).chain(&self.new_tab);
+        let buttons = nav.chain(more).chain(&self.pages).chain(&self.actions);
         chosen.or_else(|| menu::shortcuts(ui.ctx(), self.menu, buttons))
     }
 
     /// `rest` is what isn't in the menu bar: all of the menu if that is a button.
-    fn bar(&self, ui: &mut Ui, is_button: bool, rest: &[Item<C>]) -> Option<C> {
+    fn bar(&mut self, ui: &mut Ui, is_button: bool, rest: &[Item<C>]) -> Option<C> {
         let bar = ui.max_rect();
         let visuals = ui.visuals().clone();
         let corner = frame::corner(ui.ctx()).min(HEIGHT / 2.0) as u8;
@@ -216,7 +296,25 @@ impl<'a, C: Clone> Header<'a, C> {
         } else {
             EDGE
         };
-        let plan = |has_menu| plan(bar.width(), &nav, &widths, look.side, edge, has_menu);
+        if self
+            .search
+            .as_ref()
+            .is_some_and(|(_, _, search)| search.is_open())
+        {
+            return self.searching(ui, &free, look.side, edge);
+        }
+        let plan = |menu| {
+            let has = Has {
+                sidebar: self.sidebar.is_some(),
+                search: self.search.is_some(),
+                nav: &nav,
+                tabs: self.tabs.is_some(),
+                new_tab: self.new_tab.is_some(),
+                actions: &widths,
+                menu,
+            };
+            plan(bar.width(), has, look.side, edge)
+        };
         let mut plan_now = plan(is_button || !rest.is_empty());
         if !plan_now.moved.is_empty() {
             plan_now = plan(true);
@@ -233,8 +331,32 @@ impl<'a, C: Clone> Header<'a, C> {
             let item = match part {
                 Part::Grab => continue,
                 Part::Title => {
-                    self.title(ui, place);
+                    if let Some(tabs) = self.tabs.as_mut().filter(|tabs| tabs.len() > 1) {
+                        tabs.show(ui, place);
+                    } else if let Some(tabs) = &mut self.tabs {
+                        // A single tab looks and works like a title. (H10, H11)
+                        let id = Id::unique("kit-title-tab");
+                        let item = ui.interact(place, id, Sense::CLICK | Sense::DRAG);
+                        frame::grab_area(&item);
+                        tabs.title_menu(&item);
+                        self.title(ui, place);
+                    } else if !self.pages.is_empty() {
+                        chosen = chosen.or(self.switcher(ui, place));
+                    } else {
+                        self.title(ui, place);
+                    }
                     continue;
+                }
+                Part::Overview => {
+                    let Some(tabs) = &mut self.tabs else { continue };
+                    let item = button(ui, place, shape, "overview", None, "", true);
+                    count(ui, shape, tabs.len());
+                    let name = format!("All tabs ({})", tabs.len());
+                    item.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+                    if item.clicked() {
+                        tabs.toggle_overview();
+                    }
+                    item.tip(name)
                 }
                 Part::Controls => {
                     items.extend(frame::controls(ui, place, look.side));
@@ -260,12 +382,21 @@ impl<'a, C: Clone> Header<'a, C> {
                     };
                     item.tip(tip)
                 }
-                Part::Nav(n) | Part::Action(n) => {
-                    let (command, name) = match part {
-                        Part::Nav(_) => (&self.nav[*n], ""),
-                        _ => (&self.actions[*n], self.actions[*n].name.as_str()),
+                _ => {
+                    let Some(command) = self.command(part) else {
+                        continue;
                     };
-                    let (can_run, id) = (command.can_run(), (name.is_empty(), *n));
+                    let (name, kind, n) = match part {
+                        Part::Action(n) => (command.name.as_str(), "action", *n),
+                        Part::Nav(n) => ("", "nav", *n),
+                        Part::Sidebar => ("", "start", 0),
+                        Part::Search => ("", "search", 0),
+                        _ => ("", "new tab", 0),
+                    };
+                    let (can_run, id) = (command.can_run(), (kind, n));
+                    if !name.is_empty() {
+                        on(ui, shape, command);
+                    }
                     let item = button(ui, place, shape, id, command.icon, name, can_run);
                     item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &command.name));
                     if item.clicked() && can_run {
@@ -279,6 +410,179 @@ impl<'a, C: Clone> Header<'a, C> {
         }
         frame::window_menu(&free, &items);
         chosen
+    }
+
+    fn command(&self, part: &Part) -> Option<&Command<C>> {
+        match part {
+            Part::Sidebar => self.sidebar.as_ref(),
+            Part::Search => self.search.as_ref().map(|(button, ..)| button),
+            Part::Nav(n) => self.nav.get(*n),
+            Part::Action(n) => self.actions.get(*n),
+            Part::NewTab => self.new_tab.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// While people search, the field takes the room of everything but the grab area and the window
+    /// buttons. The magnifying glass stays where it was. (L5)
+    fn searching(&mut self, ui: &mut Ui, free: &Response, side: Side, edge: f32) -> Option<C> {
+        let bar = ui.max_rect();
+        let place = |from: f32, width: f32| {
+            let left = match side {
+                Side::Right => bar.left() + from,
+                Side::Left => bar.right() - from - width,
+            };
+            Rect::from_min_size(pos2(left, bar.top()), vec2(width, bar.height()))
+        };
+        let end = bar.width() - edge - 3.0 * CONTROL;
+        let mut from = MARGIN;
+        let (mut chosen, mut items) = (None, Vec::new());
+        let (_, hint, search) = self.search.as_mut()?;
+        if side == Side::Left {
+            items = frame::controls(ui, place(end, 3.0 * CONTROL), side);
+        }
+        // The button before it stays. The results cover the sidebar, so it ends the search.
+        if let Some(sidebar) = &self.sidebar {
+            let place = place(from, BUTTON);
+            from += BUTTON + GAP;
+            let shape = Rect::from_center_size(place.center(), vec2(BUTTON, BUTTON));
+            let id = ("start", 0usize);
+            let item = button(ui, place, shape, id, sidebar.icon, "", true);
+            item.widget_info(|| WidgetInfo::labeled(Role::Button, true, &sidebar.name));
+            if item.clicked() {
+                chosen = Some(sidebar.id.clone());
+            }
+            frame::moves_window(&item);
+            items.push(item.tip(sidebar.about(ui.ctx())));
+        }
+        let glass = place(from, BUTTON);
+        icon::SEARCH.paint(ui.painter(), glass, 18.0, ui.visuals().text_color());
+        let start = from + BUTTON + GAP;
+        let field = place(start, (end - GRAB - GAP - start).max(0.0));
+        search.field(ui, field, hint);
+        if chosen.is_some() {
+            search.close(ui.ctx());
+        }
+        if side == Side::Right {
+            items.extend(frame::controls(ui, place(end, 3.0 * CONTROL), side));
+        }
+        frame::window_menu(free, &items);
+        chosen
+    }
+
+    /// The pages side by side, or one button for all of them if they have no room.
+    fn switcher(&self, ui: &mut Ui, place: Rect) -> Option<C> {
+        const PADDING: f32 = 12.0;
+        const ICON: f32 = 17.0 + 7.0;
+        let font = TextStyle::Button.resolve(ui.style());
+        let visuals = ui.visuals().clone();
+        let color = visuals.text_color();
+        let name = |page: &Command<C>| {
+            ui.painter()
+                .layout_no_wrap(page.name.clone(), font.clone(), color)
+        };
+        let width = |page: &Command<C>| {
+            let icon = page.icon.map_or(0.0, |_| ICON);
+            (name(page).size().x + icon + 2.0 * PADDING).ceil()
+        };
+        let widths: Vec<f32> = self.pages.iter().map(width).collect();
+        let all = widths.iter().map(|width| width + GAP).sum::<f32>() - GAP;
+        let paint = |rect: Rect, page: &Command<C>, room: f32| {
+            let mut x = rect.left() + PADDING;
+            if let Some(icon) = page.icon {
+                let slot = Rect::from_min_size(pos2(x, rect.top()), vec2(17.0, rect.height()));
+                icon.paint(ui.painter(), slot, 17.0, color);
+                x += ICON;
+            }
+            let mut job =
+                egui::text::LayoutJob::simple_singleline(page.name.clone(), font.clone(), color);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(room - (x - rect.left()));
+            let name = ui.painter().layout_job(job);
+            let at = Align2::LEFT_CENTER.anchor_size(pos2(x, rect.center().y), name.size());
+            ui.painter().galley(at.min, name, color);
+        };
+        let at = (self.pages.iter()).position(|page| page.checked == Some(true));
+        let shape = |from: f32, width: f32| {
+            let middle = pos2(place.left() + from + width / 2.0, place.center().y);
+            Rect::from_center_size(middle, vec2(width, BUTTON))
+        };
+        let round = style::round(ui.ctx(), 8.0);
+        if all > place.width() {
+            let page = self.pages.get(at.unwrap_or(0))?;
+            let widest = widths.iter().copied().fold(0.0, f32::max) + 20.0;
+            let shape = shape(0.0, widest.min(place.width()));
+            let item = button(
+                ui,
+                shape.with_min_y(place.top()),
+                shape,
+                "pages",
+                None,
+                "",
+                true,
+            );
+            item.widget_info(|| WidgetInfo {
+                current_text_value: Some(page.name.clone()),
+                ..WidgetInfo::labeled(Role::ComboBox, true, "Page")
+            });
+            paint(shape, page, shape.width() - 24.0);
+            let slot =
+                Rect::from_center_size(shape.right_center() - vec2(14.0, 0.0), vec2(14.0, 14.0));
+            icon::DOWN.paint(ui.painter(), slot, 13.0, color);
+            let items: Vec<Item<C>> = self.pages.iter().cloned().map(Item::Command).collect();
+            return menu::button(&item, false, &items);
+        }
+        // One stop for the Tab key, and the arrow keys go through them. (K5)
+        let id = Id::unique("kit-pages");
+        let now = (0..self.pages.len()).find(|n| ui.memory(|m| m.has_focus(id.with(*n))));
+        let mut to = None;
+        if let Some(now) = now {
+            let arrows = egui::EventFilter {
+                horizontal_arrows: true,
+                ..Default::default()
+            };
+            ui.memory_mut(|m| m.set_focus_lock_filter(id.with(now), arrows));
+            let pressed = |key| ui.input(|i| i.key_pressed(key) && !i.modifiers.any());
+            to = match (
+                pressed(egui::Key::ArrowLeft),
+                pressed(egui::Key::ArrowRight),
+            ) {
+                (true, false) => now.checked_sub(1),
+                (false, true) => Some(now + 1).filter(|to| *to < self.pages.len()),
+                _ => None,
+            };
+            if let Some(to) = to {
+                ui.memory_mut(|m| m.request_focus(id.with(to)));
+            }
+        }
+        let mut from = 0.0;
+        for (n, page) in self.pages.iter().enumerate() {
+            let shape = shape(from, widths[n]);
+            from += widths[n] + GAP;
+            let hit = Rect::from_x_y_ranges(shape.x_range(), place.y_range());
+            let sense = match n == now.or(at).unwrap_or(0) {
+                true => Sense::click_and_drag(),
+                false => Sense::CLICK | Sense::DRAG,
+            };
+            let item = ui.interact(hit, id.with(n), sense);
+            let is_open = at == Some(n);
+            item.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, &page.name));
+            let painter = ui.painter();
+            if is_open {
+                style::chip(painter, &visuals, shape, round);
+            } else if item.hovered() {
+                painter.add(raised(painter, &visuals, shape, round, 0.12));
+            }
+            if item.has_focus() {
+                painter.rect_stroke(shape, round, ring(&visuals), StrokeKind::Inside);
+            }
+            paint(shape, page, shape.width());
+            if item.clicked() {
+                to = Some(n);
+            }
+            frame::moves_window(&item);
+            item.tip(page.about(ui.ctx()));
+        }
+        to.map(|to| self.pages[to].id.clone())
     }
 
     fn title(&self, ui: &Ui, place: Rect) {
@@ -306,11 +610,7 @@ impl<'a, C: Clone> Header<'a, C> {
 
     /// What had no room in the bar is at the top. (H14)
     fn main_menu(&self, button: &Response, moved: &[Part], rest: &[Item<C>]) -> Option<C> {
-        let moved = moved.iter().filter_map(|part| match part {
-            Part::Nav(n) => Some(self.nav[*n].clone()),
-            Part::Action(n) => Some(self.actions[*n].clone()),
-            _ => None,
-        });
+        let moved = moved.iter().filter_map(|part| self.command(part).cloned());
         let mut items: Vec<Item<C>> = moved.map(Item::Command).collect();
         if !items.is_empty() && !rest.is_empty() {
             items.push(Item::Line);
@@ -319,6 +619,41 @@ impl<'a, C: Clone> Header<'a, C> {
         let is_right = look(&button.ctx).side == Side::Right;
         menu::button(button, is_right, &items)
     }
+}
+
+/// The number of tabs, in the shape of one. (T7)
+fn count(ui: &Ui, rect: Rect, count: usize) {
+    let (painter, visuals) = (ui.painter(), ui.visuals());
+    let shape = Rect::from_center_size(rect.center(), vec2(22.0, 19.0));
+    let edge = egui::Stroke::new(1.5, visuals.text_color());
+    painter.rect_stroke(shape, style::round(ui.ctx(), 5.0), edge, StrokeKind::Inside);
+    let (text, size) = match count {
+        0..=9 => (count.to_string(), 12.0),
+        10..=99 => (count.to_string(), 11.0),
+        _ => ("∞".to_owned(), 12.0),
+    };
+    let font = egui::FontId::proportional(size);
+    let middle = shape.center();
+    painter.text(
+        middle,
+        Align2::CENTER_CENTER,
+        text,
+        font,
+        visuals.text_color(),
+    );
+}
+
+/// A button for something that is on now has a surface. (C1)
+pub(crate) fn on<C>(ui: &Ui, rect: Rect, command: &Command<C>) {
+    if command.checked == Some(true) {
+        let round = style::round(ui.ctx(), 8.0);
+        style::chip(ui.painter(), ui.visuals(), rect, round);
+    }
+}
+
+/// How a button of the bar is known.
+pub(crate) fn button_id(id: impl std::hash::Hash + std::fmt::Debug) -> Id {
+    Id::unique(("kit-header-button", id))
 }
 
 /// A button of the bar. One that can't be used stays in its place and can still be reached with the
@@ -332,8 +667,7 @@ pub(crate) fn button(
     name: &str,
     can_run: bool,
 ) -> Response {
-    let id = Id::unique(("kit-header-button", id));
-    let item = ui.interact(place, id, Sense::click_and_drag());
+    let item = ui.interact(place, button_id(id), Sense::click_and_drag());
     let (painter, visuals) = (ui.painter(), ui.visuals());
     let is_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&item));
     let radius = style::round(ui.ctx(), 8.0);
@@ -377,7 +711,13 @@ mod tests {
             let mut shown = 0;
             for width in 360..1600 {
                 let width = width as f32;
-                let plan = plan(width, &nav, &actions, side, 0.0, true);
+                let has = Has {
+                    nav: &nav,
+                    actions: &actions,
+                    menu: true,
+                    ..Default::default()
+                };
+                let plan = plan(width, has, side, 0.0);
                 let mut end = 0.0;
                 for (part, x, size) in &plan.parts {
                     assert!(*x >= end, "{part:?} is covered at {width}");
@@ -416,7 +756,13 @@ mod tests {
     #[test]
     fn a_mirrored_bar_keeps_its_arrows_and_its_title_in_order() {
         let order = |side| {
-            let plan = plan(1000.0, &[false, true], &[100.0, 100.0], side, 0.0, true);
+            let has = Has {
+                nav: &[false, true],
+                actions: &[100.0, 100.0],
+                menu: true,
+                ..Default::default()
+            };
+            let plan = plan(1000.0, has, side, 0.0);
             plan.parts.iter().map(|part| part.0).collect::<Vec<_>>()
         };
         use Part::*;

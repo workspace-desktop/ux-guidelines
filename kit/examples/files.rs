@@ -1,24 +1,46 @@
-//! A file manager that only pretends, to try the parts of the kit: `cargo run --example files`.
-//! With `-- 480 360` after that, the window opens in the smallest size.
+//! A file manager that only pretends, to try how the parts of the kit work together: `cargo run
+//! --example files`. With `-- 480 360` after that, the window opens in the smallest size.
 
-use egui::{Align, Color32, Key, Modifiers, ScrollArea, Sense, Ui, vec2};
+use egui::{Align, Color32, Key, Modifiers, Ui, vec2};
+use std::collections::HashSet;
 use workspace_kit::bottom::{Bottom, focus_filter};
 use workspace_kit::header::Header;
 use workspace_kit::icon::{self, Icon};
 use workspace_kit::look::{self, MenuPlace, look, set_look};
-use workspace_kit::menu::{self, Command, Item};
+use workspace_kit::menu::{Command, Item};
+use workspace_kit::parts::{
+    Button, Column, Did, Folder, List, Order, Picked, Picture, Split, Thing, empty, heading,
+};
+use workspace_kit::search::{Found, Search};
+use workspace_kit::second::Second;
+use workspace_kit::sidebar::Sidebar;
+use workspace_kit::tabs::{Act, Tabs};
 use workspace_kit::{App, Side, eframe, egui, egui_phosphor::regular, style};
+
+/// The place of a file in [`Files::all`].
+type Id = usize;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Do {
     Back,
     Forward,
     Up,
+    Go(Id),
+    GoInTab(Id),
+    Show(Id),
+    NewTab,
+    Tab(Act),
+    Open,
     NewFolder,
+    Rename,
     Trash,
     /// Anything that only says that it would run.
     Say(&'static str),
+    Look(Layout),
+    Preview,
     Hidden,
+    Sidebar,
+    Search,
     Filter,
     Top,
     Bottom,
@@ -30,20 +52,62 @@ enum Do {
     Quit,
 }
 
-struct Files {
-    open: Vec<&'static str>,
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Layout {
+    Table,
+    Tree,
+    Tiles,
+}
+
+#[derive(Clone)]
+struct File {
+    name: String,
+    /// What it is in. Home is in itself.
+    parent: Id,
+    is_folder: bool,
+    size: u64,
+    /// How many days ago it was changed.
+    days: u32,
+    is_gone: bool,
+}
+
+/// What is in a tab.
+#[derive(Clone)]
+struct Page {
+    open: Vec<Id>,
     /// Which of them is shown.
     at: usize,
-    entries: Vec<String>,
-    chosen: Option<usize>,
-    shows_hidden: bool,
+    picked: Picked<Id>,
     filter: String,
-    /// To the top or to the bottom, in the next frame.
-    jump: Option<Align>,
+    unfolded: HashSet<Id>,
+}
+
+/// The app. What a page needs is apart from the tabs, so that it can be used while one is drawn.
+struct Window {
+    files: Files,
+    tabs: Tabs<Page>,
+    sidebar: Sidebar,
+    search: Search,
+}
+
+struct Files {
+    all: Vec<File>,
+    order: Order,
+    layout: Layout,
+    has_preview: bool,
+    preview: f32,
+    shows_hidden: bool,
     said: String,
 }
 
+const HOME: Id = 0;
 const NEEDS_FILE: &str = "Choose a file first";
+const COLUMNS: [Column; 4] = [
+    Column::new("Name", 0.0),
+    Column::new("Size", 90.0).at_end(),
+    Column::new("Kind", 110.0),
+    Column::new("Changed", 120.0),
+];
 
 const ACCENTS: [(&str, Color32); 5] = [
     ("Green accent", Color32::from_rgb(0x3a, 0x94, 0x4a)),
@@ -53,133 +117,424 @@ const ACCENTS: [(&str, Color32); 5] = [
     ("Orange accent", Color32::from_rgb(0xed, 0x5b, 0x00)),
 ];
 
-fn is_folder(name: &str) -> bool {
-    name.starts_with('.') || !name.contains('.')
+impl File {
+    /// What it is, in words and as an icon.
+    fn kind(&self) -> (&'static str, Icon) {
+        match self.name.rsplit_once('.') {
+            _ if self.is_folder => ("Folder", icon::FOLDER),
+            Some((_, "jpg")) => ("Picture", Icon(regular::IMAGE)),
+            Some((_, "flac")) => ("Music", Icon(regular::MUSIC_NOTES)),
+            Some((_, "ods")) => ("Table", Icon(regular::TABLE)),
+            Some((_, "pdf")) => ("PDF", Icon(regular::FILE_PDF)),
+            _ => ("Text", Icon(regular::FILE_TEXT)),
+        }
+    }
+
+    fn picture(&self, ui: &Ui) -> Picture {
+        match self.is_folder {
+            true => Picture::Folder(Folder::new(ui)),
+            false => Picture::Icon(self.kind().1, style::dim(ui.visuals())),
+        }
+    }
+
+    fn size(&self) -> String {
+        match self.size {
+            _ if self.is_folder => String::new(),
+            size @ 0..1000 => format!("{size} B"),
+            size @ 1000..1_000_000 => format!("{:.1} kB", size as f32 / 1e3),
+            size => format!("{:.1} MB", size as f32 / 1e6),
+        }
+    }
+
+    fn changed(&self) -> String {
+        match self.days {
+            0 => "Today".into(),
+            1 => "Yesterday".into(),
+            days => format!("{days} days ago"),
+        }
+    }
 }
 
-fn icon_of(name: &str) -> Icon {
-    match name.rsplit_once('.') {
-        _ if is_folder(name) => icon::FOLDER,
-        Some((_, "jpg")) => Icon(regular::IMAGE),
-        Some((_, "flac")) => Icon(regular::MUSIC_NOTES),
-        Some((_, "ods")) => Icon(regular::TABLE),
-        Some((_, "pdf")) => Icon(regular::FILE_PDF),
-        _ => Icon(regular::FILE_TEXT),
+impl Page {
+    fn new(folder: Id) -> Self {
+        Self {
+            open: vec![folder],
+            at: 0,
+            picked: Picked::default(),
+            filter: String::new(),
+            unfolded: HashSet::new(),
+        }
     }
+
+    fn folder(&self) -> Id {
+        self.open[self.at]
+    }
+
+    fn go(&mut self, to: Id) {
+        self.open.truncate(self.at + 1);
+        self.open.push(to);
+        self.step(self.at + 1);
+    }
+
+    fn step(&mut self, at: usize) {
+        self.at = at;
+        self.picked.clear();
+        self.filter.clear();
+    }
+}
+
+fn say(id: &'static str, icon: Icon) -> Command<Do> {
+    Command::new(Do::Say(id), id).icon(icon)
+}
+
+fn jumps() -> [Command<Do>; 2] {
+    [
+        Command::new(Do::Top, "To the top")
+            .icon(icon::TO_TOP)
+            .keys(Modifiers::COMMAND, Key::ArrowUp),
+        Command::new(Do::Bottom, "To the bottom")
+            .icon(icon::TO_BOTTOM)
+            .keys(Modifiers::COMMAND, Key::ArrowDown),
+    ]
+}
+
+fn new_folder() -> Command<Do> {
+    Command::new(Do::NewFolder, "New folder")
+        .icon(icon::NEW_FOLDER)
+        .keys(Modifiers::COMMAND | Modifiers::SHIFT, Key::N)
+}
+
+fn new_tab() -> Command<Do> {
+    Command::new(Do::NewTab, "New tab")
+        .icon(icon::ADD)
+        .keys(Modifiers::COMMAND, Key::T)
+}
+
+fn search() -> Command<Do> {
+    Command::new(Do::Search, "Search everything")
+        .icon(icon::SEARCH)
+        .keys(Modifiers::COMMAND, Key::K)
+}
+
+/// Only for trying. An app gets all of this from the settings of the desktop.
+fn looks(ui: &Ui) -> Vec<Item<Do>> {
+    let now = look(ui.ctx());
+    let corners = [
+        ("Round corners", look::ROUND),
+        ("Slightly round corners", look::SLIGHTLY_ROUND),
+        ("Square corners", look::SQUARE),
+    ];
+    let corners = corners.map(|(name, radius)| {
+        let corners = Command::new(Do::Corners(radius), name);
+        corners.one_of(now.corners == radius).into()
+    });
+    let accents = ACCENTS.map(|(name, color)| {
+        let accent = Command::new(Do::Accent(color), name);
+        accent.one_of(now.accent == color).into()
+    });
+    let mut all: Vec<Item<Do>> = vec![
+        Command::new(Do::Light, "Light colors")
+            .checked(!now.is_dark)
+            .into(),
+        Command::new(Do::MenuBar, "Menu bar")
+            .checked(now.menu == MenuPlace::Bar)
+            .into(),
+        Command::new(Do::Mirror, "Window buttons on the left")
+            .checked(now.side == Side::Left)
+            .into(),
+        Item::Line,
+    ];
+    all.extend(corners);
+    all.push(Item::Line);
+    all.extend(accents);
+    all
 }
 
 impl Files {
-    fn say(id: &'static str, icon: Icon) -> Command<Do> {
-        Command::new(Do::Say(id), id).icon(icon)
+    fn named(&self, name: &str) -> Id {
+        let found = self.all.iter().position(|file| file.name == name);
+        found.unwrap_or(HOME)
     }
 
-    fn for_file(&self, id: &'static str, icon: Icon) -> Command<Do> {
-        Self::say(id, icon).needs(self.chosen.is_some(), NEEDS_FILE)
+    /// The folders that lead to this one.
+    fn way(&self, mut to: Id) -> Vec<Id> {
+        let mut way = vec![to];
+        while to != HOME {
+            to = self.all[to].parent;
+            way.insert(0, to);
+        }
+        way
     }
 
-    fn splits() -> Vec<Item<Do>> {
-        let all = [
-            ("Right", regular::ARROW_SQUARE_RIGHT),
-            ("Left", regular::ARROW_SQUARE_LEFT),
-            ("Top", regular::ARROW_SQUARE_UP),
-            ("Bottom", regular::ARROW_SQUARE_DOWN),
-        ];
-        let say = |(name, icon)| Self::say(name, Icon(icon)).into();
-        all.map(say).into()
-    }
-
-    fn jumps() -> [Command<Do>; 2] {
-        [
-            Command::new(Do::Top, "To the top")
-                .icon(icon::TO_TOP)
-                .keys(Modifiers::COMMAND, Key::ArrowUp),
-            Command::new(Do::Bottom, "To the bottom")
-                .icon(icon::TO_BOTTOM)
-                .keys(Modifiers::COMMAND, Key::ArrowDown),
-        ]
-    }
-
-    /// Only for trying. An app gets all of this from the settings of the desktop.
-    fn looks(ui: &Ui) -> Vec<Item<Do>> {
-        let now = look(ui.ctx());
-        let corners = [
-            ("Round corners", look::ROUND),
-            ("Slightly round corners", look::SLIGHTLY_ROUND),
-            ("Square corners", look::SQUARE),
-        ];
-        let corners = corners.map(|(name, radius)| {
-            let corners = Command::new(Do::Corners(radius), name);
-            corners.one_of(now.corners == radius).into()
+    /// What is in a folder, in its order, without what the filter leaves out.
+    fn inside(&self, folder: Id, filter: &str) -> Vec<Id> {
+        let filter = filter.to_lowercase();
+        let is_in = |id: &Id| {
+            let file = &self.all[*id];
+            let is_shown = self.shows_hidden || !file.name.starts_with('.');
+            let is_here = *id != HOME && file.parent == folder && !file.is_gone;
+            is_here && is_shown && file.name.to_lowercase().contains(&filter)
+        };
+        let mut all: Vec<Id> = (0..self.all.len()).filter(is_in).collect();
+        all.sort_by(|a, b| {
+            let (a, b) = (&self.all[*a], &self.all[*b]);
+            let by_name = a.name.to_lowercase().cmp(&b.name.to_lowercase());
+            let order = match self.order.by {
+                0 => by_name,
+                1 => a.size.cmp(&b.size).then(by_name),
+                2 => a.kind().0.cmp(b.kind().0).then(by_name),
+                _ => a.days.cmp(&b.days).then(by_name),
+            };
+            let order = if self.order.is_down {
+                order.reverse()
+            } else {
+                order
+            };
+            // (folders first)
+            b.is_folder.cmp(&a.is_folder).then(order)
         });
-        let accents = ACCENTS.map(|(name, color)| {
-            let accent = Command::new(Do::Accent(color), name);
-            accent.one_of(now.accent == color).into()
-        });
-        let mut all: Vec<Item<Do>> = vec![
-            Command::new(Do::Light, "Light colors")
-                .checked(!now.is_dark)
-                .into(),
-            Command::new(Do::MenuBar, "Menu bar")
-                .checked(now.menu == MenuPlace::Bar)
-                .into(),
-            Command::new(Do::Mirror, "Window buttons on the left")
-                .checked(now.side == Side::Left)
-                .into(),
-            Item::Line,
-        ];
-        all.extend(corners);
-        all.push(Item::Line);
-        all.extend(accents);
         all
     }
 
-    fn new_folder() -> Command<Do> {
-        Command::new(Do::NewFolder, "New folder")
-            .icon(icon::NEW_FOLDER)
-            .keys(Modifiers::COMMAND | Modifiers::SHIFT, Key::N)
+    /// The same with what is in the open folders of a tree.
+    fn tree(&self, folder: Id, page: &Page, level: usize, rows: &mut Vec<(Id, usize)>) {
+        for id in self.inside(folder, &page.filter) {
+            rows.push((id, level));
+            if page.unfolded.contains(&id) {
+                self.tree(id, page, level + 1, rows);
+            }
+        }
+    }
+
+    fn preview(&self) -> Command<Do> {
+        Command::new(Do::Preview, "Preview")
+            .icon(icon::VIEW)
+            .checked(self.has_preview)
+    }
+
+    fn rename(&self) -> Command<Do> {
+        Command::new(Do::Rename, "Rename")
+            .icon(icon::RENAME)
+            .keys(Modifiers::COMMAND | Modifiers::SHIFT, Key::R)
     }
 
     fn trash(&self) -> Command<Do> {
         Command::new(Do::Trash, "Move to trash")
             .icon(icon::TRASH)
             .keys(Modifiers::NONE, Key::Delete)
-            .needs(self.chosen.is_some(), NEEDS_FILE)
     }
 
+    /// The right-click menus of M16. `None` is free space.
+    fn menu(&self, on: Option<&Id>, picked: &Picked<Id>) -> Vec<Item<Do>> {
+        let ctrl = Modifiers::COMMAND;
+        let paste = say("Paste", icon::PASTE).keys(ctrl, Key::V);
+        let Some(on) = on else {
+            return vec![
+                new_folder().into(),
+                Item::Line,
+                paste.into(),
+                Item::Line,
+                say("Open terminal here", icon::TERMINAL).into(),
+                say("Properties", icon::PROPERTIES).into(),
+            ];
+        };
+        let is_one = picked.len() == 1;
+        let mut all: Vec<Item<Do>> = Vec::new();
+        if is_one {
+            let open = Command::new(Do::Open, "Open").icon(icon::OPEN);
+            all.push(open.into());
+            if self.all[*on].is_folder {
+                let open = Command::new(Do::GoInTab(*on), "Open in new tab");
+                all.push(open.icon(icon::ADD).into());
+            }
+            all.push(Item::Line);
+        }
+        all.extend([
+            say("Cut", icon::CUT).keys(ctrl, Key::X).into(),
+            say("Copy", icon::COPY).keys(ctrl, Key::C).into(),
+            paste.into(),
+            Item::Line,
+        ]);
+        if is_one {
+            all.push(self.rename().into());
+            all.push(Item::Line);
+        }
+        all.push(self.trash().into());
+        all.push(say("Properties", icon::PROPERTIES).into());
+        all
+    }
+
+    /// The open folder. What happens in it changes the page, so that is taken out of its tab.
+    fn list(&mut self, ui: &mut Ui, page: &mut Page) -> Option<Do> {
+        let folder = page.folder();
+        let mut rows = Vec::new();
+        match self.layout {
+            Layout::Tree => self.tree(folder, page, 0, &mut rows),
+            _ => rows.extend(
+                self.inside(folder, &page.filter)
+                    .into_iter()
+                    .map(|id| (id, 0)),
+            ),
+        }
+        // Nothing happens to a file that nobody can see.
+        let shown: HashSet<Id> = rows.iter().map(|(id, _)| *id).collect();
+        page.picked.retain(|id| shown.contains(id));
+        if rows.is_empty() {
+            let (title, words) = match page.filter.is_empty() {
+                true => (
+                    "This folder is empty",
+                    "Copy something here, or make a new folder.",
+                ),
+                false => (
+                    "Nothing fits the filter",
+                    "The filter is in the bottom bar.",
+                ),
+            };
+            empty(ui, icon::FOLDER, title, words, None);
+            return None;
+        }
+        let pictures: [Picture; 2] = {
+            let of = |is_folder| self.all.iter().find(|file| file.is_folder == is_folder);
+            [true, false].map(|is| {
+                of(is).map_or(Picture::Icon(icon::FILE, Color32::GRAY), |file| {
+                    file.picture(ui)
+                })
+            })
+        };
+        let weak = style::dim(ui.visuals());
+        let thing = |n: usize| {
+            let (id, level) = rows[n];
+            let file = &self.all[id];
+            let picture = match file.is_folder {
+                true => pictures[0],
+                false => Picture::Icon(file.kind().1, weak),
+            };
+            let thing = Thing::new(picture, &file.name).level(level);
+            let thing = match self.layout {
+                Layout::Tiles => thing.details(file.size()),
+                _ => thing.cells([file.size(), file.kind().0.into(), file.changed()]),
+            };
+            match file.is_folder {
+                true => thing.folds(page.unfolded.contains(&id)),
+                false => thing,
+            }
+        };
+        let name = format!("Files in {}", self.all[folder].name);
+        let mut order = self.order.clone();
+        let list = List::new(&name, &mut page.picked).menu(|on, picked| self.menu(on, picked));
+        let list = match self.layout {
+            Layout::Tiles => list.tiles(),
+            Layout::Table => list.columns(&COLUMNS, &mut order),
+            Layout::Tree => list.columns(&COLUMNS, &mut order).tree(),
+        };
+        let did = list.show(ui, rows.len(), |n| rows[n].0, thing);
+        self.order = order;
+        match did? {
+            Did::Open(id) => {
+                page.picked.only(id);
+                Some(Do::Open)
+            }
+            Did::Fold(id) => {
+                if !page.unfolded.remove(&id) {
+                    page.unfolded.insert(id);
+                }
+                None
+            }
+            Did::Rename(id, name) => {
+                self.all[id].name = name;
+                None
+            }
+            Did::Menu(what) => Some(what),
+        }
+    }
+
+    fn page(&mut self, ui: &mut Ui, page: &mut Page) -> Option<Do> {
+        let inner = ui.max_rect().shrink2(vec2(10.0, 6.0));
+        let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(inner));
+        // (beside each other, both need some room)
+        if !self.has_preview || ui.available_width() < 420.0 {
+            return self.list(ui, page);
+        }
+        let (mut part, picked) = (self.preview, page.picked.clone());
+        let all = self.all.clone();
+        let split = Split::new("Size of the preview", &mut part);
+        let what = split.show(
+            ui,
+            |ui| self.list(ui, page),
+            |ui| match picked.one().map(|id| &all[*id]) {
+                Some(file) => {
+                    ui.add_space(12.0);
+                    let (_, slot) = ui.allocate_space(vec2(ui.available_width(), 130.0));
+                    let id = ui.unique_id();
+                    file.picture(ui).paint(ui, slot.shrink(8.0), id, None);
+                    ui.vertical_centered(|ui| {
+                        heading(ui, &file.name);
+                        ui.label(format!("{}, {}", file.kind().0, file.changed()));
+                        ui.label(file.size());
+                    });
+                }
+                None => {
+                    let title = match picked.len() {
+                        0 => "Nothing is chosen".to_owned(),
+                        count => format!("{count} files are chosen"),
+                    };
+                    empty(ui, icon::VIEW, &title, "", None::<Button>);
+                }
+            },
+        );
+        self.preview = part;
+        what.0
+    }
+}
+
+impl Window {
     fn nav(&self) -> [Command<Do>; 3] {
+        let page = self.tabs.page();
+        let (at, count, folder) = (page.at, page.open.len(), page.folder());
         [
             Command::new(Do::Back, "Back")
                 .icon(icon::BACK)
                 .keys(Modifiers::ALT, Key::ArrowLeft)
-                .needs(self.at > 0, "This is the first folder"),
+                .needs(at > 0, "This is the first folder"),
             Command::new(Do::Forward, "Forward")
                 .icon(icon::FORWARD)
                 .keys(Modifiers::ALT, Key::ArrowRight)
-                .needs(self.at + 1 < self.open.len(), "This is the last folder"),
+                .needs(at + 1 < count, "This is the last folder"),
             Command::new(Do::Up, "Up one folder")
                 .icon(icon::UP)
                 .keys(Modifiers::ALT, Key::ArrowUp)
-                .needs(self.open[self.at] != "Home", "Home is the top folder here"),
+                .needs(folder != HOME, "Home is the top folder here"),
         ]
     }
 
-    /// Every command, once. The buttons and the right-click menu only repeat some of them.
+    fn sidebar(&self) -> Command<Do> {
+        Command::new(Do::Sidebar, "Sidebar")
+            .icon(icon::SIDEBAR)
+            .keys(Modifiers::COMMAND, Key::B)
+            .checked(self.sidebar.is_shown())
+    }
+
+    /// Every command, once. The buttons and the right-click menus only repeat some of them. (M1)
     fn main_menu(&self, ui: &Ui) -> Vec<Item<Do>> {
         let ctrl = Modifiers::COMMAND;
         let group = |name: &str, icon, items: Vec<Item<Do>>| Item::Menu(icon, name.into(), items);
-        let [top, bottom] = Self::jumps();
+        let [top, bottom] = jumps();
+        let chosen = self.tabs.page().picked.len();
+        let layout = |layout, name, icon| {
+            let command = Command::new(Do::Look(layout), name).icon(icon);
+            command.one_of(self.files.layout == layout).into()
+        };
+        let for_files = |command: Command<Do>| command.needs(chosen > 0, NEEDS_FILE);
+        let for_one = |command: Command<Do>| command.needs(chosen == 1, "Choose one file first");
         vec![
             group(
                 "File",
                 icon::FILE,
                 vec![
-                    Self::new_folder().into(),
-                    self.for_file("Open", icon::OPEN)
-                        .keys(Modifiers::NONE, Key::Enter)
-                        .into(),
-                    self.for_file("Open in new window", icon::NEW_WINDOW).into(),
-                    self.trash().into(),
-                    self.for_file("Properties", icon::PROPERTIES)
+                    new_folder().into(),
+                    for_one(Command::new(Do::Open, "Open").icon(icon::OPEN)).into(),
+                    for_files(self.files.trash()).into(),
+                    for_files(say("Properties", icon::PROPERTIES))
                         .keys(Modifiers::ALT, Key::Enter)
                         .into(),
                     Item::Line,
@@ -193,30 +548,35 @@ impl Files {
                 "Edit",
                 icon::RENAME,
                 vec![
-                    self.for_file("Cut", icon::CUT).keys(ctrl, Key::X).into(),
-                    self.for_file("Copy", icon::COPY).keys(ctrl, Key::C).into(),
-                    Self::say("Paste", icon::PASTE).keys(ctrl, Key::V).into(),
-                    self.for_file("Copy path", icon::PATH).into(),
-                    self.for_file("Copy name", icon::NAME).into(),
-                    self.for_file("Rename", icon::RENAME)
-                        .keys(ctrl | Modifiers::SHIFT, Key::R)
-                        .into(),
+                    for_files(say("Cut", icon::CUT)).keys(ctrl, Key::X).into(),
+                    for_files(say("Copy", icon::COPY)).keys(ctrl, Key::C).into(),
+                    say("Paste", icon::PASTE).keys(ctrl, Key::V).into(),
+                    for_files(say("Copy path", icon::PATH)).into(),
+                    for_one(self.files.rename()).into(),
                 ],
             ),
-            group(
-                "Go",
-                icon::GO,
-                (self.nav().into_iter().chain([top, bottom]))
-                    .map(Item::Command)
-                    .collect(),
-            ),
+            group("Tabs", icon::TILES, {
+                let mut all = vec![new_tab().into()];
+                all.extend(self.tabs.menu(Do::Tab));
+                all
+            }),
+            group("Go", icon::GO, {
+                let all = self.nav().into_iter().chain([top, bottom, search()]);
+                all.map(Item::Command).collect()
+            }),
             group(
                 "View",
                 icon::VIEW,
                 vec![
+                    layout(Layout::Table, "Table", Icon(regular::TABLE)),
+                    layout(Layout::Tree, "Tree", Icon(regular::TREE_VIEW)),
+                    layout(Layout::Tiles, "Tiles", icon::TILES),
+                    Item::Line,
+                    self.sidebar().into(),
+                    self.files.preview().into(),
                     Command::new(Do::Hidden, "Hidden files")
                         .keys(ctrl, Key::H)
-                        .checked(self.shows_hidden)
+                        .checked(self.files.shows_hidden)
                         .into(),
                     Command::new(Do::Filter, "Filter this list")
                         .icon(icon::FILTER)
@@ -224,82 +584,89 @@ impl Files {
                         .into(),
                 ],
             ),
-            group("Split", icon::SPLIT, Self::splits()),
-            group(
-                "Tools",
-                icon::TOOLS,
-                vec![
-                    Self::say("Open terminal here", icon::TERMINAL).into(),
-                    Self::say("Change the right-click menu", icon::CHANGE).into(),
-                ],
-            ),
-            group("Appearance", Icon(regular::PALETTE), Self::looks(ui)),
+            group("Appearance", Icon(regular::PALETTE), looks(ui)),
         ]
     }
 
-    /// The groups and their order are those of M16.
-    fn file_menu(&self) -> Vec<Item<Do>> {
-        let ctrl = Modifiers::COMMAND;
-        let tools = [
-            ("Open terminal here", icon::TERMINAL),
-            ("Copy name", icon::NAME),
-            ("Change the right-click menu", icon::CHANGE),
-        ];
+    fn places(&self) -> Vec<Item<Do>> {
+        let now = self.tabs.page().folder();
+        let place = |name: &str, icon: &'static str| {
+            let id = self.files.named(name);
+            let command = Command::new(Do::Go(id), name).icon(Icon(icon));
+            command.one_of(id == now)
+        };
+        let drive = place("Backup", regular::HARD_DRIVE);
         vec![
-            self.for_file("Open", icon::OPEN)
-                .keys(Modifiers::NONE, Key::Enter)
-                .into(),
-            Self::say("Open in new window", icon::NEW_WINDOW).into(),
-            Item::Menu(icon::SPLIT, "Open in split".into(), Self::splits()),
-            Item::Line,
-            Self::say("Cut", icon::CUT).keys(ctrl, Key::X).into(),
-            Self::say("Copy", icon::COPY).keys(ctrl, Key::C).into(),
-            Self::say("Paste", icon::PASTE).keys(ctrl, Key::V).into(),
-            Self::say("Copy path", icon::PATH).into(),
-            Item::Line,
-            Self::say("Rename", icon::RENAME)
-                .keys(ctrl | Modifiers::SHIFT, Key::R)
-                .into(),
+            place("Home", regular::HOUSE).into(),
+            place("Documents", regular::FILE_TEXT).into(),
+            place("Music", regular::MUSIC_NOTES).into(),
+            place("Pictures", regular::IMAGE).into(),
             Item::Menu(
-                icon::TOOLS,
-                "Tools".into(),
-                tools
-                    .map(|(name, icon)| Self::say(name, icon).into())
-                    .into(),
+                Icon(regular::HARD_DRIVES),
+                "Drives".into(),
+                vec![drive.says("80 GB free").into()],
             ),
-            Item::Line,
-            self.trash().into(),
-            Self::say("Properties", icon::PROPERTIES)
-                .keys(Modifiers::ALT, Key::Enter)
-                .into(),
         ]
     }
 
     fn run(&mut self, ui: &Ui, what: Do) {
-        self.said.clear();
+        self.files.said.clear();
         let mut look = look(ui.ctx());
+        let here = self.tabs.page().folder();
+        let page = self.tabs.page_mut();
         match what {
-            Do::Back => self.at -= 1,
-            Do::Forward => self.at += 1,
-            Do::Up => {
-                self.open.truncate(self.at + 1);
-                self.open.push("Home");
-                self.at += 1;
+            Do::Back => page.step(page.at - 1),
+            Do::Forward => page.step(page.at + 1),
+            Do::Up => self.go(self.files.all[here].parent),
+            Do::Go(to) if to != here => self.go(to),
+            Do::Go(_) => {}
+            Do::GoInTab(to) => self
+                .tabs
+                .open(self.files.all[to].name.clone(), Page::new(to)),
+            Do::Show(id) if self.files.all[id].is_folder => self.go(id),
+            Do::Show(id) => {
+                self.go(self.files.all[id].parent);
+                self.tabs.page_mut().picked.only(id);
             }
-            Do::NewFolder => {
-                self.entries.insert(0, "New folder".into());
-                self.chosen = Some(0);
-            }
-            Do::Trash => {
-                if let Some(chosen) = self.chosen.take() {
-                    self.entries.remove(chosen);
+            Do::NewTab => self.tabs.open("Home", Page::new(HOME)),
+            Do::Tab(act) => self.tabs.run(act),
+            Do::Open => {
+                if let Some(id) = page.picked.one().copied() {
+                    self.open(id);
                 }
             }
-            Do::Say(what) => self.said = format!("This would run: {what}"),
-            Do::Hidden => self.shows_hidden = !self.shows_hidden,
+            Do::NewFolder => {
+                let id = self.files.all.len();
+                page.filter.clear();
+                page.picked.rename(id, "New folder");
+                self.files.all.push(File {
+                    name: "New folder".into(),
+                    parent: here,
+                    is_folder: true,
+                    size: 0,
+                    days: 0,
+                    is_gone: false,
+                });
+            }
+            Do::Rename => {
+                if let Some(id) = page.picked.one().copied() {
+                    page.picked.rename(id, &self.files.all[id].name);
+                }
+            }
+            Do::Trash => {
+                for id in page.picked.iter() {
+                    self.files.all[*id].is_gone = true;
+                }
+            }
+            Do::Say(what) => self.files.said = format!("This would run: {what}"),
+            Do::Look(layout) => self.files.layout = layout,
+            Do::Preview => self.files.has_preview ^= true,
+            Do::Hidden => self.files.shows_hidden ^= true,
+            Do::Sidebar => self.sidebar.toggle(),
+            Do::Search => self.search.open(),
             Do::Filter => focus_filter(ui.ctx()),
-            Do::Top => self.jump = Some(Align::Min),
-            Do::Bottom => self.jump = Some(Align::Max),
+            Do::Top => page.picked.jump(Align::Min),
+            Do::Bottom => page.picked.jump(Align::Max),
             Do::Mirror => {
                 look.side = match look.side {
                     Side::Left => Side::Right,
@@ -318,153 +685,202 @@ impl Files {
             Do::Quit => ui.send_viewport_cmd(egui::ViewportCommand::Close),
         }
         set_look(ui.ctx(), look);
+        let name = self.files.all[self.tabs.page().folder()].name.clone();
+        self.tabs.set_name(name);
     }
 
-    /// For a right click on the free space beside the rows. (S7)
-    fn folder_menu(&self) -> Vec<Item<Do>> {
-        vec![
-            Self::new_folder().into(),
-            Self::say("Paste", icon::PASTE)
-                .keys(Modifiers::COMMAND, Key::V)
-                .into(),
-            Item::Line,
-            Self::say("Open terminal here", icon::TERMINAL).into(),
-        ]
+    /// A pinned tab keeps its page. (T9)
+    fn go(&mut self, to: Id) {
+        match self.tabs.is_pinned() {
+            true => self
+                .tabs
+                .open(self.files.all[to].name.clone(), Page::new(to)),
+            false => self.tabs.page_mut().go(to),
+        }
     }
 
-    fn is_shown(&self, name: &str) -> bool {
-        let is_found = name.to_lowercase().contains(&self.filter.to_lowercase());
-        is_found && (self.shows_hidden || !name.starts_with('.'))
+    fn open(&mut self, id: Id) {
+        match self.files.all[id].is_folder {
+            true => self.go(id),
+            false => self.files.said = format!("This would open {}", self.files.all[id].name),
+        }
     }
 
     /// For the bottom bar. (B2, L4)
     fn info(&self) -> String {
-        let is_there = |name: &&String| self.shows_hidden || !name.starts_with('.');
-        let all = self.entries.iter().filter(is_there).count();
-        let shown = self.entries.iter().filter(|name| self.is_shown(name));
-        let count = match self.filter.is_empty() {
+        let folder = self.tabs.page().folder();
+        let (filter, chosen) = (
+            self.tabs.page().filter.clone(),
+            self.tabs.page().picked.len(),
+        );
+        let all = self.files.inside(folder, "").len();
+        let mut info = match filter.is_empty() {
             true => format!("{all} items"),
-            false => format!("{} of {all}", shown.count()),
+            false => format!("{} of {all}", self.files.inside(folder, &filter).len()),
         };
-        match self.said.is_empty() {
-            true => count,
-            false => format!("{count}. {}", self.said),
+        if chosen > 0 {
+            info = format!("{info}, {chosen} chosen");
+        }
+        match self.files.said.is_empty() {
+            true => info,
+            false => format!("{info}. {}", self.files.said),
         }
     }
 
-    fn list(&mut self, ui: &mut Ui) -> Option<Do> {
-        let free = ui.interact(ui.clip_rect(), ui.scope_id().with("free"), Sense::CLICK);
-        let mut what = menu::context(&free, &self.folder_menu());
-        let jump = self.jump.take();
-        if jump == Some(Align::Min) {
-            ui.scroll_to_cursor(jump);
+    fn found(&self, ui: &Ui) -> Vec<Found<'static, Do>> {
+        let text = self.search.text().to_lowercase();
+        if text.is_empty() {
+            return Vec::new();
         }
-        ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
-        for n in 0..self.entries.len() {
-            if !self.is_shown(&self.entries[n]) {
-                continue;
-            }
-            let size = vec2(ui.available_width() - 32.0, 28.0);
-            let (rect, row) = ui.allocate_exact_size(size, Sense::click());
-            let is_chosen = self.chosen == Some(n);
-            let (painter, visuals) = (ui.painter(), ui.visuals());
-            let radius = style::round(ui.ctx(), 8.0);
-            if is_chosen {
-                style::chosen(painter, visuals, rect, radius);
-            } else if row.hovered() {
-                painter.add(style::raised(painter, visuals, rect, radius, 0.08));
-            }
-            if row.has_focus() {
-                let ring = style::ring(visuals);
-                painter.rect_stroke(rect, radius, ring, egui::StrokeKind::Inside);
-            }
-            let (name, color) = (&self.entries[n], visuals.text_color());
-            let mut slot = rect;
-            (slot.min.x, slot.max.x) = (rect.left() + 8.0, rect.left() + 32.0);
-            // (on the color of a chosen row, only that of the text can be seen well)
-            let of_icon = match is_folder(name) {
-                _ if is_chosen => color,
-                true => style::accent(visuals),
-                false => style::dim(visuals),
-            };
-            icon_of(name).paint(painter, slot, 20.0, of_icon);
-            let (font, at) = (
-                egui::FontId::proportional(14.0),
-                slot.right_center() + vec2(8.0, 0.0),
-            );
-            painter.text(at, egui::Align2::LEFT_CENTER, name, font, color);
-            row.widget_info(|| {
-                egui::WidgetInfo::selected(egui::Role::Row, true, is_chosen, &self.entries[n])
-            });
-            // (the keys that open the menu of what has the focus, as the kit knows them)
-            let is_menu_key = ui.input(|i| {
-                i.key_pressed(Key::Menu) || i.modifiers.shift_only() && i.key_pressed(Key::F10)
-            });
-            let has_menu = row.secondary_clicked() || row.has_focus() && is_menu_key;
-            if row.clicked() || has_menu {
-                self.chosen = Some(n);
-            }
-            // (Enter only presses what has the focus, so a row opens by itself)
-            if row.has_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                what = Some(Do::Say("Open"));
-            }
-            what = what.or(menu::context(&row, &self.file_menu()));
-        }
-        // (free space below a full list, too)
-        ui.add_space(64.0);
-        if jump == Some(Align::Max) {
-            ui.scroll_to_cursor(jump);
-        }
-        what
+        let fits = |id: &Id| {
+            let file = &self.files.all[*id];
+            *id != HOME && !file.is_gone && file.name.to_lowercase().contains(&text)
+        };
+        let mut all: Vec<Id> = (0..self.files.all.len()).filter(fits).collect();
+        all.sort_by_key(|id| !self.files.all[*id].is_folder);
+        let found = all.into_iter().map(|id| {
+            let file = &self.files.all[id];
+            let way = self.files.way(file.parent).into_iter();
+            let way: Vec<&str> = way.map(|id| self.files.all[id].name.as_str()).collect();
+            let kind = if file.is_folder { "Folders" } else { "Files" };
+            let found = Found::new(kind, file.picture(ui), file.name.clone(), Do::Show(id));
+            found.place(way.join(" / "))
+        });
+        found.collect()
     }
 }
 
-impl App for Files {
+impl App for Window {
     fn ui(&mut self, ui: &mut Ui) {
-        // Nothing happens to a file that nobody can see.
-        let is_gone = |n: &usize| !self.is_shown(&self.entries[*n]);
-        if self.chosen.as_ref().is_some_and(is_gone) {
-            self.chosen = None;
-        }
         let main_menu = self.main_menu(ui);
-        let mut what = Header::new(self.open[self.at], &main_menu)
-            .nav(self.nav())
-            .actions([Self::new_folder(), self.trash()])
+        let title = self.tabs.name().to_owned();
+        let nav = self.nav();
+        let mut what = Header::new(&title, &main_menu)
+            .sidebar(self.sidebar())
+            .search(search(), "Search this computer", &mut self.search)
+            .tabs(&mut self.tabs, Some(new_tab()))
+            .actions([new_folder()])
             .show(ui);
-        let info = self.info();
-        let bottom = Bottom::new(&info)
-            .filter(&mut self.filter)
-            .jumps(Self::jumps());
-        what = what.or(bottom.show(ui));
-        egui::CentralPanel::default().show(ui, |ui| {
-            let area = ScrollArea::vertical().auto_shrink(false);
-            what = what.or(area.show(ui, |ui| self.list(ui)).inner);
-        });
+        if self.search.is_open() {
+            let found = self.found(ui);
+            let note = "Only looked in the folders of this example";
+            let note = if found.is_empty() { "" } else { note };
+            what = what.or(self.search.show(ui, &found, &main_menu, note));
+        } else {
+            let way = self
+                .files
+                .way(self.tabs.page().folder())
+                .into_iter()
+                .map(|id| {
+                    let part = Command::new(Do::Go(id), self.files.all[id].name.clone());
+                    if id == HOME {
+                        part.icon(Icon(regular::HOUSE))
+                    } else {
+                        part
+                    }
+                });
+            let way: Vec<_> = way.collect();
+            let has_any = !self.tabs.page().picked.is_empty();
+            let second = Second::new().nav(nav).path(way);
+            let second = second.actions([
+                self.files.trash().needs(has_any, NEEDS_FILE),
+                self.files.preview(),
+            ]);
+            what = what.or(second.show(ui));
+            let info = self.info();
+            let bottom = Bottom::new(&info)
+                .filter(&mut self.tabs.page_mut().filter)
+                .jumps(jumps());
+            what = what.or(bottom.show(ui));
+            let places = self.places();
+            let of_place = |what: &Do| match what {
+                Do::Go(id) => vec![
+                    Command::new(Do::GoInTab(*id), "Open in new tab")
+                        .icon(icon::ADD)
+                        .into(),
+                    say("Properties", icon::PROPERTIES).into(),
+                ],
+                _ => Vec::new(),
+            };
+            what = what.or(self.sidebar.show(ui, "Places", &places, of_place));
+            let files = &mut self.files;
+            let page = |ui: &mut Ui, page: &mut Page| files.page(ui, page);
+            what = what.or(self.tabs.show(ui, Some(Do::NewTab), page));
+        }
         if let Some(what) = what {
             self.run(ui, what);
         }
     }
 }
 
-fn main() -> eframe::Result {
-    let names = "Documents,Invoices,Music,Projects,Recipes,Screenshots,Budget 2027.ods,Garden plan.pdf,\
-                 Meeting notes.md,Packing list.txt,Song idea.flac,Tax return.pdf,Trip to Hamburg.jpg,.config";
-    let files = Files {
-        open: vec!["Home", "Pictures from the trip to the sea in the summer"],
-        at: 1,
-        entries: names.split(',').map(String::from).collect(),
-        chosen: None,
-        shows_hidden: false,
-        filter: String::new(),
-        jump: None,
-        said: String::new(),
+/// Folders and files, with what is in a folder after its colon.
+const NAMES: &str = "Home:Documents,Music,Pictures,Projects,Recipes,Backup,Budget 2027.ods,Garden \
+    plan.pdf,Meeting notes.md,Packing list.txt,.config.txt
+Documents:Invoices,Letters,Insurance.pdf,Lease.pdf,Passport.jpg,Tax return.pdf
+Invoices:January.pdf,February.pdf,March.pdf,Dentist.pdf,Electricity.pdf
+Letters:To the bank.md,To grandma.md
+Music:Song idea.flac,Rain on the roof.flac,Third take with the new microphone.flac
+Pictures:Trip to Hamburg,Cat.jpg,Sunset.jpg,Kitchen.jpg
+Trip to Hamburg:Harbor.jpg,Lighthouse.jpg,Fish market.jpg
+Projects:Bird house,Website
+Bird house:Plan.pdf,Wood.ods
+Website:Index.md,Colors.txt
+Recipes:Bread.md,Soup.md,Plum cake.md
+Backup:Old letters.md";
+
+fn files() -> Vec<File> {
+    let mut all: Vec<File> = Vec::new();
+    let mut add = |name: &str, parent: Id| {
+        let n = all.len() as u64;
+        all.push(File {
+            name: name.trim().into(),
+            parent,
+            is_folder: !name.contains('.'),
+            size: if name.contains('.') {
+                (n * n * 7919) % 9_000_000 + 200
+            } else {
+                0
+            },
+            days: (n * 13 % 40) as u32,
+            is_gone: false,
+        });
+        (all.len() - 1, all.clone())
     };
+    let (_, mut known) = add("Home", HOME);
+    for line in NAMES.lines() {
+        let Some((folder, names)) = line.split_once(':') else {
+            continue;
+        };
+        let parent = known.iter().position(|file| file.name == folder);
+        for name in names.split(',') {
+            known = add(name, parent.unwrap_or(HOME)).1;
+        }
+    }
+    all
+}
+
+fn main() -> eframe::Result {
     let size: Vec<f32> = (std::env::args().skip(1))
         .filter_map(|size| size.parse().ok())
         .collect();
     let size = match size[..] {
         [width, height] => vec2(width, height),
-        _ => vec2(800.0, 480.0),
+        _ => vec2(1000.0, 640.0),
     };
-    workspace_kit::run("workspace-kit-files", "Files", size, |_| files)
+    let files = Files {
+        all: files(),
+        order: Order::default(),
+        layout: Layout::Table,
+        has_preview: false,
+        preview: 0.65,
+        shows_hidden: false,
+        said: String::new(),
+    };
+    let window = Window {
+        files,
+        tabs: Tabs::new("Home", Page::new(HOME)).copies(Page::clone),
+        sidebar: Sidebar::default(),
+        search: Search::default(),
+    };
+    workspace_kit::run("workspace-kit-files", "Files", size, |_| window)
 }

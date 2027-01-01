@@ -1,0 +1,576 @@
+//! What is around the page: tabs, the sidebar, the search and the second row.
+
+use super::*;
+use crate::header::Header;
+use crate::icon;
+use crate::menu::{Command, Item};
+use crate::search::{Found, Search};
+use crate::second::Second;
+use crate::sidebar::Sidebar;
+use crate::tabs::{Act, Tabs};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Do {
+    Sidebar,
+    Search,
+    New,
+    Tab(Act),
+    Go(&'static str),
+    Save,
+}
+
+/// An app with everything that can be around a page.
+struct All {
+    window: Window,
+    tabs: Tabs<&'static str>,
+    sidebar: Sidebar,
+    search: Search,
+    filter: String,
+    did: Vec<Do>,
+    /// What the page that was drawn last is called.
+    shown: &'static str,
+}
+
+impl All {
+    fn new(width: f32, tabs: &[&'static str]) -> Self {
+        let mut all = Tabs::new(tabs[0], tabs[0]).copies(|page| *page);
+        for tab in &tabs[1..] {
+            all.open(*tab, *tab);
+        }
+        let mut window = Window::new();
+        window.size = vec2(width, 500.0);
+        let mut all = Self {
+            window,
+            tabs: all,
+            sidebar: Sidebar::default(),
+            search: Search::default(),
+            filter: String::new(),
+            did: Vec::new(),
+            shown: "",
+        };
+        for _ in 0..3 {
+            all.frame(vec![]);
+        }
+        all
+    }
+
+    fn frame(&mut self, events: Vec<Event>) {
+        let Self {
+            window,
+            tabs,
+            sidebar,
+            search,
+            filter,
+            did,
+            shown,
+        } = self;
+        let mut what = None;
+        window.frame(events, |ui| {
+            let save = Command::new(Do::Save, "Save").icon(icon::SAVE);
+            let mut menu: Vec<Item<Do>> = vec![Item::Menu(
+                icon::FILE,
+                "File".into(),
+                vec![save.clone().into()],
+            )];
+            menu.push(Item::Menu(icon::TILES, "Tabs".into(), tabs.menu(Do::Tab)));
+            let name = tabs.name().to_owned();
+            what = Header::new(&name, &menu)
+                .sidebar(Command::new(Do::Sidebar, "Sidebar").icon(icon::SIDEBAR))
+                .search(
+                    Command::new(Do::Search, "Search everything")
+                        .icon(icon::SEARCH)
+                        .keys(Modifiers::COMMAND, Key::K),
+                    "Search all of it",
+                    search,
+                )
+                .tabs(tabs, Some(Command::new(Do::New, "New tab").icon(icon::ADD)))
+                .actions([save.clone()])
+                .show(ui);
+            if search.is_open() {
+                let all = ["Saturn", "Mars"].into_iter();
+                let all = all.filter(|name| name.contains(search.text()));
+                let picture = Picture::Icon(icon::FILE, egui::Color32::GRAY);
+                let all = all.map(|name| Found::new("Planets", picture, name, Do::Go(name)));
+                let all: Vec<_> = all.collect();
+                what = what.or(search.show(ui, &all, &menu, ""));
+                return;
+            }
+            let part = |name: &'static str| Command::new(Do::Go(name), name);
+            let second = Second::new()
+                .nav([Command::new(Do::Go("Back"), "Back").icon(icon::BACK)])
+                .path(["Root", "A long name of a folder", "Another folder", "End"].map(part))
+                .actions([part("First"), part("Second")])
+                .search("Search this folder", filter);
+            what = what.or(second.show(ui));
+            let places = [
+                part("Sun").one_of(true).into(),
+                part("Moon").says("3").into(),
+                Item::Menu(icon::FOLDER, "Far away".into(), vec![part("Star").into()]),
+            ];
+            what = what.or(sidebar.show(ui, "Places", &places, |_| Vec::new()));
+            what = what.or(tabs.show(ui, Some(Do::New), |ui, page| {
+                *shown = page;
+                Button::new("In the page").show(ui);
+                None
+            }));
+        });
+        if let Some(what) = what {
+            did.push(what);
+            match what {
+                Do::Sidebar => sidebar.toggle(),
+                Do::Search => search.open(),
+                Do::New => tabs.open("New", "New"),
+                Do::Tab(act) => tabs.run(act),
+                _ => {}
+            }
+        }
+    }
+
+    fn settle(&mut self) {
+        // (long enough for all that moves)
+        for _ in 0..15 {
+            self.frame(vec![]);
+        }
+    }
+
+    fn click_at(&mut self, at: Pos2, button: PointerButton) {
+        for pressed in [true, false] {
+            let press = Event::PointerButton {
+                pos: at,
+                button,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            self.frame(vec![Event::PointerMoved(at), press]);
+        }
+        self.window.time += 1.0;
+        self.settle();
+    }
+
+    #[track_caller]
+    fn click(&mut self, name: &str) {
+        let at = self.window.rect(name).center();
+        self.click_at(at, PointerButton::Primary);
+    }
+
+    fn key(&mut self, key: Key) {
+        self.frame(vec![event(key, true)]);
+        self.frame(vec![event(key, false)]);
+        self.settle();
+    }
+
+    fn names(&self) -> String {
+        let all = self.tabs.iter().map(|(name, is_pinned, page)| {
+            assert_eq!(name, *page, "the tab has the page of another one");
+            if is_pinned {
+                format!("({name})")
+            } else {
+                name.to_owned()
+            }
+        });
+        all.collect::<Vec<_>>().join(" ")
+    }
+
+    fn has(&self, name: &str) -> bool {
+        !self.window.all(name).is_empty()
+    }
+}
+
+#[test]
+fn a_tab_opens_closes_and_comes_back() {
+    let mut app = All::new(1200.0, &["a", "b", "c"]);
+    assert_eq!((app.names(), app.shown), ("a b c".into(), "c"));
+    app.click("b");
+    assert_eq!((app.tabs.name(), app.shown), ("b", "b"));
+    // each has its button all the time (T1)
+    for name in ["Close a", "Close b", "Close c"] {
+        assert!(app.has(name), "{name}");
+    }
+    app.click("Close b");
+    assert_eq!((app.names(), app.shown), ("a c".into(), "c"));
+    app.tabs.run(Act::Reopen);
+    app.settle();
+    assert_eq!((app.names(), app.shown), ("a b c".into(), "b"));
+    // one that isn't open closes without a change of the page
+    app.click("Close a");
+    assert_eq!((app.names(), app.shown), ("b c".into(), "b"));
+    app.click("New tab");
+    assert_eq!((app.names(), app.shown), ("b c New".into(), "New"));
+    app.tabs.run(Act::CloseOthers);
+    app.settle();
+    // the only tab is a title, and stays
+    assert!(!app.has("Close New"));
+    app.tabs.run(Act::Close);
+    app.settle();
+    assert_eq!((app.names(), app.shown), ("New".into(), "New"));
+    for _ in 0..3 {
+        app.tabs.run(Act::Reopen);
+        app.settle();
+    }
+    assert_eq!(app.names().split(' ').count(), 4);
+    app.tabs.run(Act::Reopen);
+    app.settle();
+}
+
+#[test]
+fn pinned_tabs_come_first_and_have_no_close_button() {
+    let mut app = All::new(1200.0, &["a", "b", "c", "d"]);
+    app.tabs.run(Act::Pin);
+    app.settle();
+    assert_eq!((app.names(), app.shown), ("(d) a b c".into(), "d"));
+    assert!(!app.has("Close d"));
+    assert!(app.window.rect("d, pinned").width() < app.window.rect("a").width());
+    app.click("b");
+    app.tabs.run(Act::Pin);
+    app.settle();
+    assert_eq!(app.names(), "(d) (b) a c");
+    // the two kinds don't mix
+    app.tabs.run(Act::Right);
+    assert_eq!(app.names(), "(d) (b) a c");
+    app.tabs.run(Act::Left);
+    assert_eq!(app.names(), "(b) (d) a c");
+    app.tabs.run(Act::Pin);
+    app.settle();
+    assert_eq!((app.names(), app.shown), ("(d) b a c".into(), "b"));
+    app.tabs.run(Act::Duplicate);
+    assert_eq!(*app.tabs.page(), "b");
+    app.settle();
+    assert_eq!((app.names(), app.shown), ("(d) b a c b".into(), "b"));
+}
+
+#[test]
+fn a_tab_can_be_pulled_to_another_place() {
+    let mut app = All::new(1200.0, &["a", "b", "c"]);
+    let (from, to) = (app.window.rect("a"), app.window.rect("c"));
+    let at = |rect: Rect| pos2(rect.left() + 30.0, rect.center().y);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    app.frame(vec![Event::PointerMoved(at(from))]);
+    app.frame(vec![button(at(from), true)]);
+    for n in 1..=10 {
+        let now = at(from).lerp(at(to), n as f32 / 10.0);
+        app.frame(vec![Event::PointerMoved(now)]);
+        app.frame(vec![]);
+    }
+    app.frame(vec![button(at(to), false)]);
+    app.settle();
+    assert_eq!((app.names(), app.shown), ("b c a".into(), "a"));
+}
+
+#[test]
+fn what_is_not_saved_does_not_just_close() {
+    let mut app = All::new(1200.0, &["a", "b"]);
+    app.tabs.set_changed(true);
+    app.click("a");
+    assert!(app.has("b, not saved"));
+    app.click("Close b");
+    assert!(app.tabs.asks());
+    assert_eq!((app.names(), app.shown), ("a b".into(), "b"));
+    app.tabs.answer(false);
+    assert!(!app.tabs.asks());
+    assert_eq!(app.names(), "a b");
+    app.tabs.run(Act::Close);
+    app.tabs.answer(true);
+    app.settle();
+    assert_eq!((app.names(), app.shown), ("a".into(), "a"));
+}
+
+#[test]
+fn the_open_tab_is_there_at_every_width() {
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    for pinned in 0..=names.len() {
+        let mut app = All::new(1500.0, &names);
+        for _ in 0..pinned {
+            app.tabs.run(Act::Pin);
+            app.tabs.run(Act::Next);
+            app.settle();
+            // (the next one that isn't pinned)
+            app.tabs.run(Act::Previous);
+            let free = names.len() - app.tabs.iter().filter(|(_, is, _)| *is).count();
+            for _ in 0..free {
+                if !app.tabs.is_pinned() {
+                    break;
+                }
+                app.tabs.run(Act::Previous);
+            }
+            app.settle();
+        }
+        for width in (480..1500).step_by(60) {
+            app.window.size.x = width as f32;
+            app.tabs.run(Act::Next);
+            app.settle();
+            let open = app.tabs.name().to_owned();
+            let open = match app.tabs.is_pinned() {
+                true => format!("{open}, pinned"),
+                false => open,
+            };
+            let at = app.window.rect(&open);
+            assert!(at.width() >= 90.0, "{open} has {at} at {width}");
+            let mut all: Vec<Rect> = names
+                .iter()
+                .flat_map(|name| [name.to_string(), format!("{name}, pinned")])
+                .filter(|name| app.has(name))
+                .map(|name| app.window.rect(&name))
+                .collect();
+            all.sort_by(|a, b| a.left().total_cmp(&b.left()));
+            for two in all.windows(2) {
+                assert!(two[0].right() < two[1].left(), "{two:?} at {width}");
+            }
+            let end = app.window.rect("All tabs (8)").left();
+            assert!(all.last().is_some_and(|last| last.right() < end));
+        }
+    }
+}
+
+#[test]
+fn the_overview_opens_and_searches() {
+    let mut app = All::new(1200.0, &["apple", "bread", "cheese"]);
+    app.click("All tabs (3)");
+    assert!(app.has("Search the tabs") && !app.has("In the page"));
+    // (one in the row, and one in the overview)
+    assert_eq!(app.window.all("bread").len(), 2);
+    app.frame(vec![Event::Text("bre".into())]);
+    app.settle();
+    assert_eq!(app.window.all("apple").len(), 1);
+    app.key(Key::Enter);
+    assert_eq!(app.shown, "bread");
+    assert!(app.has("In the page"));
+
+    app.click("All tabs (3)");
+    app.click("Pin apple");
+    assert_eq!(app.names(), "(apple) bread cheese");
+    let close = app.window.rect("Close cheese").center();
+    app.click_at(close, PointerButton::Primary);
+    assert_eq!(app.names(), "(apple) bread");
+    app.key(Key::Escape);
+    assert_eq!(app.shown, "bread");
+    assert!(app.has("In the page"));
+}
+
+#[test]
+fn a_narrow_window_has_the_sidebar_over_the_page() {
+    let mut app = All::new(1000.0, &["a"]);
+    let wide = app.window.rect("In the page").left();
+    assert!(app.has("Moon, 3") && app.has("Far away"));
+    app.click("Star");
+    assert_eq!(app.did.pop(), Some(Do::Go("Star")));
+    app.click("Sidebar");
+    assert!(!app.has("Star"));
+    assert!(app.window.rect("In the page").left() < wide);
+    app.click("Sidebar");
+    assert!(app.has("Star"));
+
+    app.window.size.x = 500.0;
+    app.settle();
+    let page = app.window.rect("In the page");
+    assert!(!app.has("Star"));
+    for ends in ["a place", "outside", "Escape"] {
+        app.click("Sidebar");
+        assert!(app.has("Star"), "before {ends}");
+        // (it is above the page, which stays where it was: N3)
+        assert_eq!(app.window.rect("In the page"), page);
+        match ends {
+            "a place" => app.click("Star"),
+            "outside" => app.click_at(pos2(450.0, 300.0), PointerButton::Primary),
+            _ => app.key(Key::Escape),
+        }
+        assert!(!app.has("Star"), "after {ends}");
+    }
+    // the person's choice for a wide window is still there
+    app.window.size.x = 1000.0;
+    app.settle();
+    assert!(app.has("Star"));
+}
+
+#[test]
+fn the_sidebar_is_one_stop_and_gives_the_keyboard_back() {
+    let mut app = All::new(500.0, &["a"]);
+    app.click("Sidebar");
+    app.key(Key::ArrowDown);
+    app.key(Key::ArrowDown);
+    app.key(Key::Enter);
+    assert_eq!(app.did.pop(), Some(Do::Go("Star")));
+    assert!(!app.has("Star"));
+    // the button has the keyboard again (K7)
+    app.key(Key::Enter);
+    assert_eq!(app.did.pop(), Some(Do::Sidebar));
+}
+
+#[test]
+fn the_width_of_the_sidebar_has_limits() {
+    let mut app = All::new(900.0, &["a"]);
+    for width in [f32::NAN, 0.0, 1e9, 200.0] {
+        app.sidebar.width = width;
+        app.settle();
+        assert!((150.0..=480.0).contains(&app.sidebar.width), "{width}");
+        assert!(app.has("Star"), "{width}");
+    }
+    let line = app.window.rect("Width of the sidebar").center();
+    let mut moves = |from: f32, to: f32| {
+        let button = |x, pressed| Event::PointerButton {
+            pos: pos2(x, line.y),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        app.frame(vec![Event::PointerMoved(pos2(from, line.y))]);
+        app.frame(vec![button(from, true)]);
+        app.frame(vec![Event::PointerMoved(pos2(to, line.y))]);
+        app.frame(vec![button(to, false)]);
+        app.settle();
+        app.window.rect("Width of the sidebar").center().x
+    };
+    assert!((moves(line.x, line.x + 60.0) - line.x - 60.0).abs() < 1.0);
+    // (it doesn't get so wide that it would be gone)
+    moves(line.x + 60.0, 890.0);
+    assert!(app.has("Star"));
+}
+
+#[test]
+fn the_search_finds_things_and_commands() {
+    let mut app = All::new(900.0, &["a", "b"]);
+    app.click("Search everything");
+    // (the text field and the results have the window)
+    assert!(!app.has("In the page") && !app.has("Star") && !app.has("New tab"));
+    app.frame(vec![Event::Text("Sa".into())]);
+    app.settle();
+    assert!(app.has("Saturn") && !app.has("Mars"));
+    assert!(app.has("Save, File"), "the command of that name");
+    app.key(Key::ArrowDown);
+    app.key(Key::ArrowDown);
+    app.key(Key::Enter);
+    assert_eq!(app.did.pop(), Some(Do::Save));
+    assert!(app.has("In the page"));
+
+    for ends in ["Escape", "its button", "free space", "the sidebar"] {
+        app.click("Search everything");
+        app.frame(vec![Event::Text("Sat".into())]);
+        app.settle();
+        assert!(app.has("Saturn"), "before {ends}");
+        match ends {
+            "Escape" => app.key(Key::Escape),
+            "its button" => app.click("End the search"),
+            "free space" => app.click_at(pos2(450.0, 450.0), PointerButton::Primary),
+            _ => app.click("Sidebar"),
+        }
+        assert!(app.has("In the page"), "after {ends}");
+        assert!(app.search.text().is_empty());
+    }
+    app.click("Search everything");
+    app.frame(vec![Event::Text("nothing".into())]);
+    app.settle();
+    app.key(Key::Enter);
+    assert!(app.search.is_open());
+}
+
+#[test]
+fn the_second_row_gives_up_space_in_order() {
+    let mut app = All::new(1000.0, &["a"]);
+    let is_there = |app: &All| {
+        let all = ["Root", "First", "Second", "Search this folder", "End"];
+        all.map(|name| app.has(name))
+    };
+    assert_eq!(is_there(&app), [true; 5]);
+    let mut before = [true; 5];
+    for width in (480..1000).rev().step_by(20) {
+        app.window.size.x = width as f32;
+        app.settle();
+        let now = is_there(&app);
+        // (what is gone doesn't come back, and the end of the path and the search stay)
+        assert!(now.iter().zip(before).all(|(now, before)| before || !now));
+        assert!(now[3] && now[4], "at {width}");
+        // the start of the path leaves before the actions, and the last of those first
+        assert!(!now[0] || now[1] && now[2], "{now:?} at {width}");
+        assert!(now[1] || !now[2], "{now:?} at {width}");
+        before = now;
+    }
+    assert!(!before[0]);
+    app.click("Folders before this");
+    app.click("Root");
+    assert_eq!(app.did.pop(), Some(Do::Go("Root")));
+    app.click("Back");
+    assert_eq!(app.did.pop(), Some(Do::Go("Back")));
+}
+
+#[test]
+fn pages_are_side_by_side_or_in_a_menu() {
+    for (width, is_wide) in [(900.0, true), (480.0, false)] {
+        let mut window = Window::new();
+        window.size.x = width;
+        let now = std::cell::Cell::new("Songs");
+        let add = |ui: &mut Ui| {
+            let pages = ["Songs", "Albums", "Artists", "Playlists"].map(|name| {
+                let page = Command::new(name, name).icon(icon::FILE);
+                page.one_of(now.get() == name)
+            });
+            let menu = [Item::Command(Command::new("x", "X"))];
+            let chosen = Header::new("Music", &menu).pages(pages).show(ui);
+            now.set(chosen.unwrap_or(now.get()));
+        };
+        window.frame(vec![], add);
+        assert_eq!(!window.all("Artists").is_empty(), is_wide);
+        if !is_wide {
+            window.click("Page", add);
+            window.frame(vec![], add);
+        }
+        window.click("Artists", add);
+        assert_eq!(now.get(), "Artists");
+        if is_wide {
+            // the arrow keys go through them (K5)
+            window.press(Key::Tab, add);
+            window.press(Key::ArrowRight, add);
+            assert_eq!(now.get(), "Playlists");
+            window.press(Key::ArrowRight, add);
+            assert_eq!(now.get(), "Playlists");
+        }
+    }
+}
+
+#[test]
+fn a_line_between_two_panes_can_be_moved() {
+    let mut window = Window::new();
+    let part = std::cell::Cell::new(0.5);
+    let add = |ui: &mut Ui| {
+        let mut now = part.get();
+        Split::new("Size of the list", &mut now).show(
+            ui,
+            |ui| Button::new("One").show(ui),
+            |ui| Button::new("Two").show(ui),
+        );
+        part.set(now);
+    };
+    window.frame(vec![], add);
+    let line = window.rect("Size of the list");
+    assert!(line.width() >= 8.0, "T6");
+    let from = line.center() + vec2(3.0, 0.0);
+    window.drag(from, from + vec2(100.0, 0.0), add);
+    window.frame(vec![], add);
+    let now = window.rect("Size of the list");
+    assert!((now.left() - line.left() - 100.0).abs() < 1.0);
+    assert!(window.rect("Two").left() >= now.right());
+    // each of them stays large enough
+    window.drag(now.center(), pos2(2.0, 300.0), add);
+    window.frame(vec![], add);
+    assert!(window.rect("Size of the list").left() >= 119.0);
+    window.press(Key::Tab, add);
+    while !(window.ctx.memory(|m| m.focused())).is_some_and(|id| {
+        let item = window.ctx.read_response(id);
+        item.is_some_and(|item| item.rect.width() < 15.0)
+    }) {
+        window.press(Key::Tab, add);
+    }
+    let before = window.rect("Size of the list").left();
+    window.press(Key::ArrowRight, add);
+    window.frame(vec![], add);
+    assert!(window.rect("Size of the list").left() > before);
+    for odd in [f32::NAN, -1.0, 7.0] {
+        part.set(odd);
+        window.frame(vec![], add);
+        let at = window.rect("Size of the list");
+        assert!(at.left() >= 119.0 && at.right() <= 681.0, "{odd}");
+    }
+}
