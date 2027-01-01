@@ -1,4 +1,4 @@
-use super::{ring_around, room, short, text, work};
+use super::{own_id, ring_around, room, short, text, work};
 use crate::icon::Icon;
 use crate::menu::Command;
 use crate::style::{self, Kind, Lift, off, raised};
@@ -27,6 +27,7 @@ pub struct Button {
     is_busy: bool,
     room_for: Vec<String>,
     hint: Option<Hint>,
+    most: Option<f32>,
 }
 
 impl Button {
@@ -41,6 +42,7 @@ impl Button {
             is_busy: false,
             room_for: Vec::new(),
             hint: None,
+            most: None,
         }
     }
 
@@ -93,7 +95,8 @@ impl Button {
     }
 
     /// A tooltip with a picture, for something that is hard to explain. While the button can't be
-    /// used, its tooltip says what is missing instead.
+    /// used, its tooltip says what is missing instead. With the button of a command, the hint also has
+    /// its name and its keys.
     pub fn hint(mut self, hint: Hint) -> Self {
         self.hint = Some(hint);
         self
@@ -142,9 +145,24 @@ impl Button {
         let widest = names.map(|name| text(ui, name).size().x);
         let widest = widest.fold(0.0, f32::max);
         match self.has_name {
-            true => (self.around() + widest).ceil().min(room(ui)),
+            true => (self.around() + widest)
+                .ceil()
+                .min(self.most.unwrap_or_else(|| room(ui))),
             false => ui.spacing().interact_size.y,
         }
+    }
+
+    /// It is still the same button if it has another of its names, or another number in it. Then it
+    /// keeps the keyboard.
+    fn lasting_name(&self) -> String {
+        let name = self.room_for.first().unwrap_or(&self.name);
+        name.chars().filter(|sign| !sign.is_numeric()).collect()
+    }
+
+    /// Not wider than that, whatever room there is.
+    pub(super) fn at_most(mut self, width: f32) -> Self {
+        self.most = Some(width);
+        self
     }
 
     /// How much of its width isn't for the name.
@@ -162,14 +180,16 @@ impl Button {
             false => text(ui, ""),
         };
         let (icon, is_short) = (if self.icon.is_some() { ICON } else { 0.0 }, name.elided);
-        let (rect, item) = ui.allocate_exact_size(size, Sense::click());
+        let id = own_id(ui, &self.lasting_name());
+        let (_, rect) = ui.allocate_space(size);
+        let item = ui.interact(rect, id, Sense::click());
         let can_run = self.can_run();
         item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &self.name));
         if ui.is_rect_visible(rect) {
             self.paint(ui, rect, &item, name, icon);
         }
         if let Some(hint) = self.hint.as_ref().filter(|_| self.missing.is_none()) {
-            return item.hint(hint);
+            return item.hint(&hint.clone().titled(self.about));
         }
         let mut about = match (self.has_name, self.about.is_empty()) {
             (_, false) => self.about,

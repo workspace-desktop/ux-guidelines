@@ -391,6 +391,8 @@ fn a_notice_goes_after_a_while_but_an_error_stays() {
     window.frame(vec![], &mut add);
     assert!(window.all("Undo").is_empty());
     assert_eq!(window.all("Close").len(), 1);
+    // (it has just moved to where the other one was)
+    window.time += 1.0;
     window.click("Close", &mut add);
     window.frame(vec![], &mut add);
     assert!(window.all("Close").is_empty());
@@ -991,26 +993,148 @@ fn a_notice_comes_from_the_edge_near_the_pointer() {
 }
 
 #[test]
-fn a_notice_stays_where_it_is_when_others_come_and_go() {
+fn notices_are_in_one_place_and_close_their_gaps() {
+    for y in [250.0, 350.0] {
+        let (mut window, mut notices) = (Window::new(), Notices::default());
+        let first = notice_for(&mut window, &mut notices, pos2(400.0, y));
+        let second = notice_for(&mut window, &mut notices, pos2(401.0, y));
+        // (the pointer is near the other edge now)
+        let third = notice_for(&mut window, &mut notices, pos2(400.0, 600.0 - y));
+        let names = [(400.0, y), (401.0, y), (400.0, 600.0 - y)];
+        let name = |n: usize| format!("Error: At {:?}", pos2(names[n].0, names[n].1));
+        let step = second.top() - first.top();
+        assert!((third.top() - second.top() - step).abs() < 1.0);
+        assert_eq!(step > 0.0, y < 300.0);
+        let close_first = |window: &mut Window, notices: &mut Notices<()>| {
+            let closes = window.all("Close");
+            let at = if y < 300.0 {
+                closes.first()
+            } else {
+                closes.last()
+            };
+            let at = at.unwrap().bounds().unwrap();
+            let at = pos2(at.x0 as f32 + 5.0, at.y0 as f32 + 5.0);
+            window.drag(at, at, |ui| {
+                notices.show(ui);
+            });
+        };
+        close_first(&mut window, &mut notices);
+        // the next one comes to where it was, and a click that is too early does nothing to it
+        close_first(&mut window, &mut notices);
+        let on_way = window.rect(&name(1)).top();
+        assert!((on_way - first.top()).abs() < (on_way - second.top()).abs() + step.abs());
+        window.time += 1.0;
+        window.frame(vec![], |ui| {
+            notices.show(ui);
+        });
+        assert_eq!(window.all("Close").len(), 2);
+        // (the words aren't all as wide)
+        assert_eq!(window.rect(&name(1)).min, first.min);
+        assert_eq!(window.rect(&name(2)).min, second.min);
+        // in a small window, they are all still in it
+        window.size = vec2(400.0, 300.0);
+        for _ in 0..2 {
+            window.time += 1.0;
+            window.frame(vec![], |ui| {
+                notices.show(ui);
+            });
+        }
+        let small = Rect::from_min_size(Pos2::ZERO, window.size);
+        assert!(small.contains_rect(window.rect(&name(1))));
+        assert!(small.contains_rect(window.rect(&name(2))));
+    }
+}
+
+#[test]
+fn a_notice_comes_below_the_pointer_only_when_it_rests() {
     let (mut window, mut notices) = (Window::new(), Notices::default());
     let first = notice_for(&mut window, &mut notices, pos2(400.0, 250.0));
-    let second = notice_for(&mut window, &mut notices, pos2(400.0, 251.0));
-    let third = notice_for(&mut window, &mut notices, pos2(400.0, 500.0));
-    assert!(first.bottom() < second.top() && second.bottom() < third.top());
-    let of_first = window.all("Close")[0].bounds().unwrap();
-    let close = pos2(of_first.x0 as f32 + 5.0, of_first.y0 as f32 + 5.0);
-    window.drag(close, close, |ui| {
+    let below = Event::PointerMoved(pos2(400.0, first.bottom() + 40.0));
+    window.frame(vec![below], |ui| {
         notices.show(ui);
     });
+    notices.tell(Kind::Bad, "Another one");
+    for (wait, count) in [(0.5, 1), (0.6, 2)] {
+        window.time += wait;
+        for _ in 0..2 {
+            window.frame(vec![], |ui| {
+                notices.show(ui);
+            });
+        }
+        assert_eq!(window.all("Close").len(), count);
+    }
+}
+
+#[test]
+fn a_notice_behind_a_question_waits_for_people() {
+    let (mut window, mut asks) = Asks::opened(true);
+    window.size = vec2(400.0, 230.0);
+    let mut notices = Notices::<()>::default();
+    notices.tell(Kind::Good, "Saved");
+    for _ in 0..5 {
+        window.time += 8.0;
+        window.frame(vec![], |ui| {
+            asks.add(ui);
+            notices.show(ui);
+        });
+    }
+    asks.is_open = false;
+    for _ in 0..3 {
+        window.time += 1.0;
+        window.frame(vec![], |ui| {
+            asks.add(ui);
+            notices.show(ui);
+        });
+    }
+    assert_eq!(window.all("Saved").len(), 1);
+}
+
+#[test]
+fn a_part_of_nothing_is_no_number() {
+    let mut window = Window::new();
+    let doing = Doing::new(How::Arrives, "Copying", f32::NAN);
+    let icon = Picture::Icon(crate::icon::FILE, egui::Color32::WHITE);
     window.frame(vec![], |ui| {
-        notices.show(ui);
+        Thing::new(icon, "Empty").doing(Some(&doing)).tile(ui);
     });
-    assert_eq!(window.all("Close").len(), 2);
-    let now = window.rect("Error: At [400.0 251.0]");
-    assert_eq!(now, second);
-    // the next one takes the free place
-    let fourth = notice_for(&mut window, &mut notices, pos2(400.0, 249.0));
-    assert!((fourth.top() - first.top()).abs() < 1.0);
+    assert_eq!(window.all("Empty, Copying").len(), 1);
+}
+
+#[test]
+fn a_switch_keeps_the_keyboard_when_something_appears_above() {
+    let (mut window, mut on, mut more) = (Window::new(), false, false);
+    let mut add = |ui: &mut Ui, more: bool| {
+        if more {
+            ui.label("Something new");
+            let _ = Button::new("Another one").show(ui);
+        }
+        Check::new("Dark", &mut on).switch(ui);
+    };
+    window.press(Key::Tab, |ui| add(ui, more));
+    more = true;
+    window.frame(vec![], |ui| add(ui, more));
+    window.press(Key::Space, |ui| add(ui, more));
+    assert!(on);
+}
+
+#[test]
+fn a_row_that_is_too_short_tells_the_whole_name() {
+    let mut window = Window::new();
+    window.size = vec2(200.0, 200.0);
+    let name = "A very long name that has no room in so short a row.txt";
+    let icon = Picture::Icon(crate::icon::FILE, egui::Color32::WHITE);
+    let mut add = |ui: &mut Ui| {
+        Thing::new(icon, name).row(ui);
+    };
+    window.frame(vec![], &mut add);
+    let at = window.rect(name).center();
+    window.frame(vec![Event::PointerMoved(at)], &mut add);
+    for _ in 0..4 {
+        window.time += 1.0;
+        window.frame(vec![], &mut add);
+    }
+    let is_it = |node: &&Node| node.value().is_some_and(|value| value.contains(name));
+    assert_eq!(window.nodes.iter().filter(is_it).count(), 1);
 }
 
 #[test]
@@ -1162,4 +1286,143 @@ fn what_is_in_front_is_solid_without_blur() {
         .textures_delta
         .clear();
     }
+}
+
+/// A Friday.
+fn today() -> Day {
+    Day::new(2027, 1, 1).unwrap()
+}
+
+#[test]
+fn a_day_can_be_chosen_with_the_pointer() {
+    let (mut window, mut day, mut count) = (Window::new(), None, 0);
+    let mut add = |ui: &mut Ui| {
+        let calendar = Calendar::new("Trip", &mut day).now(today());
+        count += i32::from(calendar.show(ui));
+    };
+    window.click("Tuesday, 2027-01-19", &mut add);
+    window.click("Next month", &mut add);
+    // (the page has a few days of the next month too, and stays where it is)
+    window.click("Thursday, 2027-03-04", &mut add);
+    window.frame(vec![], &mut add);
+    assert_eq!(window.all("February 2027, Show all months").len(), 0);
+    assert_eq!((day, count), (Day::new(2027, 3, 4), 2));
+}
+
+#[test]
+fn a_day_long_ago_is_a_few_clicks_away() {
+    let (mut window, mut day) = (Window::new(), Some(today()));
+    let mut add = |ui: &mut Ui| {
+        let calendar = Calendar::new("Day of birth", &mut day).until(today());
+        calendar.now(today()).show(ui);
+    };
+    for name in [
+        "January 2027, Show all months",
+        "2027, Show years",
+        "Previous 12 years",
+        "Previous 12 years",
+        "Previous 12 years",
+        "1987",
+        "April 1987",
+        "Thursday, 1987-04-23",
+    ] {
+        window.click(name, &mut add);
+    }
+    assert_eq!(day, Day::new(1987, 4, 23));
+}
+
+#[test]
+fn a_calendar_works_with_the_keyboard() {
+    let (mut window, mut day) = (Window::new(), Some(today()));
+    let mut add = |ui: &mut Ui| {
+        let _ = Button::new("Before").show(ui);
+        Calendar::new("Trip", &mut day).now(today()).show(ui);
+        let _ = Button::new("After").show(ui);
+    };
+    window.click("Friday, 2027-01-01, today", &mut add);
+    // (a click doesn't take the keyboard. Before the days are the other button, the three at the right
+    // and the name of the month.)
+    for _ in 0..6 {
+        window.press(Key::Tab, &mut add);
+    }
+    let keys = [
+        Key::ArrowDown,
+        Key::ArrowRight,
+        Key::PageDown,
+        Key::Home,
+        Key::ArrowUp,
+        Key::Enter,
+    ];
+    for key in keys {
+        window.press(key, &mut add);
+        window.frame(vec![], &mut add);
+    }
+    // the 8th, the 9th, February 9, its Monday, and a week before that
+    assert_eq!(day, Day::new(2027, 2, 1));
+}
+
+#[test]
+fn a_calendar_keeps_its_size_and_its_limits() {
+    let (mut window, mut day) = (Window::new(), Some(today()));
+    let mut sizes = Vec::new();
+    let mut add = |ui: &mut Ui, set: Option<Day>| {
+        day = set.or(day);
+        let before = ui.cursor().top();
+        let calendar = Calendar::new("Trip", &mut day).now(today());
+        calendar
+            .from(Day::new(2026, 12, 20).unwrap())
+            .until(Day::new(2027, 11, 5).unwrap())
+            .show(ui);
+        sizes.push(ui.cursor().top() - before);
+    };
+    window.click("Saturday, 2027-01-02", |ui| add(ui, None));
+    let names = [
+        "Previous month",
+        "Saturday, 2026-12-19",
+        "December 2026, Show all months",
+        "Next year",
+        "December 2027",
+        "2027, Show years",
+    ];
+    for name in names {
+        window.click(name, |ui| add(ui, None));
+    }
+    // the app chooses another one, and its month comes
+    let other = Day::new(2027, 7, 14);
+    window.frame(vec![], |ui| add(ui, other));
+    window.frame(vec![], |ui| add(ui, None));
+    assert_eq!(window.all("July 2027, Show all months").len(), 1);
+    assert!(sizes[0] > 280.0 && sizes.iter().all(|size| *size == sizes[0]));
+    assert_eq!(day, other);
+    // at the ends of time
+    for (day, name) in [
+        (Day::new(1, 1, 1), "Previous month"),
+        (Day::new(9999, 12, 31), "Next month"),
+    ] {
+        let (mut window, mut day) = (Window::new(), day);
+        window.click(name, |ui| {
+            Calendar::new("Trip", &mut day).now(today()).show(ui);
+        });
+    }
+}
+
+#[test]
+fn a_field_for_a_day_opens_the_calendar() {
+    let (mut window, mut day, mut is_changed) = (Window::new(), Some(today()), false);
+    let mut add = |ui: &mut Ui| {
+        let calendar = Calendar::new("Start", &mut day).now(today());
+        is_changed |= calendar.field(ui);
+    };
+    window.click("Start", &mut add);
+    for _ in 0..3 {
+        window.frame(vec![], &mut add);
+    }
+    window.press(Key::ArrowDown, &mut add);
+    window.frame(vec![], &mut add);
+    window.press(Key::Enter, &mut add);
+    window.frame(vec![], &mut add);
+    window.frame(vec![], &mut add);
+    assert!(window.all("Friday, 2027-01-08").is_empty());
+    assert!(is_changed);
+    assert_eq!(day, Day::new(2027, 1, 8));
 }

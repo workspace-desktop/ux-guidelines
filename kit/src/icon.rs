@@ -42,6 +42,8 @@ pub const ADD: Icon = Icon(regular::PLUS);
 pub const SAVE: Icon = Icon(regular::FLOPPY_DISK);
 pub const UNDO: Icon = Icon(regular::ARROW_COUNTER_CLOCKWISE);
 pub const SETTINGS: Icon = Icon(regular::GEAR);
+pub const CALENDAR: Icon = Icon(regular::CALENDAR_BLANK);
+pub const TODAY: Icon = Icon(regular::CALENDAR_DOT);
 pub const HELP: Icon = Icon(regular::QUESTION);
 /// What something says: that it worked, that it needs attention, and that it failed.
 pub const GOOD: Icon = Icon(regular::CHECK_CIRCLE);
@@ -69,7 +71,18 @@ pub(crate) const REST: Icon = Icon(regular::DOTS_THREE_VERTICAL);
 
 const FONT: &str = "kit-icons";
 
+/// The font of all words: Adwaita Sans, under the SIL Open Font License. Its license is beside it.
+const WORDS: &[u8] = include_bytes!("../assets/adwaita-sans/AdwaitaSans-Regular.ttf");
+
 pub(crate) fn install(ctx: &Context) {
+    ctx.add_font(FontInsert {
+        name: "Adwaita Sans".into(),
+        data: FontData::from_static(WORDS),
+        families: vec![InsertFontFamily {
+            family: FontFamily::Proportional,
+            priority: FontPriority::Highest,
+        }],
+    });
     ctx.add_font(FontInsert {
         name: FONT.into(),
         data: FontData::from_static(Variant::Regular.font_bytes()),

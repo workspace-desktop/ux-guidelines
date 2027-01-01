@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 const SMALLER: i32 = 4;
 
 /// How bright what is behind can be, on a dark and on a light surface.
-const LIMITS: [[f32; 2]; 2] = [[0.0, 0.45], [0.6, 1.0]];
+pub(crate) const LIMITS: [[f32; 2]; 2] = [[0.0, 0.28], [0.86, 1.0]];
 
 /// What is behind `rect`, and then the same blurred, with `part` of `color` over it. The shadow goes
 /// in between, so that it can't be seen through the surface. Nothing if there is no blur now.
@@ -80,11 +80,14 @@ struct Parts {
     pictures: [Picture; 3],
     /// What was taken, in pixels from the lower left corner: x, y, width and height.
     taken: [i32; 4],
+    /// How large that is in the blurred picture.
+    used: [i32; 2],
 }
 
 struct Picture {
     texture: glow::Texture,
     frame: glow::Framebuffer,
+    /// It only grows, as surfaces of different sizes use it in the same frame.
     size: [i32; 2],
 }
 
@@ -101,21 +104,24 @@ out vec4 color;
 uniform sampler2D from;
 uniform vec2 towards;
 uniform float wide;
+uniform vec2 used;
 void main() {
+    vec2 pixel = 1.0 / vec2(textureSize(from, 0));
+    vec2 most = (used - 0.5) * pixel;
     float gap = max(1.0, wide * 2.5 / 12.0);
     vec3 sum = vec3(0.0);
     float all = 0.0;
     for (int n = -12; n <= 12; n++) {
         float far = float(n) * gap;
         float part = exp(-far * far / (2.0 * wide * wide));
-        sum += part * texture(from, at + towards * far).rgb;
+        sum += part * texture(from, clamp((at * used + towards * far) * pixel, 0.5 * pixel, most)).rgb;
         all += part;
     }
     color = vec4(sum / all, 1.0);
 }";
 
-/// The colors behind it get stronger, as they do behind real glass. But nothing gets so bright or so
-/// dark that the text on it would be hard to read. (C3)
+/// The colors behind it get stronger, as they do behind real glass. But no part of them gets so bright
+/// or so dark that the text on it would be hard to read, whatever the color is. (C3)
 const COVER: &str = "
 in vec2 at;
 out vec4 color;
@@ -125,13 +131,19 @@ uniform vec2 size;
 uniform float radius;
 uniform vec4 over;
 uniform vec2 limits;
+uniform vec2 used;
 void main() {
     vec2 side = abs(at * size - size / 2.0) - (size / 2.0 - radius);
     float far = length(max(side, 0.0)) + min(max(side.x, side.y), 0.0) - radius;
     float inside = clamp(0.5 - far, 0.0, 1.0);
-    vec3 back = texture(from, where.xy + at * where.zw).rgb;
+    vec2 pixel = 1.0 / vec2(textureSize(from, 0));
+    vec2 place = (where.xy + at * where.zw) * used;
+    vec3 back = texture(from, clamp(place, vec2(0.5), used - 0.5) * pixel).rgb;
     float gray = dot(back, vec3(0.3, 0.59, 0.11));
-    back = clamp(clamp(gray, limits.x, limits.y) + (back - gray) * 1.6, 0.0, 1.0);
+    back = clamp(gray + (back - gray) * 1.6, 0.0, 1.0);
+    back *= min(1.0, limits.y / max(max(back.r, max(back.g, back.b)), 0.001));
+    float dark = 1.0 - min(back.r, min(back.g, back.b));
+    back = 1.0 - (1.0 - back) * min(1.0, (1.0 - limits.x) / max(dark, 0.001));
     color = vec4(mix(back, over.rgb, over.a) * inside, inside);
 }";
 
@@ -141,7 +153,16 @@ impl Gpu {
             *self = Self::Ready(Parts::new(gl.gl())?);
         }
         match self {
-            Self::Ready(parts) => parts.take(gl, info, wide * info.pixels_per_point),
+            Self::Ready(parts) => {
+                let outcome = parts.take(gl, info, wide * info.pixels_per_point);
+                // (also if it failed halfway, or nothing would be drawn to the window any more)
+                // SAFETY: it is the one that egui draws to.
+                unsafe {
+                    gl.gl()
+                        .bind_framebuffer(glow::FRAMEBUFFER, gl.intermediate_fbo())
+                };
+                outcome
+            }
             _ => Ok(()),
         }
     }
@@ -194,6 +215,7 @@ impl Parts {
                 cover: program(COVER)?,
                 pictures: [picture()?, picture()?, picture()?],
                 taken: [0; 4],
+                used: [0; 2],
             })
         }
     }
@@ -214,9 +236,12 @@ impl Parts {
             return Ok(());
         }
         let [half, first, second] = &mut self.pictures;
-        half.resize(gl, size.map(|side| (side / 2).max(1)))?;
+        let of_half = size.map(|side| (side / 2).max(1));
+        let used = size.map(|side| (side / SMALLER).max(1));
+        self.used = used;
+        half.grow(gl, of_half)?;
         for picture in [&mut *first, &mut *second] {
-            picture.resize(gl, size.map(|side| (side / SMALLER).max(1)))?;
+            picture.grow(gl, used)?;
         }
         // SAFETY: all of it is from this context. egui sets its own state again after this, but for
         // the frame that it draws to.
@@ -224,33 +249,38 @@ impl Parts {
             while gl.get_error() != glow::NO_ERROR {}
             gl.disable(glow::SCISSOR_TEST);
             gl.disable(glow::BLEND);
-            let smaller = |from, [x, y, right, high]: [i32; 4], to: &Picture| {
+            let smaller = |from, [x, y, right, high]: [i32; 4], to: &Picture, size: [i32; 2]| {
                 gl.bind_framebuffer(glow::READ_FRAMEBUFFER, from);
                 gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(to.frame));
-                let [width, height] = to.size;
+                let [width, height] = size;
                 let (what, how) = (glow::COLOR_BUFFER_BIT, glow::LINEAR);
                 gl.blit_framebuffer(x, y, right, high, 0, 0, width, height, what, how);
             };
-            smaller(window, [left, low, right, high], half);
-            smaller(Some(half.frame), [0, 0, half.size[0], half.size[1]], first);
+            smaller(window, [left, low, right, high], half, of_half);
+            smaller(
+                Some(half.frame),
+                [0, 0, of_half[0], of_half[1]],
+                first,
+                used,
+            );
             gl.bind_vertex_array(Some(self.points));
             gl.active_texture(glow::TEXTURE0);
             gl.use_program(Some(self.blur));
             let place = |name| gl.get_uniform_location(self.blur, name);
             gl.uniform_1_i32(place("from").as_ref(), 0);
             gl.uniform_1_f32(place("wide").as_ref(), (wide / SMALLER as f32).max(0.5));
-            let [width, height] = first.size;
+            let [width, height] = used;
+            gl.uniform_2_f32(place("used").as_ref(), width as f32, height as f32);
             gl.viewport(0, 0, width, height);
             for (from, to, towards) in [
-                (&*first, &*second, [1.0 / width as f32, 0.0]),
-                (&*second, &*first, [0.0, 1.0 / height as f32]),
+                (&*first, &*second, [1.0, 0.0]),
+                (&*second, &*first, [0.0, 1.0]),
             ] {
                 gl.bind_framebuffer(glow::FRAMEBUFFER, Some(to.frame));
                 gl.bind_texture(glow::TEXTURE_2D, Some(from.texture));
                 gl.uniform_2_f32(place("towards").as_ref(), towards[0], towards[1]);
                 gl.draw_arrays(glow::TRIANGLES, 0, 3);
             }
-            gl.bind_framebuffer(glow::FRAMEBUFFER, window);
             match gl.get_error() {
                 glow::NO_ERROR => Ok(()),
                 error => Err(format!("the graphics driver says {error:#x}")),
@@ -284,6 +314,8 @@ impl Parts {
                 size[0] / width,
                 size[1] / height,
             );
+            let [wide, high] = self.used.map(|side| side as f32);
+            gl.uniform_2_f32(place("used").as_ref(), wide, high);
             gl.uniform_2_f32(place("size").as_ref(), size[0], size[1]);
             gl.uniform_1_f32(place("radius").as_ref(), radius);
             gl.uniform_4_f32(place("over").as_ref(), r, g, b, part);
@@ -295,18 +327,27 @@ impl Parts {
 }
 
 impl Picture {
-    fn resize(&mut self, gl: &glow::Context, size: [i32; 2]) -> Result<(), String> {
-        if self.size == size {
+    fn grow(&mut self, gl: &glow::Context, [width, height]: [i32; 2]) -> Result<(), String> {
+        let before = self.size;
+        // (a little more, so that it doesn't happen in each frame while a window gets larger)
+        let side = |had: i32, needs: i32| {
+            if needs > had {
+                (needs + 63) / 64 * 64
+            } else {
+                had
+            }
+        };
+        self.size = [side(before[0], width), side(before[1], height)];
+        if self.size == before {
             return Ok(());
         }
-        self.size = size;
         // SAFETY: as in `Parts::take`.
         unsafe {
             let all = glow::TEXTURE_2D;
             gl.bind_texture(all, Some(self.texture));
             let (kind, format) = (glow::RGBA8 as i32, glow::RGBA);
             let empty = glow::PixelUnpackData::Slice(None);
-            let [width, height] = size;
+            let [width, height] = self.size;
             let bytes = glow::UNSIGNED_BYTE;
             gl.tex_image_2d(all, 0, kind, width, height, 0, format, bytes, empty);
             for (what, how) in [

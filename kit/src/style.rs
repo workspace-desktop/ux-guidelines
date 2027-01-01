@@ -443,6 +443,16 @@ pub(crate) fn sheet(
 /// How much of a surface is its own color if what is behind it is blurred.
 const OWN: f32 = 0.6;
 
+/// How strong the light on such a surface is.
+const FLOAT_LIGHT: f32 = 0.05;
+
+fn float_fill(visuals: &Visuals) -> Color32 {
+    match visuals.dark_mode {
+        true => visuals.window_fill,
+        false => Color32::WHITE,
+    }
+}
+
 /// A surface in front of the window, such as a question. It blurs what is behind it, unless the
 /// person doesn't want that.
 pub(crate) fn float(
@@ -455,10 +465,7 @@ pub(crate) fn float(
     let dark = if visuals.dark_mode { 150 } else { 70 };
     let light = if visuals.dark_mode { 45 } else { 255 };
     let edge = Stroke::new(1.0, mark(visuals, 0.35));
-    let fill = match visuals.dark_mode {
-        true => visuals.window_fill,
-        false => Color32::WHITE,
-    };
+    let fill = float_fill(visuals);
     let (before, back) = match crate::blur::behind(painter, rect, round, fill, OWN) {
         Some([taken, blurred]) => (taken, blurred),
         None => (Shape::Noop, RectShape::filled(rect, round, fill).into()),
@@ -469,7 +476,7 @@ pub(crate) fn float(
             .as_shape(rect, round)
             .into(),
         back,
-        raised(painter, visuals, rect, round, 0.05),
+        raised(painter, visuals, rect, round, FLOAT_LIGHT),
         RectShape::stroke(rect, round, edge, StrokeKind::Inside).into(),
         lip(rect, round, Color32::from_white_alpha(light), true),
     ])
@@ -632,6 +639,39 @@ mod tests {
                     }
                     let is_seen = |back: &Color32| contrast(color(v, kind), *back) >= 3.0;
                     assert!(backs(v).iter().all(is_seen), "{kind:?} in {theme:?}");
+                }
+            }
+        }
+    }
+
+    /// What is behind can have any color. None of its parts gets past [`crate::blur::LIMITS`], so gray
+    /// at the limit is the worst.
+    #[test]
+    fn text_on_a_blurred_surface_can_be_read() {
+        let ctx = Context::default();
+        install(&ctx);
+        for (theme, limits) in [Theme::Dark, Theme::Light]
+            .into_iter()
+            .zip(crate::blur::LIMITS)
+        {
+            let v = &ctx.style_of(theme).visuals;
+            for limit in limits {
+                let back = Color32::from_gray((limit * 255.0) as u8);
+                let back = back.lerp_to_gamma(float_fill(v), OWN);
+                let lit = back.lerp_to_gamma(v.text_color(), FLOAT_LIGHT * BRIGHT);
+                for back in [back, lit] {
+                    for (name, color, least) in [
+                        ("text", v.text_color(), 7.0),
+                        ("dim", dim(v), 7.0),
+                        ("off", off(v), 4.5),
+                        ("red", color(v, Kind::Bad), 3.0),
+                        ("yellow", color(v, Kind::Warning), 3.0),
+                        ("green", color(v, Kind::Good), 3.0),
+                        ("accent", color(v, Kind::Accent), 3.0),
+                    ] {
+                        let found = contrast(color, back);
+                        assert!(found >= least, "{name} in {theme:?} on {back:?}: {found}");
+                    }
                 }
             }
         }

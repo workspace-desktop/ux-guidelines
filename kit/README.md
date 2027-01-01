@@ -93,8 +93,9 @@ fn page(ui: &mut Ui, name: &mut String, sort: &mut u8, hidden: &mut bool) {
 | `Slider` | A number that people choose by feel | K5 |
 | `card`, `heading`, `line`, `badge` | Things that belong together, and a word about something | C1 |
 | `Progress`, `spinner` | Something that takes a while | C5, Q6 |
-| `Thing` | Something that people have, such as a file, as a tile or as a row. Its picture shows what happens to it: it builds up, gets crumpled or gets squeezed. With `Picture::paint`, an app can do the same in layouts of its own | C5, N2, Q9 |
-| `Notices` | What has just happened, with a button such as "Undo". They slide in from the edge that is closest to the pointer or the focus. An error stays until somebody closes it | N3, Q1, Q2, Q8 |
+| `Calendar`, `Day` | A month to look at or to choose a day, with dots for events, limits and the numbers of the weeks. `field` is a button that opens it. Names and the start of the week come from the region | C1, K5, N2 |
+| `Thing` | Something that people have, such as a file, as a tile or as a row. Its picture shows what happens to it: it builds up, gets crumpled or gets squeezed. A `Folder` has pictures of what is in it, as in Filespace, and they move along. With `Picture::paint`, an app can do the same in layouts of its own | C5, N2, Q9 |
+| `Notices` | What has just happened, with a button such as "Undo". They slide in from the edge that is closest to the pointer or the focus, and all of them stay together. An error stays until somebody closes it | N3, Q1, Q2, Q8 |
 | `Dialog` | A question or a small form. People can move it, and it doesn't lock the window. If one of its buttons is a `danger`, Enter presses none of them at first | C12, K7, Q3, Q4, Q7 |
 
 ## What it does
@@ -112,7 +113,7 @@ fn page(ui: &mut Ui, name: &mut String, sort: &mut u8, hidden: &mut bool) {
 | Keyboard shortcuts. A text field and a focused button keep the keys that they need | M6 |
 | `menu`: right-click menus, button menus and one level of submenus, always in full size. They leave the window if they don't fit | M2, M4, M6, M7, M10 |
 | `tip`: tooltips for the mouse and the keyboard, also on a dimmed button, where they say what is missing. A `Hint` has a picture that can move | H6, H21 |
-| Blur behind questions and notices. There is none if Workspace has it off, if the desktop says so with `ext-background-effect-v1`, or if the person wants a higher contrast. On an old graphics driver, they are solid | C3, C12 |
+| Blur behind questions and notices. There is none if Workspace has it off, if the desktop says so with `ext-background-effect-v1`, or if the person wants a higher contrast. Until Workspace has that protocol, it only says whether its own bars have blur, so with blur off for each bar, apps have none either. On an old graphics driver, they are solid | C3, C12 |
 | The focus ring, and the focus goes back after a menu | K6, K7 |
 | Scroll bars that are easy to see and hit, in their own place. They are only there if something scrolls, and then the content gets narrower. S1 wants the place to stay empty instead | S2, S3 and most of S1 |
 | A click counts however long you hold the button | S6 |
@@ -127,7 +128,7 @@ If the desktop gives a menu no place of its own, or doesn't answer within a seco
 - The left and right keys between the groups of the menu bar. Tab and Enter work.
 - Move and Resize in the window menu (H11). egui can only start them while a mouse button is down. The menu shows them dimmed and says how it works with the mouse.
 - Arrow keys between the buttons of the bar (K5). Tab goes through all of them.
-- Submenus that open in place in a narrow window (M13). They leave the window instead.
+- Submenus that open in place if the screen has no room beside the menu (M13).
 - The main menu at the top of the screen (M9).
 - Drop-down lists of egui itself stay in the window. Use `OneOf::list` instead.
 - Text with more than one line, a field for numbers, and tables and trees with columns and keyboard control.
@@ -135,8 +136,8 @@ If the desktop gives a menu no place of its own, or doesn't answer within a seco
 
 ## Where the code comes from
 
-`src/desktop`, `src/outside.rs`, `src/outside` and parts of `src/menu.rs`, `src/frame.rs` and `src/tip.rs` come from [Filespace](https://github.com/workspace-desktop/filespace), commit `62f173e`, which was under Apache 2.0. They were changed for the kit, and each file says so. The icons are from [Phosphor](https://phosphoricons.com), under the MIT license, through [egui-phosphor](https://github.com/amPerl/egui-phosphor).
+`src/desktop`, `src/outside.rs`, `src/outside` and parts of `src/menu.rs`, `src/frame.rs`, `src/tip.rs` and `src/parts/folder.rs` come from [Filespace](https://github.com/workspace-desktop/filespace), commit `62f173e`, which was under Apache 2.0. They were changed for the kit, and each file says so. The icons are from [Phosphor](https://phosphoricons.com), under the MIT license, through [egui-phosphor](https://github.com/amPerl/egui-phosphor). The font is Adwaita Sans from [GNOME](https://gitlab.gnome.org/GNOME/adwaita-fonts), under the [SIL Open Font License](assets/adwaita-sans/LICENSE).
 
 ## License
 
-[Apache 2.0](LICENSE), only for this folder. The text of the guidelines has [another license](../LICENSE).
+[Apache 2.0](LICENSE), only for this folder and without the font. The text of the guidelines has [another license](../LICENSE).

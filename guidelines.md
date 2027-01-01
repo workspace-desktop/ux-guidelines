@@ -48,7 +48,7 @@ People find a control by its place before they read its icon. Tabs come and go, 
 
 **H4. The bar is 42 px high and its buttons are 34 px high.** Then windows next to each other line up, and the shell already uses these sizes. Both grow with the text size.
 
-**H5. An icon stands alone only if it is one of these: back, forward, up, search, add, close, pin, sidebar, start page, main menu, more, to the top, to the bottom, window buttons.** Other actions show an icon and a word. Few icons are understood without one.
+**H5. An icon stands alone only if it is one of these: back, forward, up, search, add, close, pin, sidebar, start page, main menu, more, help, to the top, to the bottom, window buttons.** Other actions show an icon and a word. Few icons are understood without one.
 
 **H6. Every control in the bar has a tooltip with its name and its shortcut. It also appears when the control gets the keyboard focus.** That explains the icons and teaches the shortcuts. A dimmed control says there what is missing, such as "Choose a file first".
 
@@ -211,7 +211,7 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **M12. Entries that differ in only a word or two share a submenu.** "Open in split" leads to Right, Left, Top and Bottom instead of taking four entries. The name of the submenu says what is in it. "More" says nothing. In a main menu with groups, they stay in their group, because submenus are only one level deep, see M2.
 
-**M13. A submenu opens beside its menu if there is room on the screen. If not, it opens in place: the menu shows the entries of the submenu, with "Back" at the top.** Beside is the first choice, because people still see where they came from. In place always fits, also at the edge of the screen. "Back" appears right where the person clicked, so a wrong click is easy to take back. The Left key and Escape go back too. The second click of a double click does nothing, because it would hit an entry nobody has read yet.
+**M13. A submenu opens beside its menu if there is room on the screen. If not, it opens in place: the menu shows the entries of the submenu, with "Back" at the top.** It goes to the side that its arrow points to, also past the edge of the window, and only the edge of the screen turns it around. Beside is the first choice, because people still see where they came from. In place always fits, also at the edge of the screen. "Back" appears right where the person clicked, so a wrong click is easy to take back. The Left key and Escape go back too. The second click of a double click does nothing, because it would hit an entry nobody has read yet.
 
 **M14. A command that deletes for good isn't in the right-click menu at first, except in the trash.** It would be right next to "Move to trash", and one slip can't be undone. It is in the main menu with its shortcut, and it asks first. In the trash, deleting is what people come for, so "Delete permanently" and "Restore" are in the menu there.
 
@@ -254,7 +254,7 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **F8. A page of settings uses the width of the window.** Groups are side by side if there is room. A control is right next to its name. If the name is at the left edge and the switch at the right one, people lose the line on the way.
 
-**F9. Settings use the controls of a desktop:** a switch for on and off, radio buttons for a few choices, a list for many. A checkbox is for what only counts later, such as in a form, and for several things in a list. A switch says with the side of its knob and with a check mark that it is on, not only with its color. All choices of a radio group are visible without a click. The words next to a switch or a checkbox can be clicked too.
+**F9. Settings use the controls of a desktop:** a switch for on and off, radio buttons for a few choices, a list for many. A checkbox is for what only counts later, such as in a form, and for several things in a list. A switch says with the side of its knob and with a line on it, like the one on the switch of a device, that it is on, not only with its color. All choices of a radio group are visible without a click. The words next to a switch or a checkbox can be clicked too.
 
 ## Keyboard
 
@@ -349,8 +349,9 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **Q8. A notice appears where the person is looking.** It slides in from the upper edge if the pointer is in the upper half of the window, and from the lower edge otherwise. People who use the keyboard get it near what has the focus. Somebody who works at the top of a large window doesn't see what happens at the bottom.
 
-- It is never below the pointer, so nobody clicks it by accident.
-- Once it is there, it stays in its place, also when the pointer moves or another notice goes.
+- It never appears below a pointer that moves, so nobody clicks it by accident. A click on a notice that has just moved there does nothing either.
+- All notices are in one place. The next ones join the first, also if the pointer is somewhere else by then. When one goes, the others close the gap.
+- None goes by itself while the pointer or the keyboard is on one of them, because the others would move.
 - It lies over the content and below the header bar.
 
 **Q9. Work on a thing shows on the thing itself.** A spinner in a corner isn't enough. On a large screen, people look at their file, see nothing, and think that it doesn't work.

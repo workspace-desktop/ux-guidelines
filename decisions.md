@@ -214,9 +214,9 @@ Blur alone doesn't make text easy to read. With the colors of the kit, this much
 
 ## 23. Which font do apps use?
 
-The kit has the font that comes with egui, Ubuntu Light. Silas doesn't like it, and it is thin, which makes small text harder to read. The list "Font" on the page `cargo run --example parts` tries the well-known fonts that the computer has.
+For now, it is Adwaita Sans. Silas likes it better than the font that comes with egui, Ubuntu Light, which is thin and makes small text harder to read. Silas wants to look at more fonts later. The list "Font" on the page `cargo run --example parts` tries the well-known fonts that the computer has.
 
-I recommend Adwaita Sans. It is a little wider and stronger, it is made for screens, and GNOME uses it already. Its license, the SIL Open Font License, allows apps to bring it along. Nothing has changed yet.
+Adwaita Sans is made for screens, and GNOME uses it already. Its license, the SIL Open Font License, allows apps to bring it along, so the kit has it built in and every app looks the same on every computer.
 
 ## Where I would push back
 

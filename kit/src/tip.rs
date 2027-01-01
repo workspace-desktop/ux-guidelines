@@ -6,10 +6,10 @@
 // Apache-2.0. Changed for this crate.
 
 use crate::look::look;
-use crate::{icon, outside, style};
+use crate::{icon, outside, parts, style};
 use egui::{
-    Context, FocusDirection, FontId, Id, Order, Popup, Rect, Response, RichText, Role, Sense,
-    Tooltip, Ui, Vec2, WidgetInfo, WidgetText, vec2,
+    Context, FocusDirection, FontId, Id, Key, Modifiers, Order, Popup, Rect, Response, RichText,
+    Role, Sense, Tooltip, Ui, Vec2, WidgetInfo, WidgetText, vec2,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -93,6 +93,14 @@ impl Hint {
         self
     }
 
+    /// The same with another title, if there is one.
+    pub(crate) fn titled(mut self, title: String) -> Self {
+        if !title.is_empty() {
+            self.title = title;
+        }
+        self
+    }
+
     fn contents(&self, ui: &mut Ui) {
         ui.set_max_width(Self::WIDTH);
         ui.spacing_mut().item_spacing.y = 6.0;
@@ -117,8 +125,11 @@ impl Hint {
     /// A question mark beside something that is hard to understand. It shows the hint while the
     /// pointer is on it, and after a click or with the keyboard.
     pub fn mark(&self, ui: &mut Ui) {
-        const SIZE: f32 = 26.0;
-        let (rect, item) = ui.allocate_exact_size(Vec2::splat(SIZE), Sense::click());
+        // (S4)
+        const SIZE: f32 = 28.0;
+        let id = parts::own_id(ui, &self.title);
+        let (_, rect) = ui.allocate_space(Vec2::splat(SIZE));
+        let item = ui.interact(rect, id, Sense::click());
         let name = format!("{}: {}", self.title, self.words);
         item.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
         if item.clicked() {
@@ -137,6 +148,15 @@ impl Hint {
             ui.painter().rect_stroke(rect, round, ring, inside);
         }
         let is_open = item.has_focus();
+        // (Escape closes only this, and not also the question that it is in. egui has already taken
+        // the focus away.)
+        let shown = id.with("shown");
+        if parts::kept::<()>(ui.ctx(), shown).is_some() && !is_open {
+            ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+        }
+        if is_open {
+            parts::keep(ui.ctx(), shown, ());
+        }
         show(item, is_open, |ui| self.contents(ui));
     }
 }

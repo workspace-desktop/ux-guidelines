@@ -6,23 +6,31 @@
 //! dimmed, and its tooltip says what is missing (H6).
 
 mod button;
+mod calendar;
 mod card;
 mod choice;
+mod day;
 mod dialog;
 mod field;
+mod folder;
 mod notice;
+mod picture;
 mod slider;
 mod thing;
 mod work;
 
 pub use button::Button;
+pub use calendar::Calendar;
 pub use card::{badge, card, heading, line};
 pub use choice::{Check, OneOf};
+pub use day::Day;
 pub use dialog::Dialog;
 pub use field::Field;
+pub use folder::{Card, Folder};
 pub use notice::Notices;
+pub use picture::Picture;
 pub use slider::Slider;
-pub use thing::{Doing, How, Picture, Thing};
+pub use thing::{Doing, How, Thing};
 pub use work::{Progress, spinner};
 
 use crate::style;
@@ -51,7 +59,7 @@ fn ring_around(ui: &Ui, item: &Response, rect: Rect, round: CornerRadius) {
 
 /// Something with this name keeps its ID when other things come and go before it. If the same name
 /// is there again, such as in a second card, that gets another ID.
-fn own_id(ui: &Ui, name: &str) -> Id {
+pub(crate) fn own_id(ui: &Ui, name: &str) -> Id {
     let id = ui.make_persistent_id(name);
     let (uses, pass) = (id.with("uses"), ui.ctx().cumulative_pass_nr());
     let count = ui.data_mut(|d| {
@@ -65,15 +73,15 @@ fn own_id(ui: &Ui, name: &str) -> Id {
 
 /// What a part remembers, and the frame in which it did.
 #[derive(Clone)]
-struct Kept<T>(u64, T);
+pub(crate) struct Kept<T>(u64, T);
 
 /// What a part remembers from the frame before. If it wasn't there then, it starts afresh.
-fn kept<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id) -> Option<T> {
+pub(crate) fn kept<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id) -> Option<T> {
     let Kept(at, value) = ctx.data(|d| d.get_temp::<Kept<T>>(id))?;
     (at + 1 >= ctx.cumulative_frame_nr()).then_some(value)
 }
 
-fn keep<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id, value: T) {
+pub(crate) fn keep<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id, value: T) {
     let now = ctx.cumulative_frame_nr();
     ctx.data_mut(|d| d.insert_temp(id, Kept(now, value)));
 }
@@ -92,6 +100,12 @@ fn flat(painter: &egui::Painter, visuals: &egui::Visuals, rect: Rect, round: Cor
     painter.rect_filled(rect, round, style::veil(visuals, 0.05));
     let edge = Stroke::new(1.0, style::veil(visuals, 0.16));
     painter.rect_stroke(rect, round, edge, StrokeKind::Inside);
+}
+
+/// From 0 to 1. Nothing if it isn't a number, such as for 0 of 0 bytes.
+fn known_part(part: Option<f32>) -> Option<f32> {
+    let part = part.filter(|part| part.is_finite());
+    part.map(|part| part.clamp(0.0, 1.0))
 }
 
 /// Text that goes on in the next line if it is wider than that.

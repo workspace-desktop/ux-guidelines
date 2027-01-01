@@ -99,7 +99,8 @@ enum Setting {
 enum Says {
     /// Somebody who wants a higher contrast gets no blur.
     Contrast,
-    /// Workspace has it off if the person wants that, or while the computer is too slow for it.
+    /// Workspace has it off if the person wants that, or while the computer is too slow for it. It
+    /// also says so if none of its own bars has blur.
     Workspace,
     /// The Wayland protocol for it.
     Protocol,
@@ -314,8 +315,8 @@ fn windows_in(file: &[u8]) -> Windows {
 pub(crate) struct Follower {
     settings: Receiver<Option<Setting>>,
     windows: Option<Windows>,
-    /// Who says at the moment that there is no blur.
-    against_blur: Vec<Says>,
+    /// Who says at the moment whether there is blur.
+    blur: Vec<(Says, bool)>,
 }
 
 impl Follower {
@@ -330,11 +331,12 @@ impl Follower {
                 is_wanted
             });
         });
-        let on = ctx.clone();
+        let (on, all) = (ctx.clone(), to.clone());
         std::thread::spawn(move || {
             if let Err(error) = listen(to, &on) {
                 // (there is no session bus, and the app looks as it does by default)
                 eprintln!("The settings of the desktop can't be read: {error}");
+                let _ = all.send(None);
             }
         });
         let windows = windows_of_workspace();
@@ -345,7 +347,7 @@ impl Follower {
         let mut follower = Self {
             settings: settings.clone(),
             windows,
-            against_blur: Vec::new(),
+            blur: Vec::new(),
         };
         while let Ok(Some(setting)) = settings.recv_deadline(end) {
             follower.change(&mut look, setting);
@@ -363,16 +365,17 @@ impl Follower {
             Setting::Side(side) => look.side = side,
             Setting::Calm(is_calm) => look.is_calm = is_calm,
             Setting::Blur(who, has_blur) => {
-                self.against_blur.retain(|says| *says != who);
-                if !has_blur {
-                    self.against_blur.push(who);
-                }
+                self.blur.retain(|(says, _)| *says != who);
+                self.blur.push((who, has_blur));
             }
         }
     }
 
     fn blur(&self) -> f32 {
-        match self.against_blur.is_empty() {
+        // (the protocol is about apps, and what Workspace says only about its own bars)
+        let has_protocol = self.blur.iter().any(|(who, _)| *who == Says::Protocol);
+        let counts = |who: Says| who != Says::Workspace || !has_protocol;
+        match self.blur.iter().all(|(who, has)| *has || !counts(*who)) {
             true => self.windows.map_or(BLUR, |windows| windows.blur),
             false => 0.0,
         }
@@ -558,7 +561,7 @@ mod tests {
         let mut follower = Follower {
             settings,
             windows: None,
-            against_blur: Vec::new(),
+            blur: Vec::new(),
         };
         let ctx = Context::default();
         style::install(&ctx);
@@ -569,10 +572,13 @@ mod tests {
         };
         assert!(!after(Says::Contrast, false));
         // (one of them isn't enough)
-        assert!(!after(Says::Protocol, true));
         assert!(!after(Says::Workspace, false));
         assert!(!after(Says::Contrast, true));
         assert!(after(Says::Workspace, true));
+        assert!(!after(Says::Protocol, false));
+        // (Workspace says it about its bars, and the protocol about apps)
+        assert!(after(Says::Protocol, true));
+        assert!(after(Says::Workspace, false));
     }
 
     /// Only reads, and only if somebody asks for it: `cargo test -- --ignored --nocapture`.

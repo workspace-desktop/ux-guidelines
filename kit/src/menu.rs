@@ -9,18 +9,21 @@
 use crate::desktop::{Place, Side};
 use crate::icon::{self, Icon};
 use crate::outside;
+use crate::parts::{keep, kept};
 use crate::style::{self, accent, dim, mark, off, raised, ring};
 use crate::tip::Tip;
 use egui::containers::menu::{MenuState, SubMenu};
 use egui::{
     Align2, Color32, Context, Event, FontId, Frame, Id, Key, KeyboardShortcut, LayerId, Margin,
-    Modifiers, Order, Popup, PopupCloseBehavior, Rect, RectAlign, Response, Role, ScrollArea,
+    Modifiers, Order, Popup, PopupCloseBehavior, Pos2, Rect, RectAlign, Response, Role, ScrollArea,
     Sense, SetOpenCommand, StrokeKind, Style, TextStyle, Ui, Vec2, Widget, WidgetInfo, pos2, vec2,
 };
 
 const MARGIN: i8 = 6;
 const PADDING: f32 = 10.0;
 const ROW: f32 = 32.0;
+/// What can be seen between two rows that are lit. What can be clicked has no gaps.
+const APART: f32 = 2.0;
 const ICON: f32 = 18.0;
 /// Between a name and its shortcut.
 const BETWEEN: f32 = 28.0;
@@ -621,7 +624,8 @@ impl Row {
         let id = SubMenu::id_from_widget_id(item.id);
         let is_open = has_menu && MenuState::from_ui(ui, |state, _| state.open_item == Some(id));
         let radius = style::round(ui.ctx(), 7.0);
-        let is_lit = (item.hovered() || item.has_focus()) && self.can_run || is_open;
+        let is_lit = is_lit(ui, &item, is_open) && (self.can_run || is_open);
+        let shape = rect.shrink2(vec2(0.0, APART / 2.0));
         // On the brighter back of a lit row, only the color of the text can be read well. (C3)
         let (color, weak, on_color) = match (self.can_run, is_lit) {
             (true, true) => [visuals.text_color(); 3].into(),
@@ -634,10 +638,10 @@ impl Row {
             } else {
                 0.16
             };
-            painter.add(raised(&painter, &visuals, rect, radius, part));
+            painter.add(raised(&painter, &visuals, shape, radius, part));
         }
         if item.has_focus() {
-            painter.rect_stroke(rect, radius, ring(&visuals), StrokeKind::Inside);
+            painter.rect_stroke(shape, radius, ring(&visuals), StrokeKind::Inside);
             if item.gained_focus() {
                 item.scroll_to_me(None);
             }
@@ -669,6 +673,29 @@ impl Row {
         }
         item
     }
+}
+
+/// Only one row of a menu is lit. That is the one with the keyboard, and the pointer takes that along.
+/// Without the keyboard, it is the one below the pointer, or else the one whose menu is open.
+fn is_lit(ui: &Ui, item: &Response, is_open: bool) -> bool {
+    let (ctx, mark) = (ui.ctx(), |id: Id| id.with("is a row"));
+    keep(ctx, mark(item.id), ());
+    let focused = ctx.memory(|memory| memory.focused());
+    if focused.is_some_and(|id| kept::<()>(ctx, mark(id)).is_some()) {
+        let moves = |event: &Event| matches!(event, Event::PointerMoved(_));
+        if item.hovered() && !item.has_focus() && ui.input(|i| i.events.iter().any(moves)) {
+            item.request_focus();
+            // (the row that had it may be drawn already)
+            ctx.request_repaint();
+            return false;
+        }
+        return focused == Some(item.id) || is_open;
+    }
+    let is_on_another = |at: Pos2| {
+        !item.rect.y_range().contains(at.y) && ctx.layer_id_at(at) == Some(item.layer_id)
+    };
+    let pointer = ui.input(|i| i.pointer.hover_pos());
+    item.hovered() || is_open && !pointer.is_some_and(is_on_another)
 }
 
 impl Widget for Row {
@@ -736,6 +763,55 @@ mod tests {
         assert_eq!(press(Modifiers::NONE, Key::N, false), None);
         press(Modifiers::NONE, Key::A, true);
         assert_eq!(press(ctrl, Key::N, true), Some("window"));
+    }
+
+    #[test]
+    fn only_one_row_is_lit() {
+        let ctx = Context::default();
+        let row = |n: usize| Rect::from_min_size(pos2(0.0, n as f32 * ROW), vec2(200.0, ROW));
+        // The menu of the first row is open. The second one gets the keyboard at the end.
+        let lit = |event: Option<Event>, focus: bool| {
+            let mut lit = Vec::new();
+            for event in [event, None] {
+                let input = RawInput {
+                    events: event.into_iter().collect(),
+                    ..Default::default()
+                };
+                lit.clear();
+                let mut output = ctx.run_ui(input, |ui| {
+                    lit.clear();
+                    for n in 0..4 {
+                        let item = ui.interact(row(n), Id::unique(n), Sense::click());
+                        if focus && n == 1 {
+                            item.request_focus();
+                        }
+                        if is_lit(ui, &item, n == 0) {
+                            lit.push(n);
+                        }
+                    }
+                });
+                output.textures_delta.clear();
+            }
+            lit
+        };
+        assert_eq!(lit(None, false), [0]);
+        // on each side of a border, and right on it
+        for (y, now) in [(-0.1, 1), (0.1, 2)] {
+            let at = Event::PointerMoved(pos2(50.0, 2.0 * ROW + y));
+            assert_eq!(lit(Some(at), false), [now], "{y}");
+        }
+        let at = Event::PointerMoved(pos2(50.0, 2.0 * ROW));
+        assert_eq!(lit(Some(at), false).len(), 1);
+        // beside its menu, the one that is open stays lit
+        let beside = Event::PointerMoved(pos2(300.0, 10.0));
+        assert_eq!(lit(Some(beside), false), [0]);
+        // the pointer takes the keyboard along, and a pointer that rests doesn't
+        let at = Event::PointerMoved(pos2(50.0, 3.5 * ROW));
+        assert_eq!(lit(Some(at), false), [3]);
+        assert!(lit(None, true).contains(&1));
+        assert!(!lit(None, false).contains(&3));
+        let at = Event::PointerMoved(pos2(51.0, 3.5 * ROW));
+        assert!(lit(Some(at), false).contains(&3));
     }
 
     #[test]

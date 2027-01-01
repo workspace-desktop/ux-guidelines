@@ -69,7 +69,9 @@ impl<'a> Check<'a> {
         // (a few below each other are as close as radio buttons, without gaps that do nothing)
         let gap = ui.spacing().item_spacing.y.min(8.0);
         let size = vec2(mark + GAP + name.size().x + 6.0, height(&name) - gap);
-        let (id, rect) = ui.allocate_space(size);
+        // (it stays the same one when something appears above it)
+        let id = own_id(ui, self.name);
+        let (_, rect) = ui.allocate_space(size);
         let rect = rect.expand2(vec2(0.0, gap / 2.0));
         let item = ui.interact(rect, id, Sense::click());
         let is_changed = item.clicked() && can_run;
@@ -96,8 +98,8 @@ impl<'a> Check<'a> {
     }
 }
 
-/// The track with the knob on it. The side of the knob and the check mark say whether it is on, not
-/// only the color. (C1)
+/// The track with the knob on it. The side of the knob and the line on it say whether it is on, not
+/// only the color. (C1) The line is the sign for "on" that devices have too.
 fn switch(ui: &Ui, item: &Response, track: Rect, on: bool, can_run: bool) {
     let (painter, visuals) = (ui.painter(), ui.visuals());
     let round = style::round(ui.ctx(), SWITCH.y / 2.0);
@@ -121,7 +123,8 @@ fn switch(ui: &Ui, item: &Response, track: Rect, on: bool, can_run: bool) {
         off(visuals)
     };
     if on {
-        icon::CHECK.paint(painter, knob, 10.0, ink);
+        let line = Rect::from_center_size(knob.center(), vec2(2.0, 8.0));
+        painter.rect_filled(line, style::round(ui.ctx(), 1.0), ink);
     }
 }
 
@@ -311,9 +314,13 @@ impl<'a, T: PartialEq> OneOf<'a, T> {
     /// a [list](OneOf::list). Returns whether the person changed it.
     pub fn tabs(self, ui: &mut Ui) -> bool {
         const PADDING: f32 = 14.0;
+        // (what can be clicked has no gaps)
+        const APART: f32 = 4.0;
         let names: Vec<_> = self.all.iter().map(|(_, name)| text(ui, name)).collect();
-        let width = names.iter().map(|name| name.size().x + 2.0 * PADDING);
-        let width = width.sum::<f32>() + 4.0;
+        let width = names
+            .iter()
+            .map(|name| name.size().x + 2.0 * PADDING + APART);
+        let width = width.sum::<f32>() + 2.0;
         if width > room(ui) + 0.5 {
             return self.list(ui);
         }
@@ -330,15 +337,18 @@ impl<'a, T: PartialEq> OneOf<'a, T> {
             let light = if visuals.dark_mode { 26 } else { 200 };
             let light = Color32::from_white_alpha(light);
             painter.add(style::lip(rect.expand(1.5), whole, light, false));
-            let mut x = rect.left() + 2.0;
+            let mut x = rect.left() + 1.0;
             for (n, words) in names.into_iter().enumerate() {
-                let width = words.size().x + 2.0 * PADDING;
+                let width = words.size().x + 2.0 * PADDING + APART;
                 let hit = Rect::from_min_size(pos2(x, rect.top()), vec2(width, rect.height()));
                 x += width;
                 let item = ui.interact(hit, id.with(n), Self::sense(n, now));
                 let (on, name) = (now == Some(n), &self.all[n].1);
                 item.widget_info(|| WidgetInfo::selected(Role::Tab, can_run, on, name));
-                let (shape, round) = (hit.shrink2(vec2(1.0, 3.0)), style::round(ui.ctx(), 7.0));
+                let (shape, round) = (
+                    hit.shrink2(vec2(APART / 2.0, 3.0)),
+                    style::round(ui.ctx(), 7.0),
+                );
                 if on && can_run {
                     // (a surface with an outline all around: C2)
                     style::chip(&painter, &visuals, shape, round);

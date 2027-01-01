@@ -53,6 +53,11 @@ fn front() -> Id {
     Id::unique("kit-front-dialog")
 }
 
+/// Where the dialog in front is, if there is one.
+pub(super) fn place_of_front(ctx: &Context) -> Option<Rect> {
+    kept(ctx, front().with("place"))
+}
+
 impl<'a, C> Dialog<'a, C> {
     /// `id` tells it apart from other dialogs, such as "delete". `title` says what it is about, such
     /// as "Delete 3 files?", and can change while it is open.
@@ -83,6 +88,7 @@ impl<'a, C> Dialog<'a, C> {
             ctx.data_mut(|d| {
                 d.remove::<Kept<Open>>(id);
                 d.remove::<Kept<Id>>(front());
+                d.remove::<Kept<Rect>>(front().with("place"));
             });
             // (unless the keyboard is already somewhere else)
             let focused = ctx.memory(|memory| memory.focused());
@@ -242,6 +248,9 @@ impl<'a, C> Dialog<'a, C> {
         }
         // (where it really is: it can't leave the window)
         let middle = shown.response.rect.center();
+        if is_front {
+            keep(ctx, front().with("place"), shown.response.rect);
+        }
         // It stays under the pointer where it was taken. At the edge of the window it waits until
         // the pointer is back there.
         let (from, to) = ctx.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos()));

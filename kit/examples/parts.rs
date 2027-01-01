@@ -11,8 +11,8 @@ use workspace_kit::icon::{self, Icon};
 use workspace_kit::look::{self, Look, MenuPlace, look, set_look};
 use workspace_kit::menu::{Command, Item};
 use workspace_kit::parts::{
-    Button, Check, Dialog, Doing, Field, How, Notices, OneOf, Picture, Progress, Slider, Thing,
-    badge, card, heading, line, spinner,
+    Button, Calendar, Card, Check, Day, Dialog, Doing, Field, Folder, How, Notices, OneOf, Picture,
+    Progress, Slider, Thing, badge, card, heading, line, spinner,
 };
 use workspace_kit::style::{self, Kind};
 use workspace_kit::tip::Hint;
@@ -78,9 +78,13 @@ struct Parts {
     runs: bool,
     chosen: usize,
     merges: bool,
+    day: Option<Day>,
+    born: Option<Day>,
+    trip: Option<Day>,
     photo: TextureHandle,
     film: TextureHandle,
-    /// The fonts for trying, with their files. The first one is that of egui.
+    page: TextureHandle,
+    /// The fonts for trying, with their files. The first one is that of the kit.
     system_fonts: Vec<(String, Option<String>)>,
     system_font: usize,
 }
@@ -369,19 +373,22 @@ impl Parts {
             true => ((time / seconds + start).fract() * 1.15).min(1.0),
             false => 0.45,
         };
-        let (blue, gray) = (
-            Color32::from_rgb(0x4a, 0x90, 0xd9),
-            style::dim(ui.visuals()),
-        );
+        let gray = style::dim(ui.visuals());
         let file = |icon| Picture::Icon(Icon(icon), gray);
         let photo = Picture::Image(self.photo.id(), 1.5);
         let film = Picture::Image(self.film.id(), 16.0 / 9.0);
+        // (pictures of what is in a folder look out of it)
+        let of_photo = |name| Card::new(self.photo.id(), 1.5, name);
+        let of_film = Card::new(self.film.id(), 16.0 / 9.0, "Film.mkv");
+        let page = Card::new(self.page.id(), 0.75, "Letter.odt");
+        let holiday = [of_photo("Beach.jpg"), of_film, of_photo("Sunset.jpg")];
+        let folder = Folder::new(ui);
         let doing = |how, words, part| Some(Doing::new(how, words, part));
         let all = [
             (
                 "Holiday",
                 "8 things",
-                Picture::Icon(icon::FOLDER, blue),
+                Picture::Folder(folder.cards(holiday)),
                 None,
             ),
             (
@@ -423,8 +430,26 @@ impl Parts {
             (
                 "Website",
                 "",
-                Picture::Icon(icon::FOLDER, blue),
+                Picture::Folder(folder),
                 doing(How::Arrives, "Copying", None),
+            ),
+            (
+                "Letters",
+                "24 things",
+                Picture::Folder(folder.cards([page, of_photo("Stamp.jpg")])),
+                doing(How::Arrives, "Copying", Some(part(10.0, 0.4))),
+            ),
+            (
+                "Old films",
+                "12 GB",
+                Picture::Folder(folder.cards([of_film])),
+                doing(How::Packs, "Compressing", Some(part(12.0, 0.7))),
+            ),
+            (
+                "Drafts",
+                "3 things",
+                Picture::Folder(folder.cards([page, page, page])),
+                doing(How::Leaves, "Deleting", Some(part(8.0, 0.25))),
             ),
             (
                 "Song.flac",
@@ -477,6 +502,33 @@ impl Parts {
         if self.runs {
             ui.ctx().request_repaint_after_secs(0.03);
         }
+    }
+
+    fn dates(&mut self, ui: &mut Ui) {
+        heading(ui, "Dates");
+        let today = Day::today();
+        // (such as the appointments of a calendar app)
+        let events = move |day: Day| match day.day() {
+            _ if day.month() != today.month() => 0,
+            8 | 14 | 27 => 1,
+            19 => 2,
+            22 => 5,
+            _ => 0,
+        };
+        let calendar = Calendar::new("Appointments", &mut self.day);
+        calendar.events(events).show(ui);
+        line(ui);
+        ui.horizontal_wrapped(|ui| {
+            ui.vertical(|ui| {
+                let born = Calendar::new("Day of birth", &mut self.born);
+                born.until(today).field(ui);
+            });
+            ui.add_space(8.0);
+            ui.vertical(|ui| {
+                let trip = Calendar::new("Start of the trip", &mut self.trip);
+                trip.from(today).field(ui);
+            });
+        });
     }
 
     fn work(&mut self, ui: &mut Ui) {
@@ -595,6 +647,7 @@ impl Parts {
                         4 => self.work(ui),
                         5 => self.tips(ui),
                         6 => self.things(ui),
+                        8 => self.dates(ui),
                         _ => what = what.or(self.messages(ui)),
                     });
                     ui.add_space(GAP - 8.0);
@@ -606,14 +659,14 @@ impl Parts {
             ui.spacing_mut().item_spacing.x = GAP;
             ui.add_space(GAP);
             match count as usize {
-                1 => cards(ui, &[0, 6, 1, 5, 2, 3, 4, 7]),
+                1 => cards(ui, &[0, 6, 8, 1, 5, 2, 3, 4, 7]),
                 2 => {
-                    cards(ui, &[0, 1, 5, 2]);
+                    cards(ui, &[0, 8, 1, 5, 2]);
                     cards(ui, &[6, 3, 4, 7]);
                 }
                 _ => {
-                    cards(ui, &[0, 1, 5]);
-                    cards(ui, &[6, 7]);
+                    cards(ui, &[0, 8, 1]);
+                    cards(ui, &[6, 5, 7]);
                     cards(ui, &[3, 2, 4]);
                 }
             }
@@ -646,7 +699,6 @@ fn merging() -> Hint {
                  one stays.";
     Hint::new("Merge", words).picture(vec2(280.0, 130.0), 3.0, |ui, rect, time| {
         let (painter, visuals) = (ui.painter(), ui.visuals());
-        let blue = Color32::from_rgb(0x4a, 0x90, 0xd9);
         // (they wait, go together, and stay there for a while)
         let way = ((time % 4.5 - 0.9) / 1.1).clamp(0.0, 1.0);
         let way = way * way * (3.0 - 2.0 * way);
@@ -655,7 +707,8 @@ fn merging() -> Hint {
         let low = rect.bottom() - 22.0;
         for x in [-side, side] {
             let slot = Rect::from_center_size(middle + vec2(x, 0.0), vec2(84.0, 84.0));
-            icon::FOLDER.paint(painter, slot, 84.0, blue);
+            let folder = Picture::Folder(Folder::new(ui));
+            folder.paint(ui, slot, Id::unique("merging"), None);
         }
         let apart = [
             ("A", -93.0, -30.0),
@@ -680,6 +733,23 @@ fn merging() -> Hint {
     })
 }
 
+/// A page with a heading and lines of text.
+fn page(ctx: &Context) -> TextureHandle {
+    let (wide, high) = (90, 120);
+    let pixels = (0..wide * high).map(|n| {
+        let (x, y) = (n % wide, n / wide);
+        let end = [70, 78, 52, 78, 74, 78, 40][y / 14 % 7];
+        let is_line = (12..108).contains(&y) && y % 14 < 5 && (12..end).contains(&x);
+        match (is_line, y < 20) {
+            (true, true) => Color32::from_rgb(0x35, 0x84, 0xe4),
+            (true, false) => Color32::from_gray(150),
+            _ => Color32::from_gray(252),
+        }
+    });
+    let image = egui::ColorImage::new([wide, high], pixels.collect());
+    ctx.load_texture("page", image, Default::default())
+}
+
 /// A file gets squeezed again and again.
 fn packing() -> Hint {
     let words = "Puts the files into one archive that needs less room. Pictures and films hardly \
@@ -695,8 +765,7 @@ fn packing() -> Hint {
 
 /// Well-known fonts that this computer has, to try how apps look with them.
 fn system_fonts() -> Vec<(String, Option<String>)> {
-    const TRY: [&str; 12] = [
-        "Adwaita Sans",
+    const TRY: [&str; 11] = [
         "Inter",
         "Cantarell",
         "Noto Sans",
@@ -709,7 +778,7 @@ fn system_fonts() -> Vec<(String, Option<String>)> {
         "Liberation Sans",
         "DejaVu Sans",
     ];
-    let mut all = vec![("Ubuntu Light".into(), None)];
+    let mut all = vec![("Adwaita Sans".into(), None)];
     for name in TRY {
         let found = std::process::Command::new("fc-match")
             .args([&format!("{name}:style=Regular"), "-f", "%{family}|%{file}"])
@@ -791,8 +860,12 @@ fn main() -> eframe::Result {
         runs: true,
         chosen: 0,
         merges: true,
+        day: Some(Day::today().plus_days(12)),
+        born: Day::new(1987, 4, 23),
+        trip: None,
         photo: picture(ctx, "photo", [144, 96], false),
         film: picture(ctx, "film", [160, 90], true),
+        page: page(ctx),
         system_fonts: system_fonts(),
         system_font: 0,
         texts: Texts {

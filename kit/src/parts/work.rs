@@ -1,4 +1,4 @@
-use super::text;
+use super::{known_part, text};
 use crate::icon;
 use crate::look::look;
 use crate::style::{self, Kind, accent, dim, mark};
@@ -58,7 +58,7 @@ impl<'a> Progress<'a> {
     pub fn new(what: &'a str, part: impl Into<Option<f32>>) -> Self {
         Self {
             what,
-            part: part.into().map(|part| part.clamp(0.0, 1.0)),
+            part: known_part(part.into()),
             kind: Kind::Accent,
         }
     }

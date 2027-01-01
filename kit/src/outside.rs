@@ -175,14 +175,12 @@ pub fn show(
     };
     let window = ctx.content_rect();
     let is_too_high = size.y > window.height();
-    // A menu beside its menu also leaves the window if neither side has room for it.
+    // A menu beside its menu also leaves the window if it has no room there. It goes to the side that
+    // the arrow points to, and only the edge of the screen turns it around. (M13)
     let is_too_wide = size.x > window.width()
         || place(size).is_some_and(|place| {
-            let (left, right) = (place.beside.left(), place.beside.right());
-            let needs = size.x + place.gap;
-            place.side == Side::Right
-                && right + needs > window.right()
-                && left - needs < window.left()
+            let right = place.beside.right() + place.gap + size.x;
+            place.side == Side::Right && right > window.right()
         });
     // (one pixel more than it needs, as in `menu::measure_width`)
     let size = (size + Vec2::splat(1.0 / ctx.pixels_per_point())).ceil();
@@ -937,6 +935,7 @@ mod tests {
         /// A button in the menu that is no row.
         small: Rect,
         width: f32,
+        pointer: Pos2,
     }
 
     impl Test {
@@ -966,6 +965,7 @@ mod tests {
                 overwritten: false,
                 small: Rect::NOTHING,
                 width: WINDOW.x,
+                pointer: POINTER,
             }
         }
 
@@ -977,9 +977,13 @@ mod tests {
         }
 
         fn open_menu(&mut self) {
-            self.frame(vec![To::PointerMoved(POINTER)]);
+            self.frame(vec![To::PointerMoved(self.pointer)]);
             for pressed in [true, false] {
-                self.frame(vec![button(POINTER, PointerButton::Secondary, pressed)]);
+                self.frame(vec![button(
+                    self.pointer,
+                    PointerButton::Secondary,
+                    pressed,
+                )]);
             }
         }
 
@@ -1289,10 +1293,15 @@ mod tests {
     }
 
     #[test]
-    fn a_submenu_without_room_on_either_side_leaves_a_narrow_window() {
-        for (width, is_outside) in [(WINDOW.x, false), (200.0, true)] {
+    fn a_submenu_without_room_at_the_right_leaves_the_window() {
+        // (the one in the middle has room at the left)
+        for (width, x, is_outside) in [
+            (WINDOW.x, 100.0, false),
+            (WINDOW.x, 600.0, true),
+            (200.0, 100.0, true),
+        ] {
             let mut test = Test::new();
-            (test.width, test.rows) = (width, 3);
+            (test.width, test.rows, test.pointer.x) = (width, 3, x);
             test.open_menu();
             test.frame(vec![]);
             assert!(test.asked.lock().unwrap().is_none(), "the first menu fits");
@@ -1302,7 +1311,11 @@ mod tests {
                 test.frame(vec![]);
             }
             assert!(test.inner.is_some());
-            assert_eq!(test.asked.lock().unwrap().is_some(), is_outside, "{width}");
+            assert_eq!(
+                test.asked.lock().unwrap().is_some(),
+                is_outside,
+                "{x} of {width}"
+            );
             if is_outside {
                 let (_, parent, place) = test.opened();
                 assert_eq!((parent, place.side), (None, Side::Right));

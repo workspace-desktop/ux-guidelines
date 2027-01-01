@@ -6,7 +6,7 @@ use crate::{bottom, header, icon};
 use egui::accesskit::Live;
 use egui::{
     Align, Align2, Area, Context, Event, Frame, Id, LayerId, Layout, Margin, Order, Pos2, Rect,
-    Role, Shape, TextStyle, Ui, UiBuilder, pos2, vec2,
+    Role, Shape, TextStyle, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use std::time::Duration;
 
@@ -17,16 +17,20 @@ const MOST: usize = 3;
 const WIDTH: f32 = 380.0;
 /// From the bars and from each other.
 const GAP: f32 = 8.0;
-/// How long it slides in. (C5)
+/// How long one slides in, or closes a gap. (C5)
 const SLIDES: f64 = 0.18;
+/// How long a click on one that has just moved does nothing. It was meant for what was there before.
+const SETTLES: f64 = 0.4;
+/// How long the pointer has to rest before a notice may come where it is.
+const RESTS: f64 = 1.0;
 /// How high the line with the buttons is, and what is above and below it.
 const SIDE: f32 = 30.0;
 const MARGIN: f32 = 9.0;
 
-/// Short notices near where people look. They slide in from the upper or from the lower edge of the
-/// window, whichever is closer to the pointer, or to what has the keyboard. Then they stay where they
-/// are, never below the pointer, so nobody clicks one by accident. (Q8) They cover a little of the
-/// content, and never push it aside. (N3)
+/// Short notices near where people look. The first one slides in from the upper or from the lower edge
+/// of the window, whichever is closer to the pointer, or to what has the keyboard. It is never below
+/// the pointer, so nobody clicks it by accident. The next ones join it, so that all of them are in one
+/// place. (Q8) They cover a little of the content, and never push it aside. (N3)
 ///
 /// Use them for what has just happened, such as "3 files are in the trash" with the button "Undo".
 /// (Q1) An error stays until somebody closes it, and the others stay for ten seconds, and as long as
@@ -36,10 +40,14 @@ pub struct Notices<C> {
     /// The ones without a place wait.
     all: Vec<Notice<C>>,
     next: u64,
+    /// Where all of them are, as long as there are some.
+    column: Option<Column>,
     /// Where people looked last, if that is known.
     near: Option<Pos2>,
     /// Whether they use the keyboard.
     has_keys: bool,
+    /// When the pointer moved or pressed something.
+    moved: f64,
 }
 
 struct Notice<C> {
@@ -52,26 +60,59 @@ struct Notice<C> {
     place: Option<Place>,
 }
 
-/// It keeps this when other notices go, so that no button moves. (N4)
+/// One below the other, from this edge on.
 #[derive(Clone, Copy)]
-struct Place {
+struct Column {
     is_top: bool,
     x: f32,
-    /// How far it is from its edge, and how high.
+}
+
+impl Column {
+    /// Where one is that is so far from the edge.
+    fn rect(&self, room: Rect, far: f32, size: Vec2) -> Rect {
+        let y = match self.is_top {
+            true => room.top() + far,
+            false => room.bottom() - far - size.y,
+        };
+        // (the window can be smaller now)
+        let x = self.x.min(room.right() - size.x).max(room.left());
+        Rect::from_min_size(pos2(x, y), size)
+    }
+}
+
+/// How far a notice is from the edge, and from where it came at which time.
+#[derive(Clone, Copy)]
+struct Place {
     far: f32,
-    height: f32,
+    from: f32,
     since: f64,
+    height: f32,
 }
 
 impl Place {
-    fn rect(&self, room: Rect, width: f32) -> Rect {
-        let y = match self.is_top {
-            true => room.top() + self.far,
-            false => room.bottom() - self.far - self.height,
-        };
-        // (the window can be smaller now)
-        let x = self.x.min(room.right() - width).max(room.left());
-        Rect::from_min_size(pos2(x, y), vec2(width, self.height))
+    /// It comes from behind the edge.
+    fn new(far: f32, height: f32, now: f64) -> Self {
+        Self {
+            far,
+            from: -height - 2.0 * GAP,
+            since: now,
+            height,
+        }
+    }
+
+    fn go(&mut self, far: f32, now: f64) {
+        if (self.far - far).abs() > 0.5 {
+            (self.from, self.far, self.since) = (self.at(now), far, now);
+        }
+    }
+
+    fn moves(&self, now: f64) -> bool {
+        now < self.since + SLIDES
+    }
+
+    fn at(&self, now: f64) -> f32 {
+        let part = ((now - self.since) / SLIDES).clamp(0.0, 1.0) as f32;
+        self.far + (self.from - self.far) * (1.0 - part).powi(3)
     }
 }
 
@@ -80,8 +121,10 @@ impl<C> Default for Notices<C> {
         Self {
             all: Vec::new(),
             next: 0,
+            column: None,
             near: None,
             has_keys: false,
+            moved: f64::NEG_INFINITY,
         }
     }
 }
@@ -135,6 +178,9 @@ impl<C: Clone> Notices<C> {
             )
         });
         self.has_keys = (self.has_keys || keys) && !moved;
+        if moved {
+            self.moved = ctx.input(|i| i.time);
+        }
         let focused = ctx.memory(|memory| memory.focused());
         let focused = focused.filter(|_| self.has_keys);
         let focused = focused.and_then(|id| ctx.read_response(id));
@@ -142,61 +188,70 @@ impl<C: Clone> Notices<C> {
         self.near = now.or(self.near);
     }
 
-    /// Give each that waits a place, as long as there is room.
+    /// Close the gaps, and give each that waits a place, as long as there is room.
     fn place(&mut self, ui: &Ui, room: Rect, width: f32, now: f64) {
-        let pointer = ui.input(|i| i.pointer.latest_pos());
-        for n in 0..self.all.len() {
-            let taken: Vec<_> = self.all.iter().filter_map(|notice| notice.place).collect();
-            if self.all[n].place.is_some() {
-                continue;
-            }
-            if taken.len() >= MOST {
-                break;
-            }
-            let height = height(ui, width, &self.all[n]);
-            let near = self.near.unwrap_or(room.center_bottom());
-            let is_top = near.y < room.center().y;
-            let in_middle = near.x - width / 2.0;
-            let beside = [near.x + 24.0, near.x - 24.0 - width];
-            let mut free = Vec::new();
-            for is_top in [is_top, !is_top] {
-                // (they stay in one column at each edge)
-                let column = taken.iter().find(|place| place.is_top == is_top);
-                let columns = match column {
-                    Some(place) => vec![place.x],
-                    None => [&[in_middle][..], &beside].concat(),
-                };
-                let ends = taken.iter().filter(|place| place.is_top == is_top);
-                let mut ends: Vec<_> = ends.map(|place| place.far + place.height + GAP).collect();
-                ends.push(0.0);
-                ends.sort_by(f32::total_cmp);
-                for far in ends {
-                    free.extend(columns.iter().map(|x| Place {
-                        is_top,
-                        x: *x,
-                        far,
-                        height,
-                        since: now,
-                    }));
-                }
-            }
-            let is_free = |place: &&Place| {
-                let rect = place.rect(room, width);
-                let taken = taken.iter().map(|place| place.rect(room, width));
-                let mut taken = taken.map(|taken| taken.expand(GAP - 1.0));
-                let is_below = |at: Pos2| rect.expand(12.0).contains(at);
-                room.contains_rect(rect)
-                    && !taken.any(|taken| taken.intersects(rect))
-                    && !pointer.is_some_and(is_below)
-            };
-            // (in a tiny window, the first one is there in any case)
-            let place = free.iter().find(is_free).copied();
-            let place = place.or(free.first().copied().filter(|_| taken.is_empty()));
-            match place {
-                Some(place) => self.all[n].place = Some(place),
-                None => break,
-            }
+        if !self.all.iter().any(|notice| notice.place.is_some()) {
+            self.column = None;
         }
+        let question = super::dialog::place_of_front(ui.ctx());
+        let is_covered = |rect: Rect| question.is_some_and(|at| at.intersects(rect));
+        let (mut far, mut is_full) = (0.0, false);
+        for n in 0..self.all.len() {
+            let size = vec2(width, height(ui, width, &self.all[n]));
+            // (in a tiny window, the first one is there in any case)
+            is_full |= n >= MOST || n > 0 && far + size.y > room.height();
+            let place = self.all[n].place.filter(|_| !is_full);
+            self.all[n].place = place.or_else(|| {
+                let column = match self.column {
+                    Some(column) => column,
+                    None => self.choose(ui, room, size, is_covered),
+                };
+                // (those after it wait too, so that they stay in order)
+                let rect = column.rect(room, far, size);
+                let pointer = ui.input(|i| i.pointer.latest_pos());
+                let is_busy = now < self.moved + RESTS;
+                if n > 0 && is_busy && pointer.is_some_and(|at| rect.expand(12.0).contains(at)) {
+                    let rest = Duration::from_secs_f64(self.moved + RESTS - now + 0.02);
+                    ui.ctx().request_repaint_after(rest);
+                    is_full = true;
+                }
+                is_full |= n > 0 && is_covered(rect);
+                self.column = Some(column);
+                (!is_full).then(|| Place::new(far, size.y, now))
+            });
+            if let Some(place) = &mut self.all[n].place {
+                place.go(far, now);
+                place.height = size.y;
+            }
+            far += size.y + GAP;
+        }
+    }
+
+    /// Where the first one goes: near where people look, but not below the pointer, and not behind a
+    /// question.
+    fn choose(&self, ui: &Ui, room: Rect, size: Vec2, covered: impl Fn(Rect) -> bool) -> Column {
+        let near = self.near.unwrap_or(room.center_bottom());
+        let is_top = near.y < room.center().y;
+        let mut beside = [near.x - 24.0 - size.x, near.x + 24.0];
+        // (first the side with more room)
+        if near.x < room.center().x {
+            beside.reverse();
+        }
+        let columns = [near.x - size.x / 2.0, beside[0], beside[1]];
+        let edge = |is_top| columns.map(|x| Column { is_top, x });
+        let all = [edge(is_top), edge(!is_top)].concat();
+        let pointer = ui.input(|i| i.pointer.latest_pos());
+        // (others may join it, and none of them should get below the pointer)
+        let most = vec2(size.x, MOST as f32 * (size.y + GAP));
+        let is_free = |column: &Column, size: Vec2| {
+            let rect = column.rect(room, 0.0, size).expand(12.0);
+            !pointer.is_some_and(|at| rect.contains(at))
+        };
+        let is_seen = |column: &Column| !covered(column.rect(room, 0.0, size));
+        let best = all.iter().find(|it| is_free(it, most) && is_seen(it));
+        let best = best.or(all.iter().find(|it| is_free(it, size) && is_seen(it)));
+        let best = best.or(all.iter().find(|it| is_free(it, size)));
+        *best.unwrap_or(&all[0])
     }
 
     /// Call it last in each frame, also while there are none. Returns what was pressed.
@@ -218,24 +273,24 @@ impl<C: Clone> Notices<C> {
             .with_max_y(window.bottom() - bottom::HEIGHT);
         let inner = room.shrink2(vec2(16.0, GAP));
         let width = WIDTH.min(inner.width());
-        self.place(ui, inner, width, now);
         let is_calm = look(ctx).is_calm;
-        let mut chosen = None;
-        let mut closed = None;
+        self.place(ui, inner, width, now);
+        let column = self.column?;
+        let question = super::dialog::place_of_front(ctx);
+        let (mut chosen, mut closed, mut is_any_used) = (None, None, false);
         for notice in &mut self.all {
             let Some(place) = notice.place else {
                 continue;
             };
-            let rect = place.rect(inner, width);
-            let part = ((now - place.since) / SLIDES).clamp(0.0, 1.0) as f32;
-            let part = if is_calm { 1.0 } else { part };
-            if part < 1.0 {
+            let moves = place.moves(now) && !is_calm;
+            if moves {
                 ctx.request_repaint();
             }
-            let hidden = (1.0 - part).powi(3) * (place.far + place.height + 2.0 * GAP);
-            let (at, pivot) = match place.is_top {
-                true => (rect.left_top() - vec2(0.0, hidden), Align2::LEFT_TOP),
-                false => (rect.left_bottom() + vec2(0.0, hidden), Align2::LEFT_BOTTOM),
+            let far = if moves { place.at(now) } else { place.far };
+            let rect = column.rect(inner, far, vec2(width, place.height));
+            let (at, pivot) = match column.is_top {
+                true => (rect.left_top(), Align2::LEFT_TOP),
+                false => (rect.left_bottom(), Align2::LEFT_BOTTOM),
             };
             // (a question is above them, and so is a menu)
             let layer = layer(notice.id);
@@ -248,7 +303,7 @@ impl<C: Clone> Notices<C> {
                 .fade_in(false);
             let shown = area.show(ctx, |ui| {
                 // (it comes out from below the bar)
-                if part < 1.0 {
+                if moves {
                     ui.set_clip_rect(room);
                 }
                 one(ui, width, notice)
@@ -259,8 +314,14 @@ impl<C: Clone> Notices<C> {
                 _ => now + STAYS,
             };
             let until = notice.until.get_or_insert(end);
-            if is_used {
-                *until = until.max(now + STAYS / 2.0);
+            // (nobody can read it behind a question)
+            let is_hidden = question.is_some_and(|at| at.intersects(rect));
+            if is_hidden {
+                *until = until.max(now + STAYS);
+            }
+            is_any_used |= is_used;
+            if now < place.since + SETTLES {
+                continue;
             }
             if pressed || closes {
                 closed = Some(notice.id);
@@ -269,7 +330,12 @@ impl<C: Clone> Notices<C> {
                 chosen = notice.action.as_ref().map(|(id, _)| id.clone());
             }
         }
-        // (only now is it known which of them are used)
+        // (none of them goes now, as then the others would move)
+        if is_any_used {
+            for until in self.all.iter_mut().filter_map(|it| it.until.as_mut()) {
+                *until = until.max(now + STAYS / 2.0);
+            }
+        }
         let count = self.all.len();
         self.all.retain(|notice| {
             closed != Some(notice.id) && notice.until.is_none_or(|until| until > now)
@@ -296,20 +362,24 @@ pub(super) fn is_notice(ctx: &Context, layer: LayerId) -> bool {
     kept::<()>(ctx, layer.id.with("notice")).is_some()
 }
 
-fn action_of<C>(notice: &Notice<C>) -> Option<Button> {
-    notice.action.as_ref().map(|(_, name)| Button::new(name))
+fn action_of<C>(width: f32, notice: &Notice<C>) -> Option<Button> {
+    let action = notice.action.as_ref();
+    action.map(|(_, name)| Button::new(name).at_most(width / 2.0))
 }
 
 /// How much of the width isn't for the words.
-fn beside_words<C>(ui: &Ui, notice: &Notice<C>) -> f32 {
-    let action = action_of(notice).map_or(0.0, |it| it.width(ui) + 8.0);
+fn beside_words<C>(ui: &Ui, width: f32, notice: &Notice<C>) -> f32 {
+    let action = action_of(width, notice).map_or(0.0, |it| it.width(ui) + 8.0);
     24.0 + 28.0 + action + SIDE + 8.0
 }
 
 /// How high it is going to be.
 fn height<C>(ui: &Ui, width: f32, notice: &Notice<C>) -> f32 {
     let font = TextStyle::Body.resolve(ui.style());
-    let (words, room) = (notice.words.clone(), width - beside_words(ui, notice));
+    let (words, room) = (
+        notice.words.clone(),
+        width - beside_words(ui, width, notice),
+    );
     let words = ui
         .painter()
         .layout(words, font, style::dim(ui.visuals()), room);
@@ -334,7 +404,7 @@ fn one<C>(ui: &mut Ui, width: f32, notice: &Notice<C>) -> (bool, bool, bool) {
                 let icon = icon_of(notice.kind).unwrap_or(icon::PROPERTIES);
                 icon.paint(ui.painter(), slot, 20.0, color);
                 let close = Button::only_icon(icon::CLOSE, "Close").quiet();
-                let rest = vec2(width - beside_words(ui, notice), SIDE);
+                let rest = vec2(width - beside_words(ui, width, notice), SIDE);
                 ui.allocate_ui_with_layout(rest, Layout::left_to_right(Align::Center), |ui| {
                     ui.set_min_width(rest.x);
                     let words = ui.add(egui::Label::new(&notice.words).wrap());
@@ -355,7 +425,7 @@ fn one<C>(ui: &mut Ui, width: f32, notice: &Notice<C>) -> (bool, bool, bool) {
                         node.set_label(format!("{kind}{}", notice.words));
                     });
                 });
-                if let Some(action) = action_of(notice) {
+                if let Some(action) = action_of(width, notice) {
                     let item = action.add(ui);
                     (pressed, has_focus) = (item.clicked(), item.has_focus());
                 }
