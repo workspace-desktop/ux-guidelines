@@ -86,7 +86,7 @@ If the desktop gives a menu no place of its own, or doesn't answer within a seco
 
 ## Where the code comes from
 
-`src/desktop`, `src/outside.rs`, `src/outside` and parts of `src/menu.rs`, `src/frame.rs` and `src/tip.rs` come from [Filespace](https://github.com/workspace-desktop/filespace), commit `62f173e`, which has the same license. They were changed for the kit, and each file says so.
+`src/desktop`, `src/outside.rs`, `src/outside` and parts of `src/menu.rs`, `src/frame.rs` and `src/tip.rs` come from [Filespace](https://github.com/workspace-desktop/filespace), commit `62f173e`, which was under Apache 2.0. They were changed for the kit, and each file says so.
 
 ## License
 
