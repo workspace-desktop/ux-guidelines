@@ -33,9 +33,9 @@ pub struct Search {
     before: Before,
     /// Which of the results Enter opens.
     at: usize,
-    /// That one: its kind, its name and its place. Results that come later don't change what it is,
+    /// That one: its kind, its name and its place, and how many look the same. Results that come later don't change what it is,
     /// if the person went to it or has had the time to see it.
-    known: Option<[String; 3]>,
+    known: Option<([String; 3], usize)>,
     has_moved: bool,
     /// When the first results for this text were there.
     since: Option<f64>,
@@ -66,6 +66,11 @@ impl<'a, C> Found<'a, C> {
             place: "".into(),
             id,
         }
+    }
+
+    /// What people can tell it by.
+    fn looks(&self) -> [&str; 3] {
+        [self.kind, &self.name, &self.place]
     }
 
     /// Where it is, such as its folder. (L2)
@@ -200,20 +205,21 @@ impl Search {
             empty(ui, icon::SEARCH, &title, words, None);
             return None;
         }
-        let parts = |it: &Found<'_, C>| [it.kind, &it.name, &it.place].map(str::to_owned);
+        let mut alike = HashMap::new();
+        for it in &all {
+            *alike.entry(it.looks()).or_insert(0) += 1;
+        }
         let now = ui.input(|i| i.time);
         let since = *self.since.get_or_insert(now);
         self.has_moved |= by != 0;
         if !self.has_moved && now - since < SEEN {
             self.at = 0;
-        } else if let Some(known) = &self.known {
-            let is_it = |n: &usize| {
-                let it = all[*n];
-                known[1] == it.name && known[0] == it.kind && known[2] == it.place
-            };
+        } else if let Some((known, count)) = &self.known {
+            let is_it = |n: &usize| all[*n].looks() == known.each_ref().map(String::as_str);
             let nearest = (0..all.len()).filter(is_it);
             let nearest = nearest.min_by_key(|n| n.abs_diff(self.at));
-            if nearest.is_none() {
+            // (if another one looks the same, this may be that one)
+            if nearest.is_none_or(|n| alike[&all[n].looks()] != *count) {
                 self.was_gone = Some(now);
             } else if by != 0 {
                 self.was_gone = None;
@@ -221,7 +227,8 @@ impl Search {
             self.at = nearest.unwrap_or(0);
         }
         self.at = (self.at as isize + by).clamp(0, all.len() as isize - 1) as usize;
-        self.known = Some(parts(all[self.at]));
+        let looks = all[self.at].looks();
+        self.known = Some((looks.map(str::to_owned), alike[&looks]));
         // (nobody can have meant one that has only just got the mark)
         let is_seen = self.was_gone.is_none_or(|gone| now - gone >= SEEN);
         if runs && is_seen {
@@ -235,13 +242,14 @@ impl Search {
             let width = (room.width() - 24.0).clamp(0.0, WIDEST);
             let left = room.center().x - width / 2.0;
             let mut kind = "";
-            // (a click is for the one that was pressed, also if others come before it)
+            // (A click is for the one that was pressed, also if others come before it. If one that
+            // looks the same comes or goes in between, nobody knows which one that is.)
             let mut same = HashMap::new();
             for (n, it) in all.iter().enumerate() {
-                let what = (it.kind, it.name.as_ref(), it.place.as_ref());
-                let count = same.entry(what).or_insert(0);
-                let id = Id::unique(("kit-search-result", what, *count));
-                *count += 1;
+                let looks = it.looks();
+                let before = same.entry(looks).or_insert(0);
+                let id = Id::unique(("kit-search-result", looks, *before, alike[&looks]));
+                *before += 1;
                 if it.kind != kind || n == 0 {
                     kind = it.kind;
                     let (_, rect) = ui.allocate_space(vec2(room.width(), GROUP));

@@ -1141,6 +1141,7 @@ impl<T> Tabs<T> {
     /// Do that with the open tab.
     pub fn run(&mut self, act: Act) {
         self.strip.run(self.strip.at(), act);
+        self.fill_copies();
     }
 
     /// Whether somebody wants to close the open tab although it isn't saved. The app asks then, and
@@ -1155,6 +1156,7 @@ impl<T> Tabs<T> {
             && closes
         {
             self.strip.close(n, true);
+            self.fill_copies();
         }
     }
 

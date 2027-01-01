@@ -939,6 +939,12 @@ fn closed_copies_do_not_stay_forever() {
     }
     // (the open one, and 20 that can come back)
     assert_eq!(app.tabs.count_pages(), 21);
+    // also without a frame in between
+    for _ in 0..50 {
+        app.tabs.run(Act::Duplicate);
+        app.tabs.run(Act::Close);
+        assert_eq!(app.tabs.count_pages(), 21);
+    }
 }
 
 #[test]
@@ -1177,6 +1183,56 @@ fn a_click_opens_what_was_pressed_and_not_what_came_there() {
     app.frame(vec![button(false)]);
     app.frame(vec![]);
     assert_eq!(app.did, [Do::Go("Saturn")]);
+}
+
+#[test]
+fn nothing_opens_if_one_that_looks_the_same_comes_or_goes() {
+    let pressed = |more: [&[usize]; 2], by_keys: bool| {
+        let (mut window, mut search, mut did) = (Window::new(), Search::default(), Vec::new());
+        search.open();
+        let mut frame = |window: &mut Window, events: Vec<Event>, all: &[usize]| {
+            window.frame(events, |ui| {
+                let menu = [Item::Command(Command::new(0, "X"))];
+                let find = Command::new(0, "Search").icon(icon::SEARCH);
+                let header = Header::new("Music", &menu).search(find, "Search", &mut search);
+                header.show(ui);
+                let picture = Picture::Icon(icon::FILE, egui::Color32::GRAY);
+                let all = all
+                    .iter()
+                    .map(|id| Found::new("Songs", picture, "Same", *id));
+                if search.is_open() {
+                    did.extend(search.show(ui, &all.collect::<Vec<_>>(), &menu, ""));
+                }
+            });
+        };
+        frame(&mut window, vec![], more[0]);
+        frame(&mut window, vec![Event::Text("Sam".into())], more[0]);
+        window.time += 1.0;
+        frame(&mut window, vec![], more[0]);
+        frame(&mut window, vec![], more[0]);
+        let pos = window.rect("Same").center();
+        let button = |pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        if by_keys {
+            frame(&mut window, vec![event(Key::Enter, true)], more[1]);
+        } else {
+            frame(&mut window, vec![Event::PointerMoved(pos)], more[0]);
+            frame(&mut window, vec![button(true)], more[0]);
+            frame(&mut window, vec![], more[1]);
+            frame(&mut window, vec![button(false)], more[1]);
+        }
+        frame(&mut window, vec![], more[1]);
+        did
+    };
+    for by_keys in [true, false] {
+        assert_eq!(pressed([&[1], &[1]], by_keys), [1]);
+        assert_eq!(pressed([&[1], &[2, 1]], by_keys), [0; 0]);
+        assert_eq!(pressed([&[2, 1], &[1]], by_keys), [0; 0]);
+    }
 }
 
 #[test]
