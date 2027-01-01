@@ -30,7 +30,8 @@ pub fn off(visuals: &Visuals) -> Color32 {
 /// The ring around what has the keyboard focus. (K6) It is a stronger accent color, as it is also on
 /// what the pointer makes brighter.
 pub fn ring(visuals: &Visuals) -> Stroke {
-    Stroke::new(2.0, visuals.selection.stroke.color)
+    let all = [&backs(visuals)[..], &lit_backs(visuals)].concat();
+    Stroke::new(2.0, readable(accent(visuals), visuals, &all))
 }
 
 /// The accent color of the desktop, a little stronger if it could hardly be seen here. It is for
@@ -73,10 +74,23 @@ fn readable(color: Color32, visuals: &Visuals, backs: &[Color32]) -> Color32 {
     good.next().unwrap_or(visuals.text_color())
 }
 
+/// As much of the accent color as the text on it can take, which needs a contrast of 4.5:1. (C3)
+fn behind_text(accent: Color32, visuals: &Visuals) -> Color32 {
+    let (backs, text) = (backs(visuals), visuals.text_color());
+    let steps = (1..=8)
+        .rev()
+        .map(|n| accent.gamma_multiply(n as f32 / 20.0));
+    let is_good = |color: &Color32| {
+        let mut all = backs.iter().map(|back| contrast(text, back.blend(*color)));
+        all.all(|contrast| contrast >= 4.5)
+    };
+    steps.into_iter().find(is_good).unwrap_or_default()
+}
+
 /// The background and the outline of something that is chosen. (C2)
 pub fn chosen(painter: &Painter, visuals: &Visuals, rect: Rect, radius: impl Into<CornerRadius>) {
     let (radius, color) = (radius.into(), accent(visuals));
-    let fill = color.gamma_multiply(0.4);
+    let fill = behind_text(color, visuals);
     painter.add(fading(painter, rect, radius, fill, !visuals.dark_mode));
     let line = Stroke::new(1.5, color);
     painter.rect_stroke(rect, radius, line, StrokeKind::Inside);
@@ -187,10 +201,10 @@ pub(crate) fn apply(ctx: &Context, look: &Look) {
         ctx.style_mut_of(theme, |style| {
             let v = &mut style.visuals;
             let accent = readable(look.accent, v, &backs(v));
-            let strong = readable(accent, v, &[&backs(v)[..], &lit_backs(v)].concat());
             v.hyperlink_color = accent;
-            v.selection.bg_fill = accent.gamma_multiply(0.5);
-            v.selection.stroke = Stroke::new(1.0, strong);
+            // (egui writes the text that is selected in the color of this stroke)
+            v.selection.bg_fill = behind_text(accent, v);
+            v.selection.stroke = Stroke::new(1.0, v.text_color());
             v.text_cursor.stroke.color = accent;
             let scale = (look.corners / ROUND).min(1.0);
             v.menu_corner_radius = CornerRadius::from(12.0 * scale);
@@ -291,6 +305,12 @@ mod tests {
                 let v = &ctx.style_of(theme).visuals;
                 let is_seen = |back: &Color32| contrast(accent(v), *back) >= 3.0;
                 assert!(backs(v).iter().all(is_seen), "{color:?} in {theme:?}");
+                let (marked, text) = (v.selection.bg_fill, v.selection.stroke.color);
+                let marked = backs(v).map(|back| contrast(text, back.blend(marked)));
+                assert!(
+                    marked.iter().all(|it| *it >= 4.5),
+                    "{color:?} in {theme:?}: {marked:?}"
+                );
                 let is_seen = |back: &Color32| contrast(ring(v).color, *back) >= 3.0;
                 let mut all = backs(v).into_iter().chain(lit_backs(v));
                 assert!(all.all(|back| is_seen(&back)), "{color:?} in {theme:?}");
