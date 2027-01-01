@@ -230,6 +230,8 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 | The second row or the bottom bar | Change the buttons. On a button people placed there, also Move left, Move right, Move to the other bar, Remove |
 | Text | Cut, Copy, Paste, Select all |
 
+**M17. Every entry in a menu has an icon, and a command has the same icon everywhere.** People find an entry faster when it has a shape, and a menu where only some entries have one looks unfinished. What is on or off shows a checkbox in that place. One of several choices shows a round mark. The names of the groups in a menu bar have no icons.
+
 "Open in split", "Open with", "Create", "Add to", "Tools", "View", "Sort and group" and "Close others" are submenus. "Tools" has what few people need every day: the terminal, scripts, Copy name and "Change this menu". An entry that isn't in this table gets in only if it is about the clicked thing and people use it every day. Everything else belongs in a submenu or only in the main menu.
 
 ## Features and settings
@@ -294,6 +296,8 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **S8. A near miss costs nothing.** With gaps, people sometimes click next to an entry. A right click there opens the menu of the background and keeps what is chosen. A click with Ctrl or Shift changes nothing. Only a plain click on free space ends the choice. Otherwise someone who has just chosen 40 files would have to start again.
 
+**S9. The edge that resizes a window is at least 8 px wide, and each corner reaches 24 px along both edges.** A thinner edge is hard to hit. At the top, 6 px are enough, because the buttons of the header bar are right below. The pointer changes its shape there. The window buttons keep their distance, so the edge never covers them.
+
 ## Meaning and looks
 
 **C1. Every state has a second sign besides color, such as an outline, a shape, an icon or a word.** Some people can't tell the colors apart. A chosen tab, an error and a kind of star can all be told apart in a gray screenshot.
@@ -309,6 +313,12 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 **C6. Labels use sentence case and say what happens.** "Empty trash", not "Empty Trash" or "Trash". Short known names such as "New tab" and "Back" are fine. Three dots at the end mean that the app will ask for something first.
 
 **C7. The window in front differs from the others by more than its color, such as a stronger shadow or an outline.** People need to know where their typing goes.
+
+**C8. The accent color shows what is chosen, what is on and what has the keyboard.** It comes from the settings of the desktop and is the same in all apps. Nothing else in the frame of a window uses it, so it keeps its meaning. Folders may have it too. If it has less than 3:1 against its background, the app makes it stronger until it has.
+
+**C9. People choose between round, slightly round and square corners.** One setting of the desktop is for all windows and everything in them. Round is the default. The outline of a window follows its corners without a gap.
+
+**C10. Surfaces aren't flat.** Bars, buttons and menus have a soft light from above and a fine edge. That shows what lies on top of what, and what can be pressed.
 
 ## Questions, errors and undo
 

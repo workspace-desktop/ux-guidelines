@@ -27,6 +27,14 @@ You can try points 2, 4, 5, 6, 8, 11, 12, 14, 15, 16, 17 and 18 in the [example 
 - Nothing is a secret. (Principle 1, K9)
 - Every new app is written in Rust with egui, from the prototype on. A release candidate only gets fixes. (V1, V2, V4)
 
+## Decided on 2027-01-01
+
+- Every entry in a menu has an icon. (M17)
+- The edge that resizes a window gets wider. (S9)
+- People can choose how round the corners are, with three steps as in COSMIC. (C9)
+- Apps aren't flat and show the accent color. (C8, C10) Where exactly the accent color goes is my proposal.
+- Themes get a repository of their own, see point 20.
+
 The points below keep their numbers.
 
 ## 1. Same height for all header bars?
@@ -163,7 +171,7 @@ The code of the starter kit is under Apache 2.0, also decided. CC BY from point 
 
 - Build a shared starter kit in Rust first, with the header bar, the bottom bar, the search, menus outside the window, the focus ring and the settings of the desktop. A new app then looks right from its first day. The menu code of filespace#141 is a good first piece.
 - The kit goes into this repository, next to the rules, with a small example app in egui. Then one pull request changes a rule, the code for it and the example together, and they can't drift apart. The example app replaces the HTML example once it can show the same things. Apps use the kit as a Git dependency. It can still get its own repository later.
-- The first part is the header bar and the menus, in [kit](kit). Filespace has to move from egui 0.36 to 0.38 before it can use them.
+- The first part is the header bar, the bottom bar and the menus, in [kit](kit). Filespace has to move from egui 0.36 to 0.38 before it can use them.
 - Settings, Workspace Monitor, Setup, Check and Shot use JavaScript today, together about 51,000 lines. Settings alone has 38,000. V1 doesn't force them to move at once. I would move Workspace Monitor first, because it is small and shows what the kit lacks. Settings needs new pages for point 15 anyway, so that is the right moment to move it.
 
 Slow builds are less of a problem than expected while working on an app. I changed one line and measured until the program was built again:
@@ -176,6 +184,18 @@ Slow builds are less of a problem than expected while working on an app. I chang
 These are builds for development, on this computer while it was busy. The small one optimizes its libraries, the file picker doesn't. Builds for a release take longer, and I didn't measure those. The app also has to start again after each change.
 
 Changing an egui app while it runs is possible with extra tools, but they are young. My one try with `hot-lib-reloader` built, but it didn't start, and I stopped there. I wouldn't depend on it.
+
+## 20. Where do themes live?
+
+Decided: in a new repository called `themes`, under Apache 2.0. It has the themes that exist today and a library that reads them, for egui, GTK and maybe other toolkits. Workspace and Filespace move to it later.
+
+Today, the themes are nine CSS files in the repository of Workspace. The part that reads them exists twice: in JavaScript for Workspace and in Rust for Filespace. The kit has the colors of the default theme built in until there is a library.
+
+## 21. Where do people choose the corners?
+
+Workspace already has "Rounded corners" in Settings, under Appearance, as a number of pixels for the corners of windows. The kit reads it, and everything inside the window goes along.
+
+**Recommendation:** Show three choices there, Round (12 px), Slightly round (6 px) and Square (0), and keep the number as "Custom". The bar, the menus and Settings itself should follow it too. Today, they have the corners of their theme.
 
 ## Where I would push back
 

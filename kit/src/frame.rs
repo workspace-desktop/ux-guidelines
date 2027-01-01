@@ -6,8 +6,9 @@
 // crate.
 
 use crate::icon::{self, Icon};
+use crate::look::{cut, look};
 use crate::menu::{self, Command, Item};
-use crate::style::{mark, ring};
+use crate::style::{self, mark, ring};
 use crate::tip::Tip;
 use egui::viewport::ResizeDirection as D;
 use egui::{
@@ -26,9 +27,12 @@ pub enum Side {
 
 /// How wide each window button is.
 pub(crate) const CONTROL: f32 = 34.0;
-/// Within this distance, the edge of the window resizes it.
-const EDGE: f32 = 5.0;
-const CORNER: f32 = 10.0;
+/// Within this distance, the edge of the window resizes it. (S9)
+const EDGE: f32 = 8.0;
+/// At the top, the buttons of the header bar need some of that.
+const TOP_EDGE: f32 = 6.0;
+/// So far from a corner, an edge resizes in both directions.
+const CORNER: f32 = 24.0;
 
 fn is_maximized(ctx: &Context) -> bool {
     ctx.input(|i| i.viewport().maximized.unwrap_or(false))
@@ -37,6 +41,27 @@ fn is_maximized(ctx: &Context) -> bool {
 /// Maximized or on the full screen: then nothing can be resized.
 pub(crate) fn fills_screen(ctx: &Context) -> bool {
     is_maximized(ctx) || ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))
+}
+
+fn is_see_through() -> Id {
+    Id::unique("kit-is-see-through")
+}
+
+/// Whether the corners of the window can show what is behind it.
+pub(crate) fn set_see_through(ctx: &Context, is_it: bool) {
+    ctx.data_mut(|d| d.insert_temp(is_see_through(), is_it));
+}
+
+/// The radius of the corners of the window, as they are seen.
+pub(crate) fn corner(ctx: &Context) -> f32 {
+    if fills_screen(ctx) {
+        return 0.0;
+    }
+    let own = match ctx.data(|d| d.get_temp(is_see_through())) {
+        Some(true) => look(ctx).corners,
+        _ => 0.0,
+    };
+    own.max(cut(ctx))
 }
 
 fn is_grabbed() -> Id {
@@ -99,41 +124,40 @@ pub(crate) fn edges(ui: &mut Ui) {
     let window = ctx.content_rect();
     // The window in front has a stronger outline. (C7)
     let has_focus = ctx.input(|i| i.viewport().focused.unwrap_or(true));
-    let (width, part) = if has_focus { (2.0, 0.55) } else { (1.0, 0.35) };
+    let (width, part) = if has_focus { (1.5, 0.45) } else { (1.0, 0.25) };
     let outline = egui::Stroke::new(width, mark(ui.visuals(), part));
     ui.painter()
-        .rect_stroke(window, 0.0, outline, StrokeKind::Inside);
+        .rect_stroke(window, corner(&ctx), outline, StrokeKind::Inside);
     let (e, c) = (EDGE, CORNER);
     let (l, t, r, b) = (window.left(), window.top(), window.right(), window.bottom());
+    // (each corner is two strips, so that it covers nothing in the window)
     let zones = [
-        (D::North, [l + c, t, r - c, t + e], CursorIcon::ResizeNorth),
-        (D::South, [l + c, b - e, r - c, b], CursorIcon::ResizeSouth),
-        (D::West, [l, t + c, l + e, b - c], CursorIcon::ResizeWest),
-        (D::East, [r - e, t + c, r, b - c], CursorIcon::ResizeEast),
-        (
-            D::NorthWest,
-            [l, t, l + c, t + c],
-            CursorIcon::ResizeNorthWest,
-        ),
-        (
-            D::NorthEast,
-            [r - c, t, r, t + c],
-            CursorIcon::ResizeNorthEast,
-        ),
-        (
-            D::SouthWest,
-            [l, b - c, l + c, b],
-            CursorIcon::ResizeSouthWest,
-        ),
-        (
-            D::SouthEast,
-            [r - c, b - c, r, b],
-            CursorIcon::ResizeSouthEast,
-        ),
+        (D::North, [l + c, t, r - c, t + TOP_EDGE]),
+        (D::South, [l + c, b - e, r - c, b]),
+        (D::West, [l, t + c, l + e, b - c]),
+        (D::East, [r - e, t + c, r, b - c]),
+        (D::NorthWest, [l, t, l + c, t + TOP_EDGE]),
+        (D::NorthWest, [l, t, l + e, t + c]),
+        (D::NorthEast, [r - c, t, r, t + TOP_EDGE]),
+        (D::NorthEast, [r - e, t, r, t + c]),
+        (D::SouthWest, [l, b - e, l + c, b]),
+        (D::SouthWest, [l, b - c, l + e, b]),
+        (D::SouthEast, [r - c, b - e, r, b]),
+        (D::SouthEast, [r - e, b - c, r, b]),
     ];
-    for (direction, [l, t, r, b], cursor) in zones {
+    for (n, (direction, [l, t, r, b])) in zones.into_iter().enumerate() {
+        let cursor = match direction {
+            D::North => CursorIcon::ResizeNorth,
+            D::South => CursorIcon::ResizeSouth,
+            D::West => CursorIcon::ResizeWest,
+            D::East => CursorIcon::ResizeEast,
+            D::NorthWest => CursorIcon::ResizeNorthWest,
+            D::NorthEast => CursorIcon::ResizeNorthEast,
+            D::SouthWest => CursorIcon::ResizeSouthWest,
+            D::SouthEast => CursorIcon::ResizeSouthEast,
+        };
         let zone = Rect::from_min_max(pos2(l, t), pos2(r, b));
-        let id = Id::unique(("kit-edge", direction as u8));
+        let id = Id::unique(("kit-edge", n));
         // (not with the Tab key: it can't do anything there)
         let item = ui.interact(zone, id, Sense::DRAG);
         if item.hovered() || item.dragged() {
@@ -176,15 +200,22 @@ pub(crate) fn controls(ui: &Ui, rect: Rect, side: Side) -> Vec<Response> {
         item.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
         moves_window(&item);
         let part = match (item.is_pointer_button_down_on(), item.hovered()) {
-            (true, _) => 0.42,
-            (_, true) => 0.32,
-            _ => 0.2,
+            (true, _) => 0.34,
+            (_, true) => 0.24,
+            _ => 0.12,
         };
         let (painter, visuals) = (ui.painter(), ui.visuals());
-        painter.circle_filled(hit.center(), 12.0, mark(visuals, part));
-        icon.paint(painter, hit, 15.0, visuals.text_color());
+        let round = |radius: f32| {
+            let shape = Rect::from_center_size(hit.center(), vec2(2.0 * radius, 2.0 * radius));
+            (shape, style::round(&ctx, radius))
+        };
+        let (shape, radius) = round(12.0);
+        painter.add(style::raised(painter, visuals, shape, radius, part));
+        painter.rect_stroke(shape, radius, style::rim(visuals), StrokeKind::Inside);
+        icon.paint(painter, hit, 13.0, visuals.text_color());
         if item.has_focus() {
-            painter.circle_stroke(hit.center(), 14.0, ring(visuals));
+            let (shape, radius) = round(14.0);
+            painter.rect_stroke(shape, radius, ring(visuals), StrokeKind::Inside);
         }
         if item.clicked() {
             ctx.send_viewport_cmd(command);
@@ -207,30 +238,33 @@ pub(crate) fn window_menu(bar: &Response, items: &[Response]) {
     let ctx = &bar.ctx;
     // egui can't ask the desktop to move or resize a window without a button that is down. So these
     // two only say what works.
-    let only_says = |name: &str, how: &str, more: &str| {
-        let entry = Command::new(Do::Nothing, name).says(how);
+    let only_says = |name: &str, icon: Icon, how: &str, more: &str| {
+        let entry = Command::new(Do::Nothing, name).icon(icon).says(how);
         Item::from(entry.needs(false, more))
     };
-    let name = if is_maximized(ctx) {
-        "Restore"
-    } else {
-        "Maximize"
+    let (name, largest) = match is_maximized(ctx) {
+        true => ("Restore", icon::RESTORE),
+        false => ("Maximize", icon::MAXIMIZE),
     };
     let entries = [
         only_says(
             "Move",
+            icon::MOVE,
             "Super+drag",
             "Drag the header bar, or hold Super and drag anywhere in the window",
         ),
         only_says(
             "Resize",
+            icon::RESIZE,
             "Drag an edge",
             "Drag an edge or a corner of the window",
         ),
         Item::Line,
-        Command::new(Do::Minimize, "Minimize").into(),
-        Command::new(Do::Maximize, name).into(),
-        Command::new(Do::Close, "Close").into(),
+        Command::new(Do::Minimize, "Minimize")
+            .icon(icon::MINIMIZE)
+            .into(),
+        Command::new(Do::Maximize, name).icon(largest).into(),
+        Command::new(Do::Close, "Close").icon(icon::CLOSE).into(),
     ];
     match menu::context_of(bar, items, &entries) {
         Some(Do::Minimize) => ctx.send_viewport_cmd(ViewportCommand::Minimized(true)),

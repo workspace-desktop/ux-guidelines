@@ -5,8 +5,9 @@
 
 use crate::frame::{self, CONTROL, Side};
 use crate::icon::{self, Icon};
+use crate::look::{MenuPlace, look};
 use crate::menu::{self, Command, Item};
-use crate::style::{dim, mark, off, ring};
+use crate::style::{self, dim, off, raised, ring};
 use crate::tip::Tip;
 use egui::{
     Align2, Frame, Id, Panel, Popup, Rect, Response, Role, Sense, StrokeKind, TextStyle, Ui,
@@ -22,13 +23,16 @@ const GRAB: f32 = 48.0;
 const TITLE: f32 = 120.0;
 const GAP: f32 = 4.0;
 const MARGIN: f32 = 6.0;
+/// Beside the window buttons, so that they aren't under the edge that resizes the window.
+const EDGE: f32 = 5.0;
+/// How high the main menu is as a row of its own.
+const MENU_BAR: f32 = 32.0;
 
 pub struct Header<'a, C> {
     title: &'a str,
     nav: Vec<Command<C>>,
     actions: Vec<Command<C>>,
     menu: &'a [Item<C>],
-    side: Side,
 }
 
 /// A part of the bar, with its place.
@@ -49,12 +53,14 @@ struct Plan {
     moved: Vec<Part>,
 }
 
-/// `nav` says which of those buttons is the one for forward, the only one that may leave.
-fn plan(width: f32, nav: &[bool], actions: &[f32], side: Side) -> Plan {
+/// `nav` says which of those buttons is the one for forward, the only one that may leave. `edge` is
+/// beside the window buttons.
+fn plan(width: f32, nav: &[bool], actions: &[f32], side: Side, edge: f32, has_menu: bool) -> Plan {
     let sum = |widths: &[f32]| widths.iter().map(|width| width + GAP).sum::<f32>();
     let fixed = |nav: usize| {
         // (a margin at the one end, the window buttons at the other)
-        MARGIN + nav as f32 * (BUTTON + GAP) + GRAB + GAP + BUTTON + GAP + 3.0 * CONTROL + GAP
+        let menu = if has_menu { BUTTON + GAP } else { 0.0 };
+        MARGIN + nav as f32 * (BUTTON + GAP) + GRAB + GAP + menu + 3.0 * CONTROL + GAP + edge
     };
     let room = width - fixed(nav.len());
     // Actions leave before the title gets even narrower, the last one first.
@@ -78,24 +84,27 @@ fn plan(width: f32, nav: &[bool], actions: &[f32], side: Side) -> Plan {
         Part::Controls => 3.0 * CONTROL,
     };
     let middle = (0..shown).map(Part::Action);
+    let menu = has_menu.then_some(Part::Menu);
     let (order, from): (Vec<Part>, f32) = match side {
         Side::Right => (
             (start.into_iter())
                 .chain([Part::Title, Part::Grab])
                 .chain(middle)
-                .chain([Part::Menu, Part::Controls])
+                .chain(menu)
+                .chain([Part::Controls])
                 .collect(),
             MARGIN,
         ),
         // Mirrored, but what reads from left to right and the arrows stay as they are. (H19)
         Side::Left => (
-            [Part::Controls, Part::Menu]
+            [Part::Controls]
                 .into_iter()
+                .chain(menu)
                 .chain(middle.rev())
                 .chain([Part::Title, Part::Grab])
                 .chain(start)
                 .collect(),
-            0.0,
+            edge,
         ),
     };
     let mut x = from;
@@ -119,7 +128,6 @@ impl<'a, C: Clone> Header<'a, C> {
             nav: Vec::new(),
             actions: Vec::new(),
             menu,
-            side: Side::default(),
         }
     }
 
@@ -136,26 +144,43 @@ impl<'a, C: Clone> Header<'a, C> {
         self
     }
 
-    pub fn side(mut self, side: Side) -> Self {
-        self.side = side;
-        self
-    }
-
     /// Returns what was clicked, or chosen in the main menu, or whose keys were pressed.
     pub fn show(self, ui: &mut Ui) -> Option<C> {
         let panel = Panel::top("kit-header")
             .exact_size(HEIGHT)
             .show_separator_line(false)
             .frame(Frame::NONE);
-        panel.show(ui, |ui| self.bar(ui)).inner
+        let mut chosen = panel.show(ui, |ui| self.bar(ui)).inner;
+        if look(ui.ctx()).menu == MenuPlace::Bar {
+            let panel = Panel::top("kit-menu-bar")
+                .exact_size(MENU_BAR)
+                .show_separator_line(false)
+                .frame(Frame::NONE);
+            let row = panel.show(ui, |ui| {
+                let (row, painter, visuals) = (ui.max_rect(), ui.painter(), ui.visuals());
+                painter.rect_filled(row, 0.0, style::veil(visuals, 0.05));
+                let line = egui::Stroke::new(1.0, style::veil(visuals, 0.12));
+                painter.hline(row.x_range(), row.bottom() - 0.5, line);
+                menu::bar(ui, self.menu)
+            });
+            chosen = chosen.or(row.inner);
+        }
+        chosen.or_else(|| menu::shortcuts(ui.ctx(), self.menu))
     }
 
-    fn bar(self, ui: &mut Ui) -> Option<C> {
+    fn bar(&self, ui: &mut Ui) -> Option<C> {
         let bar = ui.max_rect();
         let visuals = ui.visuals().clone();
-        ui.painter().rect_filled(bar, 0.0, mark(&visuals, 0.11));
-        let line = egui::Stroke::new(1.0, mark(&visuals, 0.25));
-        ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, line);
+        let corner = frame::corner(ui.ctx()).min(HEIGHT / 2.0) as u8;
+        let round = egui::CornerRadius {
+            nw: corner,
+            ne: corner,
+            ..Default::default()
+        };
+        let painter = ui.painter();
+        painter.add(raised(painter, &visuals, bar, round, 0.09));
+        let line = egui::Stroke::new(1.0, style::veil(&visuals, 0.14));
+        painter.hline(bar.x_range(), bar.bottom() - 0.5, line);
         // Everything that isn't something else moves the window, also the gaps. (H10)
         // (not with the Tab key: there is nothing in it)
         let sense = Sense::CLICK | Sense::DRAG;
@@ -178,7 +203,19 @@ impl<'a, C: Clone> Header<'a, C> {
         let widths: Vec<f32> = self.actions.iter().map(measure).collect();
         let is_forward = |command: &Command<C>| command.icon == Some(icon::FORWARD);
         let nav: Vec<bool> = self.nav.iter().map(is_forward).collect();
-        let plan = plan(bar.width(), &nav, &widths, self.side);
+        let look = look(ui.ctx());
+        let edge = if frame::fills_screen(ui.ctx()) {
+            0.0
+        } else {
+            EDGE
+        };
+        let plan = |has_menu| plan(bar.width(), &nav, &widths, look.side, edge, has_menu);
+        let is_button = look.menu == MenuPlace::Button;
+        let mut plan_now = plan(is_button);
+        if !is_button && !plan_now.moved.is_empty() {
+            plan_now = plan(true);
+        }
+        let plan = plan_now;
 
         let (mut chosen, mut items) = (None, Vec::new());
         // The order on the screen is also that of the Tab key. (K5)
@@ -192,18 +229,23 @@ impl<'a, C: Clone> Header<'a, C> {
                     continue;
                 }
                 Part::Controls => {
-                    items.extend(frame::controls(ui, place, self.side));
+                    items.extend(frame::controls(ui, place, look.side));
                     continue;
                 }
                 Part::Menu => {
-                    let item = button(ui, place, "menu", Some(icon::MENU), "", true);
-                    item.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Main menu"));
-                    chosen = chosen.or(self.main_menu(&item, &plan.moved));
+                    let (icon, name) = match is_button {
+                        true => (icon::MENU, "Main menu"),
+                        false => (icon::REST, "More"),
+                    };
+                    let item = button(ui, place, "menu", Some(icon), "", true);
+                    item.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+                    let rest = if is_button { self.menu } else { &[] };
+                    chosen = chosen.or(self.main_menu(&item, &plan.moved, rest));
                     // (the menu is where the tooltip would be)
                     let tip = if Popup::is_any_open(ui.ctx()) {
                         ""
                     } else {
-                        "Main menu"
+                        name
                     };
                     item.tip(tip)
                 }
@@ -225,7 +267,7 @@ impl<'a, C: Clone> Header<'a, C> {
             items.push(item);
         }
         frame::window_menu(&free, &items);
-        chosen.or_else(|| menu::shortcuts(ui.ctx(), self.menu))
+        chosen
     }
 
     fn title(&self, ui: &Ui, place: Rect) {
@@ -252,24 +294,25 @@ impl<'a, C: Clone> Header<'a, C> {
     }
 
     /// What had no room in the bar is at the top. (H14)
-    fn main_menu(&self, button: &Response, moved: &[Part]) -> Option<C> {
+    fn main_menu(&self, button: &Response, moved: &[Part], rest: &[Item<C>]) -> Option<C> {
         let moved = moved.iter().filter_map(|part| match part {
             Part::Nav(n) => Some(self.nav[*n].clone()),
             Part::Action(n) => Some(self.actions[*n].clone()),
             _ => None,
         });
         let mut items: Vec<Item<C>> = moved.map(Item::Command).collect();
-        if !items.is_empty() {
+        if !items.is_empty() && !rest.is_empty() {
             items.push(Item::Line);
         }
-        items.extend(self.menu.iter().cloned());
-        menu::button(button, self.side == Side::Right, &items)
+        items.extend(rest.iter().cloned());
+        let is_right = look(&button.ctx).side == Side::Right;
+        menu::button(button, is_right, &items)
     }
 }
 
 /// A button of the bar. One that can't be used stays in its place and can still be reached with the
 /// Tab key. (H8, H6)
-fn button(
+pub(crate) fn button(
     ui: &Ui,
     place: Rect,
     id: impl std::hash::Hash + std::fmt::Debug,
@@ -283,13 +326,15 @@ fn button(
     let rect = Rect::from_center_size(place.center(), vec2(place.width(), BUTTON));
     let (painter, visuals) = (ui.painter(), ui.visuals());
     let is_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&item));
+    let radius = style::round(ui.ctx(), 8.0);
     if can_run && (item.hovered() || is_open) {
         let is_down = item.is_pointer_button_down_on();
-        let part = if is_down || is_open { 0.28 } else { 0.2 };
-        painter.rect_filled(rect, 7.0, mark(visuals, part));
+        let part = if is_down || is_open { 0.22 } else { 0.13 };
+        painter.add(raised(painter, visuals, rect, radius, part));
+        painter.rect_stroke(rect, radius, style::rim(visuals), StrokeKind::Inside);
     }
     if item.has_focus() {
-        painter.rect_stroke(rect, 7.0, ring(visuals), StrokeKind::Inside);
+        painter.rect_stroke(rect, radius, ring(visuals), StrokeKind::Inside);
     }
     let color = match can_run {
         true => visuals.text_color(),
@@ -322,7 +367,7 @@ mod tests {
             let mut shown = 0;
             for width in 360..1600 {
                 let width = width as f32;
-                let plan = plan(width, &nav, &actions, side);
+                let plan = plan(width, &nav, &actions, side, 0.0, true);
                 let mut end = 0.0;
                 for (part, x, size) in &plan.parts {
                     assert!(*x >= end, "{part:?} is covered at {width}");
@@ -361,7 +406,7 @@ mod tests {
     #[test]
     fn a_mirrored_bar_keeps_its_arrows_and_its_title_in_order() {
         let order = |side| {
-            let plan = plan(1000.0, &[false, true], &[100.0, 100.0], side);
+            let plan = plan(1000.0, &[false, true], &[100.0, 100.0], side, 0.0, true);
             plan.parts.iter().map(|part| part.0).collect::<Vec<_>>()
         };
         use Part::*;
@@ -431,7 +476,11 @@ mod tests {
                     Command::new("open", "Open")
                         .keys(Modifiers::NONE, Key::Enter)
                         .into(),
-                    Item::Menu("More".into(), vec![Command::new("inner", "Inner").into()]),
+                    Item::Menu(
+                        icon::TOOLS,
+                        "More".into(),
+                        vec![Command::new("inner", "Inner").into()],
+                    ),
                 ];
                 let chosen = Header::new("A title", &menu)
                     .nav([
@@ -499,7 +548,7 @@ mod tests {
         /// The middle of the button for the main menu.
         fn menu(&self) -> Pos2 {
             pos2(
-                self.size.x - 3.0 * CONTROL - GAP - BUTTON / 2.0,
+                self.size.x - EDGE - 3.0 * CONTROL - GAP - BUTTON / 2.0,
                 HEIGHT / 2.0,
             )
         }
@@ -677,5 +726,74 @@ mod tests {
         assert!(has(&test, "Forward\nThere is nothing after this"));
         test.key(Key::Tab);
         assert!(has(&test, "New folder (Ctrl+N)"), "{:?}", test.texts);
+    }
+    #[test]
+    fn the_edges_resize_the_window_and_leave_the_buttons_alone() {
+        use egui::ResizeDirection as D;
+        let mut test = Test::new(1000.0);
+        for (from, direction) in [
+            (pos2(7.0, 300.0), D::West),
+            (pos2(993.0, 300.0), D::East),
+            (pos2(500.0, 593.0), D::South),
+            (pos2(400.0, 4.0), D::North),
+            // far along the edge, it is still the corner
+            (pos2(980.0, 595.0), D::SouthEast),
+            (pos2(995.0, 580.0), D::SouthEast),
+            (pos2(20.0, 595.0), D::SouthWest),
+            (pos2(5.0, 20.0), D::NorthWest),
+        ] {
+            test.button(from, PointerButton::Primary, true);
+            test.frame(vec![Event::PointerMoved(from + vec2(9.0, 9.0))]);
+            let told = std::mem::take(&mut test.told);
+            assert_eq!(told, [ViewportCommand::BeginResize(direction)], "{from}");
+            test.frame(vec![]);
+            test.frame(vec![]);
+        }
+        // the whole shape of the button to close is free
+        for x in [984.0, 990.0, 966.5] {
+            test.click(pos2(x, 21.0));
+            let told = std::mem::take(&mut test.told);
+            assert_eq!(told, [ViewportCommand::Close], "{x}");
+        }
+    }
+
+    #[test]
+    fn the_menu_bar_has_the_same_menu_and_follows_the_pointer() {
+        let in_bar = crate::look::Look {
+            menu: MenuPlace::Bar,
+            ..Default::default()
+        };
+        let mut test = Test::new(1000.0);
+        crate::look::set_look(&test.ctx, in_bar);
+        test.frame(vec![]);
+        // (what is in no group has its own)
+        let (menu, more) = (test.at("Menu").unwrap(), test.at("More").unwrap());
+        // the pointer alone opens nothing (M9)
+        test.frame(vec![Event::PointerMoved(more)]);
+        test.frame(vec![]);
+        assert!(test.at("Inner").is_none());
+        test.click(menu);
+        test.frame(vec![]);
+        assert!(test.at("Open").is_some() && test.at("Inner").is_none());
+        test.frame(vec![Event::PointerMoved(more)]);
+        test.frame(vec![]);
+        test.frame(vec![]);
+        assert!(test.at("Open").is_none());
+        let inner = test.at("Inner").unwrap();
+        test.click(inner);
+        assert_eq!(test.chosen, ["inner"]);
+        test.key(Key::Enter);
+        assert_eq!(test.chosen.last(), Some(&"open"), "the keys still work");
+
+        // what has no room is behind three dots, without the menu (M11)
+        let has_dots = |test: &Test| test.at(icon::REST.0).is_some();
+        assert!(!has_dots(&test));
+        let mut test = Test::new(480.0);
+        crate::look::set_look(&test.ctx, in_bar);
+        test.frame(vec![]);
+        assert!(has_dots(&test) && test.at("Move to trash").is_none());
+        test.click(test.menu());
+        test.frame(vec![]);
+        assert!(test.at("Move to trash").is_some() && test.at("Open").is_none());
     }
 }

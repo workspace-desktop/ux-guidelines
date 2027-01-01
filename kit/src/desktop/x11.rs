@@ -55,6 +55,15 @@ pub fn run(
     Ok(Box::new(move || run().map_err(|e| e.to_string())))
 }
 
+/// Whether a program puts the windows together and can show what is behind one.
+pub fn shows_through() -> Option<bool> {
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let name = format!("_NET_WM_CM_S{screen}");
+    let atom = conn.intern_atom(false, name.as_bytes()).ok()?;
+    let owner = conn.get_selection_owner(atom.reply().ok()?.atom).ok()?;
+    Some(owner.reply().ok()?.owner != x11rb::NONE)
+}
+
 struct State {
     conn: RustConnection,
     root: Window,

@@ -165,6 +165,12 @@ fn detach(thread: JoinHandle<()>) {
     }
 }
 
+/// Whether a window can be see-through in its corners. (winit chooses the desktop in the same way.)
+pub fn shows_through() -> bool {
+    let is_set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    is_set("WAYLAND_DISPLAY") || is_set("WAYLAND_SOCKET") || x11::shows_through().unwrap_or(false)
+}
+
 /// Wait for those threads, so none outlives the display of the window.
 pub fn join_detached() {
     let detached = DETACHED.lock().map(|mut all| std::mem::take(&mut *all));

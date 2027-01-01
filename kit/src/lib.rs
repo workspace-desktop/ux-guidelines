@@ -4,10 +4,12 @@
 //!
 //! An app implements [`App`] and starts with [`run`]. `examples/files.rs` shows all of it.
 
+pub mod bottom;
 mod desktop;
 mod frame;
 pub mod header;
 pub mod icon;
+pub mod look;
 pub mod menu;
 mod outside;
 pub mod style;
@@ -15,6 +17,7 @@ pub mod tip;
 
 pub use eframe;
 pub use egui;
+pub use egui_phosphor;
 pub use frame::Side;
 
 use egui::{Context, RawInput, Ui, Vec2, ViewportCommand};
@@ -31,18 +34,21 @@ pub trait App {
 }
 
 /// Open a window and show the app in it, until that closes. `id` is the name of the desktop file
-/// of the app, and `size` how large the window is at first, in points.
+/// of the app, and `size` how large the window is at first, in points. The window looks as the person
+/// wants all apps to look, see [`look`].
 pub fn run<A: App + 'static>(
     id: &str,
     title: &str,
     size: Vec2,
     app: impl FnOnce(&Context) -> A + 'static,
 ) -> eframe::Result {
+    let is_see_through = desktop::shows_through();
     let viewport = egui::ViewportBuilder::default()
         .with_app_id(id)
         .with_title(title)
         .with_inner_size(size)
         .with_min_inner_size(SMALLEST)
+        .with_transparent(is_see_through)
         .with_decorations(false);
     let options = eframe::NativeOptions {
         viewport,
@@ -55,13 +61,19 @@ pub fn run<A: App + 'static>(
         Box::new(move |cc| {
             let ctx = &cc.egui_ctx;
             style::install(ctx);
+            frame::set_see_through(ctx, is_see_through);
+            let follower = look::Follower::new(ctx);
             if let Some(window) = cc.winit_window() {
                 outside::install(ctx, window);
             }
             let app = app(ctx);
             let ctx = ctx.clone();
-            let zoom = 1.0;
-            Ok(Box::new(Shell { app, ctx, zoom }))
+            Ok(Box::new(Shell {
+                app,
+                ctx,
+                zoom: 1.0,
+                follower,
+            }))
         }),
     )
 }
@@ -72,6 +84,7 @@ struct Shell<A> {
     ctx: Context,
     /// For which size of the text the window knows its smallest size.
     zoom: f32,
+    follower: look::Follower,
 }
 
 impl<A: App> eframe::App for Shell<A> {
@@ -80,15 +93,21 @@ impl<A: App> eframe::App for Shell<A> {
         if std::mem::replace(&mut self.zoom, zoom) != zoom {
             ui.send_viewport_cmd(ViewportCommand::MinInnerSize(SMALLEST));
         }
-        ui.painter()
-            .rect_filled(ui.max_rect(), 0.0, ui.visuals().panel_fill);
+        let corner = frame::corner(ui.ctx());
+        style::window(ui.painter(), ui.visuals(), ui.max_rect(), corner);
         self.app.ui(ui);
         frame::edges(ui);
     }
 
     fn raw_input_hook(&mut self, ctx: &Context, raw: &mut RawInput) {
+        self.follower.follow(ctx);
         outside::inject(ctx, raw);
         frame::release_after_grab(ctx, raw);
+    }
+
+    /// (what is behind the corners of the window)
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        [0.0; 4]
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {

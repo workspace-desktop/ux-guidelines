@@ -1,47 +1,158 @@
-//! Colors and sizes, for light and dark. (winit doesn't know yet which of them the desktop uses on
-//! Linux, so a window is dark until the app calls [`Context::set_theme`].)
+//! Colors, sizes and the light on surfaces, for light and dark. They are those of the theme
+//! "Workspace", the default of the desktop. The kit can't read other themes yet. What the person
+//! chose for all apps is in [`crate::look`].
 
-use egui::{Color32, Context, CornerRadius, Stroke, Theme, Visuals, vec2};
+use crate::look::{Look, ROUND, look};
+use egui::epaint::RectShape;
+use egui::{
+    Color32, ColorImage, Context, CornerRadius, Id, Painter, Rect, Shape, Stroke, StrokeKind,
+    TextureHandle, TextureOptions, Theme, Visuals, pos2, vec2,
+};
 
 /// How strong a mark is: a part of the text color over the background.
 pub fn mark(visuals: &Visuals, part: f32) -> Color32 {
-    visuals.panel_fill.lerp_to_gamma(visuals.text_color(), part)
+    visuals
+        .window_fill
+        .lerp_to_gamma(visuals.text_color(), part)
 }
 
 /// For text that says something less important. It can still be read well.
 pub fn dim(visuals: &Visuals) -> Color32 {
-    mark(visuals, 0.68)
+    mark(visuals, 0.7)
 }
 
 /// For what can't be used now. It has a contrast of 3:1, also on the header bar. (C3)
 pub fn off(visuals: &Visuals) -> Color32 {
-    mark(visuals, 0.56)
+    mark(visuals, 0.58)
 }
 
 /// The ring around what has the keyboard focus. (K6)
 pub fn ring(visuals: &Visuals) -> Stroke {
-    let color = match visuals.dark_mode {
-        true => Color32::from_rgb(0x6f, 0xa5, 0xff),
-        false => Color32::from_rgb(0x1f, 0x5f, 0xc6),
+    Stroke::new(2.0, accent(visuals))
+}
+
+/// The accent color of the desktop, a little stronger if it could hardly be seen here. It is for
+/// what is chosen, what is on and what has the keyboard.
+pub fn accent(visuals: &Visuals) -> Color32 {
+    visuals.hyperlink_color
+}
+
+/// How round something in the window is that has this radius with round corners.
+pub fn round(ctx: &Context, radius: f32) -> CornerRadius {
+    CornerRadius::from(radius * (look(ctx).corners / ROUND).min(1.0))
+}
+
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let light = |color: Color32| {
+        let [r, g, b, _] = egui::Rgba::from(color).to_array();
+        0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
     };
-    Stroke::new(2.0, color)
+    (light(a) / light(b)).max(light(b) / light(a))
+}
+
+/// The backgrounds that the window has somewhere. The header bar is the brightest or the darkest
+/// place with text on it.
+fn backs(visuals: &Visuals) -> [Color32; 4] {
+    let [top, bottom] = window_colors(visuals.dark_mode);
+    let bar = top.lerp_to_gamma(visuals.text_color(), 0.1);
+    [visuals.window_fill, top, bottom, bar]
+}
+
+/// The accent color with a contrast of 3:1 to all of them. (C3)
+fn readable(color: Color32, visuals: &Visuals) -> Color32 {
+    let backs = backs(visuals);
+    let steps = (0..=20).map(|n| color.lerp_to_gamma(visuals.text_color(), n as f32 / 20.0));
+    let mut good = steps.filter(|color| backs.iter().all(|back| contrast(*color, *back) >= 3.0));
+    good.next().unwrap_or(visuals.text_color())
+}
+
+/// The background and the outline of something that is chosen. (C2)
+pub fn chosen(painter: &Painter, visuals: &Visuals, rect: Rect, radius: impl Into<CornerRadius>) {
+    let (radius, color) = (radius.into(), accent(visuals));
+    let fill = color.gamma_multiply(0.4);
+    painter.add(fading(painter, rect, radius, fill, !visuals.dark_mode));
+    let line = Stroke::new(1.5, color);
+    painter.rect_stroke(rect, radius, line, StrokeKind::Inside);
+}
+
+/// The window has the first color at the top. Towards the bottom, it gets closer to the second.
+fn window_colors(is_dark: bool) -> [Color32; 2] {
+    let rgb = Color32::from_rgb;
+    match is_dark {
+        true => [rgb(0x25, 0x28, 0x30), rgb(0x10, 0x12, 0x16)],
+        false => [rgb(0xfc, 0xfc, 0xfd), rgb(0xde, 0xe0, 0xe5)],
+    }
+}
+
+fn light_id() -> Id {
+    Id::unique("kit-light")
+}
+
+/// A rectangle whose color gets weaker from its top to its bottom, or the other way round.
+fn fading(painter: &Painter, rect: Rect, round: CornerRadius, color: Color32, up: bool) -> Shape {
+    let shape = RectShape::filled(rect, round, color);
+    let light = painter
+        .ctx()
+        .data(|d| d.get_temp::<TextureHandle>(light_id()));
+    let (from, to) = if up { (1.0, 0.0) } else { (0.0, 1.0) };
+    let uv = Rect::from_min_max(pos2(0.0, from), pos2(1.0, to));
+    match light {
+        Some(light) => shape.with_texture(light.id(), uv).into(),
+        None => shape.into(),
+    }
+}
+
+/// The shape of something that stands out from what is behind it, as if light came from above.
+/// `part` is how strong, as in [`mark`].
+pub fn raised(
+    painter: &Painter,
+    visuals: &Visuals,
+    rect: Rect,
+    round: impl Into<CornerRadius>,
+    part: f32,
+) -> Shape {
+    // (as strong as the same part of a flat color, on the whole)
+    let color = visuals.text_color().gamma_multiply((part * 1.5).min(1.0));
+    fading(painter, rect, round.into(), color, !visuals.dark_mode)
+}
+
+/// A little of the text color, for lines and surfaces on any background.
+pub(crate) fn veil(visuals: &Visuals, part: f32) -> Color32 {
+    visuals.text_color().gamma_multiply(part)
+}
+
+/// The fine line of light around something raised.
+pub fn rim(visuals: &Visuals) -> Stroke {
+    Stroke::new(1.0, veil(visuals, 0.16))
+}
+
+/// What is behind everything in a window.
+pub(crate) fn window(painter: &Painter, visuals: &Visuals, rect: Rect, round: f32) {
+    let [top, bottom] = window_colors(visuals.dark_mode);
+    painter.rect_filled(rect, round, bottom);
+    painter.add(fading(painter, rect, round.into(), top, false));
 }
 
 pub(crate) fn install(ctx: &Context) {
+    crate::icon::install(ctx);
+    const STEPS: usize = 64;
+    let step = |n: usize| Color32::from_white_alpha((255.0 - 170.0 * n as f32 / 63.0) as u8);
+    let light = ColorImage::new([1, STEPS], (0..STEPS).map(step).collect());
+    let light = ctx.load_texture("kit-light", light, TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(light_id(), light));
     for theme in [Theme::Light, Theme::Dark] {
         ctx.style_mut_of(theme, |style| {
             let v = &mut style.visuals;
+            let rgb = Color32::from_rgb;
             let (back, text) = match theme {
-                Theme::Light => (Color32::WHITE, Color32::from_rgb(0x1b, 0x1b, 0x1f)),
-                Theme::Dark => (
-                    Color32::from_rgb(0x1a, 0x1a, 0x1c),
-                    Color32::from_rgb(0xf2, 0xf2, 0xf4),
-                ),
+                Theme::Light => (rgb(0xf1, 0xf2, 0xf4), rgb(0x17, 0x17, 0x17)),
+                Theme::Dark => (rgb(0x1b, 0x1d, 0x23), rgb(0xed, 0xed, 0xed)),
             };
             v.override_text_color = Some(text);
-            (v.panel_fill, v.window_fill) = (back, back);
-            v.window_stroke = Stroke::new(1.0, mark(v, 0.35));
-            v.menu_corner_radius = CornerRadius::same(10);
+            v.window_fill = back;
+            // (the background of the window is already there)
+            v.panel_fill = Color32::TRANSPARENT;
+            v.window_stroke = Stroke::new(1.0, mark(v, 0.3));
             v.popup_shadow.blur = 18;
             v.popup_shadow.offset = [0, 5];
             // (S1 to S3)
@@ -54,14 +165,41 @@ pub(crate) fn install(ctx: &Context) {
             scroll.handle_min_length = 40.0;
             // (S4)
             style.spacing.interact_size = vec2(34.0, 34.0);
-            // (C5)
-            style.animation_time = 0.1;
         });
     }
     ctx.options_mut(|options| {
         // A click counts however long the button was down. (S6)
         options.input_options.max_click_duration = f64::INFINITY;
     });
+    apply(ctx, &Look::default());
+}
+
+/// Put what the person chose into the style.
+pub(crate) fn apply(ctx: &Context, look: &Look) {
+    for theme in [Theme::Light, Theme::Dark] {
+        ctx.style_mut_of(theme, |style| {
+            let v = &mut style.visuals;
+            let accent = readable(look.accent, v);
+            v.hyperlink_color = accent;
+            v.selection.bg_fill = accent.gamma_multiply(0.5);
+            v.selection.stroke = Stroke::new(1.0, accent);
+            v.text_cursor.stroke.color = accent;
+            let scale = (look.corners / ROUND).min(1.0);
+            v.menu_corner_radius = CornerRadius::from(12.0 * scale);
+            let bar = CornerRadius::from(4.0 * scale);
+            for widget in [
+                &mut v.widgets.noninteractive,
+                &mut v.widgets.inactive,
+                &mut v.widgets.hovered,
+                &mut v.widgets.active,
+                &mut v.widgets.open,
+            ] {
+                widget.corner_radius = bar;
+            }
+            // (C5)
+            style.animation_time = if look.is_calm { 0.0 } else { 0.1 };
+        });
+    }
 }
 
 #[cfg(test)]
@@ -70,16 +208,11 @@ mod tests {
 
     #[test]
     fn colors_have_the_contrast_of_the_rules() {
-        let light = |color: Color32| {
-            let [r, g, b, _] = egui::Rgba::from(color).to_array();
-            0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
-        };
-        let contrast = |a, b| (light(a) / light(b)).max(light(b) / light(a));
         let ctx = Context::default();
         install(&ctx);
         for theme in [Theme::Light, Theme::Dark] {
             let v = &ctx.style_of(theme).visuals;
-            for back in [v.panel_fill, mark(v, 0.11)] {
+            for back in backs(v) {
                 let text = contrast(dim(v), back);
                 assert!(text >= 4.5, "{theme:?}: {text}");
                 let dimmed = contrast(off(v), back);
@@ -90,6 +223,34 @@ mod tests {
             // (S3)
             let bar = contrast(v.widgets.inactive.fg_stroke.color, v.extreme_bg_color);
             assert!(bar >= 3.0, "{theme:?}: {bar}");
+        }
+    }
+    #[test]
+    fn every_accent_color_can_be_seen() {
+        let ctx = Context::default();
+        install(&ctx);
+        let rgb = Color32::from_rgb;
+        for color in [
+            rgb(0x35, 0x84, 0xe4),
+            rgb(0xc8, 0x88, 0x00),
+            rgb(0x6f, 0x83, 0x96),
+            Color32::BLACK,
+            Color32::WHITE,
+            rgb(0, 0, 0xff),
+            rgb(0xff, 0xff, 0),
+        ] {
+            apply(
+                &ctx,
+                &Look {
+                    accent: color,
+                    ..Look::default()
+                },
+            );
+            for theme in [Theme::Light, Theme::Dark] {
+                let v = &ctx.style_of(theme).visuals;
+                let is_seen = |back: &Color32| contrast(accent(v), *back) >= 3.0;
+                assert!(backs(v).iter().all(is_seen), "{color:?} in {theme:?}");
+            }
         }
     }
 }

@@ -9,7 +9,7 @@
 use crate::desktop::{Place, Side};
 use crate::icon::{self, Icon};
 use crate::outside;
-use crate::style::{dim, mark, off, ring};
+use crate::style::{self, accent, dim, mark, off, raised, ring};
 use crate::tip::Tip;
 use egui::containers::menu::{MenuState, SubMenu};
 use egui::{
@@ -34,6 +34,7 @@ pub struct Command<C> {
     shortcut: Option<KeyboardShortcut>,
     says: String,
     checked: Option<bool>,
+    is_one_of: bool,
     missing: Option<String>,
 }
 
@@ -46,6 +47,7 @@ impl<C> Command<C> {
             shortcut: None,
             says: String::new(),
             checked: None,
+            is_one_of: false,
             missing: None,
         }
     }
@@ -70,6 +72,12 @@ impl<C> Command<C> {
     /// Something that is on or off.
     pub fn checked(mut self, on: bool) -> Self {
         self.checked = Some(on);
+        self
+    }
+
+    /// One of several choices, of which only one is on.
+    pub fn one_of(mut self, on: bool) -> Self {
+        (self.checked, self.is_one_of) = (Some(on), true);
         self
     }
 
@@ -109,8 +117,8 @@ impl<C> Command<C> {
 #[derive(Clone, Debug)]
 pub enum Item<C> {
     Command(Command<C>),
-    /// A menu in the menu, with its name. Only one level deep. (M2)
-    Menu(String, Vec<Item<C>>),
+    /// A menu in the menu, with its icon and its name. Only one level deep. (M2)
+    Menu(Icon, String, Vec<Item<C>>),
     /// A line between two groups.
     Line,
 }
@@ -135,7 +143,7 @@ pub(crate) fn shortcuts<C: Clone>(ctx: &Context, items: &[Item<C>]) -> Option<C>
         for item in items {
             match item {
                 Item::Command(command) => found.push(command),
-                Item::Menu(_, items) => all(items, found),
+                Item::Menu(_, _, items) => all(items, found),
                 Item::Line => {}
             }
         }
@@ -249,6 +257,63 @@ pub fn button<C: Clone>(button: &Response, to_left: bool, items: &[Item<C>]) -> 
     chosen
 }
 
+/// The main menu as a row in the window, with a button for each group. (M9)
+pub(crate) fn bar<C: Clone>(ui: &mut Ui, items: &[Item<C>]) -> Option<C> {
+    // What isn't in a group is together in one of its own.
+    let is_group = |item: &&Item<C>| matches!(item, Item::Menu(..));
+    let loose: Vec<Item<C>> = items.iter().filter(|i| !is_group(i)).cloned().collect();
+    let groups = items.iter().filter_map(|item| match item {
+        Item::Menu(_, name, items) => Some((name.as_str(), items.as_slice())),
+        _ => None,
+    });
+    let loose = (!loose.is_empty()).then_some(("Menu", loose.as_slice()));
+    let row = ui.max_rect();
+    let font = TextStyle::Button.resolve(ui.style());
+    let mut x = row.left() + 6.0;
+    let mut buttons = Vec::new();
+    for (name, items) in loose.into_iter().chain(groups) {
+        let color = ui.visuals().text_color();
+        let text = ui
+            .painter()
+            .layout_no_wrap(name.into(), font.clone(), color);
+        let size = vec2(text.size().x + 2.0 * PADDING, row.height());
+        let place = Rect::from_min_size(pos2(x, row.top()), size);
+        x += size.x;
+        let button = ui.interact(place, Id::unique(("kit-menu-bar", name)), Sense::click());
+        button.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+        buttons.push((button, text, items));
+    }
+    let is_open = |button: &Response| {
+        let id = Popup::default_response_id(button);
+        Popup::is_id_open(&button.ctx, id)
+    };
+    // With one of them open, the pointer only has to go to another one.
+    let pointed = buttons.iter().find(|(button, ..)| button.hovered());
+    if let Some((pointed, ..)) = pointed
+        && !is_open(pointed)
+        && !pointed.clicked()
+        && buttons.iter().any(|(button, ..)| is_open(button))
+    {
+        Popup::open_id(ui.ctx(), Popup::default_response_id(pointed));
+    }
+    let mut chosen = None;
+    for (at, text, items) in buttons {
+        let (painter, visuals) = (ui.painter(), ui.visuals());
+        let (shape, radius) = (at.rect.shrink2(vec2(0.0, 2.0)), style::round(ui.ctx(), 6.0));
+        if at.hovered() || is_open(&at) {
+            let part = if is_open(&at) { 0.2 } else { 0.13 };
+            painter.add(raised(painter, visuals, shape, radius, part));
+        }
+        if at.has_focus() {
+            painter.rect_stroke(shape, radius, ring(visuals), StrokeKind::Inside);
+        }
+        let place = Align2::CENTER_CENTER.anchor_size(shape.center(), text.size());
+        painter.galley(place.min, text, visuals.text_color());
+        chosen = chosen.or(button(&at, false, items));
+    }
+    chosen
+}
+
 fn entries<C: Clone>(ui: &mut Ui, items: &[Item<C>]) -> Option<C> {
     let mut chosen = None;
     for item in items {
@@ -256,14 +321,19 @@ fn entries<C: Clone>(ui: &mut Ui, items: &[Item<C>]) -> Option<C> {
             Item::Line => {
                 ui.add(egui::Separator::default().horizontal().spacing(9.0));
             }
-            Item::Menu(name, items) => Row::new(name).submenu(ui, |ui| {
-                chosen = chosen.take().or(entries(ui, items));
-            }),
+            Item::Menu(icon, name, items) => {
+                let row = Row {
+                    icon: Some(*icon),
+                    ..Row::new(name)
+                };
+                row.submenu(ui, |ui| chosen = chosen.take().or(entries(ui, items)));
+            }
             Item::Command(command) => {
                 let row = Row {
                     icon: command.icon,
                     trailing: command.keys_text(ui.ctx()),
                     checked: command.checked,
+                    is_one_of: command.is_one_of,
                     can_run: command.can_run(),
                     ..Row::new(&command.name)
                 };
@@ -294,7 +364,13 @@ fn contents(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Vec2 {
     let around = Frame::menu(ui.style()).total_margin().sum();
     let height = (ui.ctx().content_rect().height() - around.y).max(0.0);
     ui.set_max_height(height);
+    // (its size is only known after what is in it)
+    let light = ui.painter().add(egui::Shape::Noop);
     let scrolled = ScrollArea::vertical().max_height(height).show(ui, add);
+    let (visuals, shape) = (ui.visuals(), ui.min_rect().expand(MARGIN.into()));
+    let radius = visuals.menu_corner_radius;
+    ui.painter()
+        .set(light, raised(ui.painter(), visuals, shape, radius, 0.06));
     let rows = scrolled.content_size;
     if ui.is_sizing_pass() {
         // (one pixel more, as the menu and what scrolls in it are rounded on their own)
@@ -353,6 +429,7 @@ pub(crate) struct Row {
     name: String,
     trailing: String,
     checked: Option<bool>,
+    is_one_of: bool,
     can_run: bool,
 }
 
@@ -363,6 +440,7 @@ impl Row {
             name: name.into(),
             trailing: String::new(),
             checked: None,
+            is_one_of: false,
             can_run: true,
         }
     }
@@ -428,6 +506,7 @@ impl Row {
         };
         let (rect, item) = ui.allocate_exact_size(vec2(width, ROW), Sense::click());
         let role = match self.checked {
+            Some(_) if self.is_one_of => Role::MenuItemRadio,
             Some(_) => Role::MenuItemCheckBox,
             None => Role::MenuItem,
         };
@@ -439,29 +518,35 @@ impl Row {
         });
         let id = SubMenu::id_from_widget_id(item.id);
         let is_open = has_menu && MenuState::from_ui(ui, |state, _| state.open_item == Some(id));
+        let radius = style::round(ui.ctx(), 7.0);
         if (item.hovered() || item.has_focus()) && self.can_run || is_open {
             let part = if item.is_pointer_button_down_on() {
                 0.24
             } else {
                 0.16
             };
-            painter.rect_filled(rect, 5.0, mark(&visuals, part));
+            painter.add(raised(&painter, &visuals, rect, radius, part));
         }
         if item.has_focus() {
-            painter.rect_stroke(rect, 5.0, ring(&visuals), StrokeKind::Inside);
+            painter.rect_stroke(rect, radius, ring(&visuals), StrokeKind::Inside);
             if item.gained_focus() {
                 item.scroll_to_me(None);
             }
         }
         let middle = rect.center().y;
         let slot = |x| Rect::from_center_size(pos2(x + ICON / 2.0, middle), Vec2::splat(ICON));
-        let icon = match self.checked {
-            Some(true) => Some(icon::CHECK),
-            Some(false) => None,
-            None => self.icon,
+        let (on, off) = match self.is_one_of {
+            true => (icon::CHOSEN, icon::NOT_CHOSEN),
+            false => (icon::ON, icon::OFF),
+        };
+        let (icon, paint) = match self.checked {
+            Some(true) if self.can_run => (Some(on), accent(&visuals)),
+            Some(true) => (Some(on), color),
+            Some(false) => (Some(off), weak),
+            None => (self.icon, color),
         };
         if let Some(icon) = icon {
-            icon.paint(&painter, slot(rect.left() + PADDING), ICON, color);
+            icon.paint(&painter, slot(rect.left() + PADDING), ICON, paint);
         }
         let at = pos2(rect.left() + 2.0 * PADDING + ICON, middle);
         let at = Align2::LEFT_CENTER.anchor_size(at, name.size());
@@ -497,6 +582,7 @@ mod tests {
                 .keys(ctrl, Key::N)
                 .into(),
             Item::Menu(
+                icon::TOOLS,
                 "More".into(),
                 vec![
                     Item::Line,

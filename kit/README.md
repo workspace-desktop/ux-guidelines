@@ -2,7 +2,7 @@
 
 The parts that all apps of Workspace share, in Rust with [egui](https://github.com/emilk/egui). They follow the [UX guidelines](../guidelines.md), so a new app looks and works right from its first day.
 
-This is the first piece. It has the window with its header bar, and menus that can leave the window.
+This is the first piece. It has the window with its header bar and bottom bar, and menus that can leave the window.
 
 ![A small window of a file manager. Its right-click menu and a submenu reach past the edge of the window.](menu.png)
 
@@ -14,7 +14,7 @@ cargo run --example files
 cargo run --example files -- 480 360
 ```
 
-The example is a file manager that only pretends. It never touches your files. The second command opens it in the smallest size, where the buttons move to the main menu and the menus leave the window. "View" in the main menu puts the window buttons on the left and switches to light colors.
+The example is a file manager that only pretends. It never touches your files. The second command opens it in the smallest size, where the buttons move to the main menu and the menus leave the window. "Appearance" in the main menu lets you try what the desktop sets for all apps: light colors, a menu bar, window buttons on the left, the corners and the accent color.
 
 You need Rust 1.95 or newer, and Wayland or X11. On Ubuntu, install `build-essential`, `pkg-config`, `libxkbcommon-dev` and `libxkbcommon-x11-dev` first.
 
@@ -55,7 +55,7 @@ fn main() -> eframe::Result {
 }
 ```
 
-Use the `egui` and `eframe` that the kit passes on, so that the versions match. [examples/files.rs](examples/files.rs) also shows right-click menus and submenus.
+Use the `egui` and `eframe` that the kit passes on, so that the versions match. [examples/files.rs](examples/files.rs) also shows the bottom bar, right-click menus and submenus. Every command needs an icon. `icon` has those that many apps share, and any other from [Phosphor](https://phosphoricons.com) works too.
 
 ## What it does
 
@@ -63,6 +63,11 @@ Use the `egui` and `eframe` that the kit passes on, so that the versions match. 
 | --- | --- |
 | `header`: back, forward, title, actions, main menu and window buttons. What doesn't fit moves to the main menu | H3 to H8, H14, H15, without the parts that are missing below |
 | The bar moves the window, also by its title and its buttons. A double click maximizes, a right click opens the window menu | H9, H10, H12 and most of H11 |
+| `bottom`: the filter, the information and the buttons that jump to the top and to the bottom | B1, B2, L4, most of K4 and B4 |
+| `look`: light or dark, the accent color, the corners, the side of the window buttons and less motion. They come from the desktop and change at once | C5, C8, C9, H18 |
+| The main menu as a button or as a menu bar in the window | M9, M11 |
+| The edge of the window resizes it, and the outline follows the corners | S9, C7 |
+| `style`: soft light on bars, buttons and menus | C10 |
 | The whole bar is mirrored if the window buttons are on the left | H18, H19 |
 | Keyboard shortcuts. A text field and a focused button keep the keys that they need | M6 |
 | `menu`: right-click menus, button menus and one level of submenus, always in full size. They leave the window if they don't fit | M2, M4, M6, M7, M10 |
@@ -75,18 +80,20 @@ If the desktop gives a menu no place of its own, or doesn't answer within a seco
 
 ## What is missing
 
-- Tabs, the page switcher, the sidebar button, the second row, the bottom bar and the search.
-- The settings of the desktop: light or dark, the side of the window buttons, the size of the text, the time for a double click and less motion. Until then, windows start dark with the buttons on the right.
+- Themes. The kit has the colors of the theme "Workspace" built in. A library for all themes is planned in a repository of its own.
+- Tabs, the page switcher, the sidebar button, the second row and the search.
+- Some settings of the desktop: the size of the text, the time for a double click, which window buttons there are and the place of the main menu. Apps can't know that place yet, so it starts as a button.
+- The left and right keys between the groups of the menu bar. Tab and Enter work.
 - Move and Resize in the window menu (H11). egui can only start them while a mouse button is down. The menu shows them dimmed and says how it works with the mouse.
 - Arrow keys between the buttons of the bar (K5). Tab goes through all of them.
 - Submenus that open in place in a narrow window (M13). They leave the window instead.
-- The other places for the main menu (M9).
+- The main menu at the top of the screen (M9).
 - Drop-down lists of egui. They still stay in the window.
 - Text from right to left. egui can't show it yet.
 
 ## Where the code comes from
 
-`src/desktop`, `src/outside.rs`, `src/outside` and parts of `src/menu.rs`, `src/frame.rs` and `src/tip.rs` come from [Filespace](https://github.com/workspace-desktop/filespace), commit `62f173e`, which was under Apache 2.0. They were changed for the kit, and each file says so.
+`src/desktop`, `src/outside.rs`, `src/outside` and parts of `src/menu.rs`, `src/frame.rs` and `src/tip.rs` come from [Filespace](https://github.com/workspace-desktop/filespace), commit `62f173e`, which was under Apache 2.0. They were changed for the kit, and each file says so. The icons are from [Phosphor](https://phosphoricons.com), under the MIT license, through [egui-phosphor](https://github.com/amPerl/egui-phosphor).
 
 ## License
 
