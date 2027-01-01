@@ -121,11 +121,16 @@ impl<C> From<Command<C>> for Item<C> {
     }
 }
 
-/// The command whose keys were pressed, if the app can do it now. Not while somebody types a text.
-pub fn shortcuts<C: Clone>(ctx: &Context, items: &[Item<C>]) -> Option<C> {
-    if ctx.text_edit_focused() {
+/// The command whose keys were pressed, if the app can do it now.
+pub(crate) fn shortcuts<C: Clone>(ctx: &Context, items: &[Item<C>]) -> Option<C> {
+    // (a menu has the keyboard for itself)
+    if Popup::is_any_open(ctx) {
         return None;
     }
+    let (has_focus, types) = (
+        ctx.memory(|m| m.focused().is_some()),
+        ctx.text_edit_focused(),
+    );
     fn all<'a, C>(items: &'a [Item<C>], found: &mut Vec<&'a Command<C>>) {
         for item in items {
             match item {
@@ -148,10 +153,29 @@ pub fn shortcuts<C: Clone>(ctx: &Context, items: &[Item<C>]) -> Option<C> {
     let pressed = commands.into_iter().find(|command| {
         let keys = command.shortcut.as_ref();
         keys.is_some_and(|keys| {
+            if is_for_focus(keys, has_focus, types) {
+                return false;
+            }
             ctx.input_mut(|i| i.consume_shortcut(keys)) || is_clipboard(ctx, keys)
         })
     })?;
     pressed.can_run().then(|| pressed.id.clone())
+}
+
+/// Whether what has the keyboard focus needs these keys for itself: Enter and the space bar press it,
+/// and a text field also has what people type and edit with.
+fn is_for_focus(keys: &KeyboardShortcut, has_focus: bool, types: bool) -> bool {
+    use Key::*;
+    let (held, key) = (keys.modifiers, keys.logical_key);
+    let is_plain = !held.command && !held.ctrl && !held.alt;
+    let presses = matches!(key, Enter | Space);
+    let moves = matches!(
+        key,
+        ArrowLeft | ArrowRight | ArrowUp | ArrowDown | Home | End | Backspace | Delete
+    );
+    let edits = held.command && !held.alt && matches!(key, A | C | V | X | Y | Z);
+    let is_function = key >= F1 && key <= F35;
+    has_focus && is_plain && presses || types && (is_plain && !is_function || moves || edits)
 }
 
 /// Whether these are the keys to cut, copy or paste and were pressed. egui tells about those as
@@ -187,21 +211,24 @@ pub(crate) fn context_of<C: Clone>(
     let is_key = ctx
         .input(|i| i.key_pressed(Key::Menu) || i.modifiers.shift_only() && i.key_pressed(Key::F10));
     let focused = all.find(|item| is_key && item.has_focus());
-    // Where it opens, if that isn't where the pointer is.
-    let beside = id.with("beside");
+    // What had the focus, if the keyboard opened it. The menu is beside that, and not where the
+    // pointer is, and gives the focus back to it.
+    let by = id.with("opened by");
     if is_clicked {
-        ctx.data_mut(|d| d.remove::<Rect>(beside));
+        ctx.data_mut(|d| d.remove::<(Rect, Id)>(by));
     } else if let Some(focused) = focused {
-        ctx.data_mut(|d| d.insert_temp(beside, focused.rect));
+        ctx.data_mut(|d| d.insert_temp(by, (focused.rect, focused.id)));
     }
+    let by = ctx.data(|d| d.get_temp::<(Rect, Id)>(by));
     let opens = is_clicked || focused.is_some();
     let mut popup =
         Popup::context_menu(item).open_memory(opens.then_some(SetOpenCommand::Bool(true)));
-    if let Some(beside) = ctx.data(|d| d.get_temp::<Rect>(beside)) {
+    if let Some((beside, _)) = by {
         popup = popup.anchor(beside);
     }
+    let opener = by.map_or(item.id, |(_, focused)| focused);
     let mut chosen = None;
-    show(popup, Some(item.id), Side::Below, 0.0, None, |ui| {
+    show(popup, Some(opener), Side::Below, 0.0, |ui| {
         chosen = entries(ui, items);
     });
     chosen
@@ -216,7 +243,7 @@ pub fn button<C: Clone>(button: &Response, to_left: bool, items: &[Item<C>]) -> 
     };
     let popup = Popup::menu(button).align(align).gap(GAP);
     let mut chosen = None;
-    show(popup, Some(button.id), side, GAP, None, |ui| {
+    show(popup, Some(button.id), side, GAP, |ui| {
         chosen = entries(ui, items);
     });
     chosen
@@ -280,36 +307,16 @@ fn contents(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Vec2 {
     around + vec2(ui.min_rect().width(), rows.y)
 }
 
-/// A popup with [`Row`]s in it, for what a list of [`Item`]s can't describe.
-pub fn popup(popup: Popup<'_>, add: impl FnOnce(&mut Ui)) {
-    show(popup, None, Side::Below, 0.0, None, add);
+/// A menu with these rows in it.
+#[cfg(test)]
+pub(crate) fn popup(popup: Popup<'_>, add: impl FnOnce(&mut Ui)) {
+    show(popup, None, Side::Below, 0.0, add);
 }
 
-/// A popup with more in it than rows, below the right end of its button. What is in it can change
-/// while it is open. It never moves then, as it has room for `highest` from the start.
-pub fn popover(popup: Popup<'_>, highest: f32, add: impl FnOnce(&mut Ui)) {
-    const GAP: f32 = 6.0;
-    let popup = popup.align(RectAlign::BOTTOM_END).gap(GAP);
-    show(popup, None, Side::BelowEnd, GAP, Some(highest.ceil()), add);
-}
-
-fn show(
-    mut popup: Popup<'_>,
-    opener: Option<Id>,
-    side: Side,
-    gap: f32,
-    highest: Option<f32>,
-    add: impl FnOnce(&mut Ui),
-) {
+fn show(popup: Popup<'_>, opener: Option<Id>, side: Side, gap: f32, add: impl FnOnce(&mut Ui)) {
     let (ctx, id, anchor) = (popup.ctx().clone(), popup.get_id(), popup.get_anchor());
     let layer = LayerId::new(Order::Foreground, id);
     let show = || {
-        // It is up as far as it ever has to be, in the window or in the room that it has outside.
-        // (Else egui looks for another side each time that it gets too high.)
-        if let (Some(highest), Some(button)) = (highest, anchor.rect(id, &ctx)) {
-            let past = button.bottom() + gap + highest - ctx.content_rect().bottom();
-            popup = popup.anchor(button.translate(vec2(0.0, -past.max(0.0))));
-        }
         let shown = popup
             .style(style)
             // (a click on a dimmed entry or a line does nothing)
@@ -337,11 +344,11 @@ fn show(
             size,
         })
     };
-    outside::show(&ctx, layer, None, highest, show, place);
+    outside::show(&ctx, layer, None, show, place);
 }
 
-/// One line of a menu, for menus that have more in them than [`Item`]s.
-pub struct Row {
+/// One line of a menu.
+pub(crate) struct Row {
     icon: Option<Icon>,
     name: String,
     trailing: String,
@@ -358,11 +365,6 @@ impl Row {
             checked: None,
             can_run: true,
         }
-    }
-
-    pub fn icon(mut self, icon: Icon) -> Self {
-        self.icon = Some(icon);
-        self
     }
 
     /// An entry that opens a menu beside it. (M8, M13)
@@ -400,7 +402,7 @@ impl Row {
             shown.map(|menu| menu.inner)
         };
         let layer = LayerId::new(Order::Foreground, id);
-        outside::show(ui.ctx(), layer, Some(ui.layer_id()), None, show, place);
+        outside::show(ui.ctx(), layer, Some(ui.layer_id()), show, place);
     }
 
     fn paint(self, ui: &mut Ui, has_menu: bool) -> Response {
@@ -539,7 +541,7 @@ mod tests {
         assert_eq!(press(Modifiers::NONE, Key::Delete, false), None);
         assert_eq!(press(Modifiers::NONE, Key::N, false), None);
         press(Modifiers::NONE, Key::A, true);
-        assert_eq!(press(ctrl, Key::N, true), None);
+        assert_eq!(press(ctrl, Key::N, true), Some("window"));
     }
 
     #[test]
@@ -565,5 +567,29 @@ mod tests {
         assert_eq!(run(Event::Copy), Some("copy"));
         assert_eq!(run(Event::Paste("a".into())), Some("paste"));
         assert_eq!(run(Event::PointerGone), None);
+    }
+
+    #[test]
+    fn what_has_the_focus_keeps_the_keys_that_it_needs() {
+        let keys = |modifiers, key, types| {
+            is_for_focus(&KeyboardShortcut::new(modifiers, key), true, types)
+        };
+        let (none, ctrl) = (Modifiers::NONE, Modifiers::COMMAND);
+        for types in [true, false] {
+            assert!(keys(none, Key::Enter, types) && keys(none, Key::Space, types));
+            assert!(!keys(none, Key::F5, types) && !keys(ctrl, Key::S, types));
+            assert!(!keys(Modifiers::ALT, Key::Enter, types));
+            for (held, key) in [
+                (none, Key::Delete),
+                (Modifiers::SHIFT, Key::A),
+                (ctrl, Key::C),
+                (ctrl | Modifiers::SHIFT, Key::Z),
+                (Modifiers::ALT, Key::ArrowLeft),
+            ] {
+                assert_eq!(keys(held, key, types), types, "{held:?} {key:?}");
+            }
+        }
+        let enter = KeyboardShortcut::new(none, Key::Enter);
+        assert!(!is_for_focus(&enter, false, false));
     }
 }

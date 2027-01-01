@@ -17,7 +17,10 @@ pub use eframe;
 pub use egui;
 pub use frame::Side;
 
-use egui::{Context, RawInput, Ui, Vec2};
+use egui::{Context, RawInput, Ui, Vec2, ViewportCommand};
+
+/// How small a window can get, in points, so twice as many pixels with text at 200%. (H13)
+const SMALLEST: Vec2 = Vec2::new(480.0, 360.0);
 
 pub trait App {
     /// Draw the window. Start with a [`header::Header`]: the window has no other title bar.
@@ -39,8 +42,7 @@ pub fn run<A: App + 'static>(
         .with_app_id(id)
         .with_title(title)
         .with_inner_size(size)
-        // (H13)
-        .with_min_inner_size(Vec2::new(480.0, 360.0))
+        .with_min_inner_size(SMALLEST)
         .with_decorations(false);
     let options = eframe::NativeOptions {
         viewport,
@@ -58,7 +60,8 @@ pub fn run<A: App + 'static>(
             }
             let app = app(ctx);
             let ctx = ctx.clone();
-            Ok(Box::new(Shell { app, ctx }))
+            let zoom = 1.0;
+            Ok(Box::new(Shell { app, ctx, zoom }))
         }),
     )
 }
@@ -67,10 +70,16 @@ pub fn run<A: App + 'static>(
 struct Shell<A> {
     app: A,
     ctx: Context,
+    /// For which size of the text the window knows its smallest size.
+    zoom: f32,
 }
 
 impl<A: App> eframe::App for Shell<A> {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        let zoom = ui.zoom_factor();
+        if std::mem::replace(&mut self.zoom, zoom) != zoom {
+            ui.send_viewport_cmd(ViewportCommand::MinInnerSize(SMALLEST));
+        }
         ui.painter()
             .rect_filled(ui.max_rect(), 0.0, ui.visuals().panel_fill);
         self.app.ui(ui);

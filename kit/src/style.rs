@@ -4,22 +4,22 @@
 use egui::{Color32, Context, CornerRadius, Stroke, Theme, Visuals, vec2};
 
 /// How strong a mark is: a part of the text color over the background.
-pub(crate) fn mark(visuals: &Visuals, part: f32) -> Color32 {
+pub fn mark(visuals: &Visuals, part: f32) -> Color32 {
     visuals.panel_fill.lerp_to_gamma(visuals.text_color(), part)
 }
 
 /// For text that says something less important. It can still be read well.
-pub(crate) fn dim(visuals: &Visuals) -> Color32 {
+pub fn dim(visuals: &Visuals) -> Color32 {
     mark(visuals, 0.68)
 }
 
-/// For text that can't be used now.
-pub(crate) fn off(visuals: &Visuals) -> Color32 {
-    mark(visuals, 0.5)
+/// For what can't be used now. It has a contrast of 3:1, also on the header bar. (C3)
+pub fn off(visuals: &Visuals) -> Color32 {
+    mark(visuals, 0.56)
 }
 
 /// The ring around what has the keyboard focus. (K6)
-pub(crate) fn ring(visuals: &Visuals) -> Stroke {
+pub fn ring(visuals: &Visuals) -> Stroke {
     let color = match visuals.dark_mode {
         true => Color32::from_rgb(0x6f, 0xa5, 0xff),
         false => Color32::from_rgb(0x1f, 0x5f, 0xc6),
@@ -62,4 +62,34 @@ pub(crate) fn install(ctx: &Context) {
         // A click counts however long the button was down. (S6)
         options.input_options.max_click_duration = f64::INFINITY;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colors_have_the_contrast_of_the_rules() {
+        let light = |color: Color32| {
+            let [r, g, b, _] = egui::Rgba::from(color).to_array();
+            0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+        };
+        let contrast = |a, b| (light(a) / light(b)).max(light(b) / light(a));
+        let ctx = Context::default();
+        install(&ctx);
+        for theme in [Theme::Light, Theme::Dark] {
+            let v = &ctx.style_of(theme).visuals;
+            for back in [v.panel_fill, mark(v, 0.11)] {
+                let text = contrast(dim(v), back);
+                assert!(text >= 4.5, "{theme:?}: {text}");
+                let dimmed = contrast(off(v), back);
+                assert!(dimmed >= 3.0, "{theme:?}: {dimmed}");
+                let ring = contrast(ring(v).color, back);
+                assert!(ring >= 3.0, "{theme:?}: {ring}");
+            }
+            // (S3)
+            let bar = contrast(v.widgets.inactive.fg_stroke.color, v.extreme_bg_color);
+            assert!(bar >= 3.0, "{theme:?}: {bar}");
+        }
+    }
 }

@@ -1,6 +1,10 @@
 //! What the title bar of a desktop does otherwise: moving and resizing the window, its buttons and
 //! its menu.
 
+// The parts that hand a pull to the desktop are from Filespace
+// (https://github.com/workspace-desktop/filespace, commit 62f173e), Apache-2.0. Changed for this
+// crate.
+
 use crate::icon::{self, Icon};
 use crate::menu::{self, Command, Item};
 use crate::style::{mark, ring};
@@ -130,7 +134,8 @@ pub(crate) fn edges(ui: &mut Ui) {
     for (direction, [l, t, r, b], cursor) in zones {
         let zone = Rect::from_min_max(pos2(l, t), pos2(r, b));
         let id = Id::unique(("kit-edge", direction as u8));
-        let item = ui.interact(zone, id, Sense::drag());
+        // (not with the Tab key: it can't do anything there)
+        let item = ui.interact(zone, id, Sense::DRAG);
         if item.hovered() || item.dragged() {
             ctx.set_cursor_icon(cursor);
         }

@@ -372,7 +372,7 @@ egui can keep nearly all rules. These are the two gaps that own code in an app d
 - **Text from right to left**, such as Arabic and Hebrew, doesn't work, also not in 0.38.1.
 - **Menus outside the window** need own code. The [kit](kit) has it, see M7 below.
 
-The [kit](kit) is the part that all apps share. It already does H3 to H12, H14, H15, H18 and H19 for the header bar, M7, S1 to S3, S6, and the tooltips, focus ring and focus of H6, K6 and K7. Its readme lists what is missing.
+The [kit](kit) is the part that all apps share. It has a header bar with the window buttons, and menus that can leave the window. Its [readme](kit/README.md) lists the rules that it covers and what is missing.
 
 New apps should start with egui 0.38.1 and not with 0.36.2. It adds arrow keys in menus, the missing roles for screen readers, the fonts of the system and color emoji. It also fixes windows on Wayland that redraw without a pause while a text field is in use. It needs Rust 1.95, the same as 0.36.2. Ubuntu 26.04 has 1.93, which is why the file picker of Workspace uses 0.35. An app that is built on such a system needs a newer Rust than the one of the system.
 

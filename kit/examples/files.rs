@@ -4,7 +4,7 @@
 use egui::{Key, Modifiers, ScrollArea, Sense, Ui, vec2};
 use workspace_kit::header::Header;
 use workspace_kit::menu::{self, Command, Item};
-use workspace_kit::{App, Side, eframe, egui, icon};
+use workspace_kit::{App, Side, eframe, egui, icon, style};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Do {
@@ -87,6 +87,7 @@ impl Files {
                     self.for_file("Open")
                         .keys(Modifiers::NONE, Key::Enter)
                         .into(),
+                    self.for_file("Open in new window").into(),
                     self.trash().into(),
                     self.for_file("Properties")
                         .keys(Modifiers::ALT, Key::Enter)
@@ -103,6 +104,8 @@ impl Files {
                     self.for_file("Cut").keys(ctrl, Key::X).into(),
                     self.for_file("Copy").keys(ctrl, Key::C).into(),
                     Self::say("Paste").keys(ctrl, Key::V).into(),
+                    self.for_file("Copy path").into(),
+                    self.for_file("Copy name").into(),
                     self.for_file("Rename")
                         .keys(ctrl | Modifiers::SHIFT, Key::R)
                         .into(),
@@ -125,6 +128,13 @@ impl Files {
                 ],
             ),
             group("Split", split.map(|side| Self::say(side).into()).into()),
+            group(
+                "Tools",
+                vec![
+                    Self::say("Open terminal here").into(),
+                    Self::say("Change the right-click menu").into(),
+                ],
+            ),
         ]
     }
 
@@ -132,7 +142,11 @@ impl Files {
     fn file_menu(&self) -> Vec<Item<Do>> {
         let ctrl = Modifiers::COMMAND;
         let split = ["Right", "Left", "Top", "Bottom"].map(|side| Self::say(side).into());
-        let tools = ["Open terminal here", "Copy name", "Change this menu"];
+        let tools = [
+            "Open terminal here",
+            "Copy name",
+            "Change the right-click menu",
+        ];
         vec![
             self.for_file("Open")
                 .icon(icon::FILE)
@@ -171,7 +185,10 @@ impl Files {
                 self.open.push("Home");
                 self.at += 1;
             }
-            Do::NewFolder => self.entries.insert(0, "New folder".into()),
+            Do::NewFolder => {
+                self.entries.insert(0, "New folder".into());
+                self.chosen = Some(0);
+            }
             Do::Trash => {
                 if let Some(chosen) = self.chosen.take() {
                     self.entries.remove(chosen);
@@ -196,27 +213,40 @@ impl Files {
         }
     }
 
+    /// For a right click on the free space beside the rows. (S7)
+    fn folder_menu(&self) -> Vec<Item<Do>> {
+        vec![
+            Self::new_folder().into(),
+            Self::say("Paste").keys(Modifiers::COMMAND, Key::V).into(),
+            Item::Line,
+            Self::say("Open terminal here").into(),
+        ]
+    }
+
     fn list(&mut self, ui: &mut Ui) -> Option<Do> {
-        let mut what = None;
+        let free = ui.interact(ui.clip_rect(), ui.scope_id().with("free"), Sense::CLICK);
+        let mut what = menu::context(&free, &self.folder_menu());
         ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
         for n in 0..self.entries.len() {
             if self.entries[n].starts_with('.') && !self.shows_hidden {
                 continue;
             }
-            // (free space beside the rows, for a right click on the folder: S7)
             let size = vec2(ui.available_width() - 32.0, 28.0);
             let (rect, row) = ui.allocate_exact_size(size, Sense::click());
             let is_chosen = self.chosen == Some(n);
             let visuals = ui.visuals();
             let fill = match (is_chosen, row.hovered()) {
-                (true, _) => visuals.text_color().gamma_multiply(0.16),
-                (_, true) => visuals.text_color().gamma_multiply(0.08),
+                (true, _) => style::mark(visuals, 0.16),
+                (_, true) => style::mark(visuals, 0.08),
                 _ => egui::Color32::TRANSPARENT,
             };
             let painter = ui.painter();
             painter.rect_filled(rect, 6.0, fill);
             if is_chosen || row.has_focus() {
-                let line = egui::Stroke::new(1.5, visuals.text_color());
+                let line = match row.has_focus() {
+                    true => style::ring(visuals),
+                    false => egui::Stroke::new(1.5, visuals.text_color()),
+                };
                 painter.rect_stroke(rect, 6.0, line, egui::StrokeKind::Inside);
             }
             let (font, color) = (egui::FontId::proportional(14.0), visuals.text_color());
@@ -228,8 +258,14 @@ impl Files {
             if row.clicked() || row.secondary_clicked() {
                 self.chosen = Some(n);
             }
+            // (Enter only presses what has the focus, so a row opens by itself)
+            if row.has_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                what = Some(Do::Say("Open"));
+            }
             what = what.or(menu::context(&row, &self.file_menu()));
         }
+        // (free space below a full list, too)
+        ui.add_space(64.0);
         what
     }
 }
@@ -249,7 +285,6 @@ impl App for Files {
             let area = ScrollArea::vertical().auto_shrink(false);
             what = what.or(area.show(ui, |ui| self.list(ui)).inner);
         });
-        what = what.or(menu::shortcuts(ui.ctx(), &main_menu));
         if let Some(what) = what {
             self.run(ui, what);
         }

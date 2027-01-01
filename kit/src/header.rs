@@ -112,7 +112,7 @@ fn plan(width: f32, nav: &[bool], actions: &[f32], side: Side) -> Plan {
 
 impl<'a, C: Clone> Header<'a, C> {
     /// `title` is the name of the open page or file, not that of the app (H7). `menu` is the main
-    /// menu, with every command of the app. (M1)
+    /// menu, with every command of the app. (M1) The keys of all commands in it work by themselves.
     pub fn new(title: &'a str, menu: &'a [Item<C>]) -> Self {
         Self {
             title,
@@ -141,7 +141,7 @@ impl<'a, C: Clone> Header<'a, C> {
         self
     }
 
-    /// Returns what was clicked or chosen in the main menu.
+    /// Returns what was clicked, or chosen in the main menu, or whose keys were pressed.
     pub fn show(self, ui: &mut Ui) -> Option<C> {
         let panel = Panel::top("kit-header")
             .exact_size(HEIGHT)
@@ -225,7 +225,7 @@ impl<'a, C: Clone> Header<'a, C> {
             items.push(item);
         }
         frame::window_menu(&free, &items);
-        chosen
+        chosen.or_else(|| menu::shortcuts(ui.ctx(), self.menu))
     }
 
     fn title(&self, ui: &Ui, place: Rect) {
@@ -428,7 +428,9 @@ mod tests {
             let ctx = self.ctx.clone();
             let mut output = ctx.run_ui(raw, |ui| {
                 let menu = [
-                    Command::new("open", "Open").into(),
+                    Command::new("open", "Open")
+                        .keys(Modifiers::NONE, Key::Enter)
+                        .into(),
                     Item::Menu("More".into(), vec![Command::new("inner", "Inner").into()]),
                 ];
                 let chosen = Header::new("A title", &menu)
@@ -444,6 +446,7 @@ mod tests {
                     ])
                     .show(ui);
                 self.chosen.extend(chosen);
+                frame::edges(ui);
             });
             output.textures_delta.clear();
             let window = &output.viewport_output[&egui::ViewportId::ROOT];
@@ -620,6 +623,47 @@ mod tests {
         test.key(Key::Enter);
         assert_eq!(test.chosen, ["inner"]);
         assert!(test.at("More").is_none());
+    }
+
+    #[test]
+    fn tab_goes_through_the_buttons_and_nothing_else() {
+        let mut test = Test::new(1000.0);
+        let mut seen = Vec::new();
+        // back, forward, two actions, the menu and the window buttons
+        for _ in 0..8 {
+            test.key(Key::Tab);
+            let now = test.ctx.memory(|memory| memory.focused()).unwrap();
+            assert!(!seen.contains(&now));
+            seen.push(now);
+        }
+        test.key(Key::Tab);
+        let now = test.ctx.memory(|memory| memory.focused());
+        assert!(now.is_none() || now == Some(seen[0]), "{now:?}");
+    }
+
+    #[test]
+    fn keys_work_by_themselves_but_not_instead_of_what_has_the_focus() {
+        let mut test = Test::new(1000.0);
+        test.key(Key::Enter);
+        assert_eq!(test.chosen, ["open"]);
+        test.key(Key::Tab);
+        test.key(Key::Enter);
+        assert_eq!(test.chosen, ["open", "back"]);
+    }
+
+    #[test]
+    fn the_menu_of_the_window_gives_the_focus_back() {
+        let mut test = Test::new(1000.0);
+        test.key(Key::Tab);
+        let on_button = test.ctx.memory(|memory| memory.focused());
+        test.key(Key::Menu);
+        assert!(on_button.is_some() && test.at("Super+drag").is_some());
+        test.key(Key::ArrowDown);
+        let why = "Drag the header bar, or hold Super and drag anywhere in the window";
+        assert!(test.at(why).is_some(), "{:?}", test.texts);
+        test.key(Key::Escape);
+        assert!(test.at("Super+drag").is_none());
+        assert_eq!(test.ctx.memory(|memory| memory.focused()), on_button);
     }
 
     #[test]
