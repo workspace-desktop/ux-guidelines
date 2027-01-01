@@ -2,7 +2,7 @@ use super::{ring_around, room, short, text, work};
 use crate::icon::Icon;
 use crate::menu::Command;
 use crate::style::{self, Kind, Lift, off, raised};
-use crate::tip::Tip;
+use crate::tip::{Hint, Tip};
 use egui::{Align2, Rect, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 
 const PADDING: f32 = 14.0;
@@ -26,6 +26,7 @@ pub struct Button {
     about: String,
     is_busy: bool,
     room_for: Vec<String>,
+    hint: Option<Hint>,
 }
 
 impl Button {
@@ -39,6 +40,7 @@ impl Button {
             about: String::new(),
             is_busy: false,
             room_for: Vec::new(),
+            hint: None,
         }
     }
 
@@ -81,6 +83,19 @@ impl Button {
     /// It has no surface until the pointer is on it, for rows with many buttons.
     pub fn quiet(mut self) -> Self {
         self.weight = Weight::Quiet;
+        self
+    }
+
+    /// A tooltip with more words than are on the button. (H6)
+    pub fn about(mut self, about: impl Into<String>) -> Self {
+        self.about = about.into();
+        self
+    }
+
+    /// A tooltip with a picture, for something that is hard to explain. While the button can't be
+    /// used, its tooltip says what is missing instead.
+    pub fn hint(mut self, hint: Hint) -> Self {
+        self.hint = Some(hint);
         self
     }
 
@@ -152,6 +167,9 @@ impl Button {
         item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &self.name));
         if ui.is_rect_visible(rect) {
             self.paint(ui, rect, &item, name, icon);
+        }
+        if let Some(hint) = self.hint.as_ref().filter(|_| self.missing.is_none()) {
+            return item.hint(hint);
         }
         let mut about = match (self.has_name, self.about.is_empty()) {
             (_, false) => self.about,

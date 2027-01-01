@@ -26,7 +26,7 @@ const MARGIN: f32 = 6.0;
 /// Beside the window buttons, so that they aren't under the edge that resizes the window.
 const EDGE: f32 = 5.0;
 /// How high the main menu is as a row of its own.
-const MENU_BAR: f32 = 32.0;
+pub(crate) const MENU_BAR: f32 = 32.0;
 
 pub struct Header<'a, C> {
     title: &'a str,

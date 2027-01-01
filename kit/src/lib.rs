@@ -4,6 +4,7 @@
 //!
 //! An app implements [`App`] and starts with [`run`]. `examples/files.rs` shows all of it.
 
+mod blur;
 pub mod bottom;
 mod desktop;
 mod frame;

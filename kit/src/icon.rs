@@ -42,6 +42,7 @@ pub const ADD: Icon = Icon(regular::PLUS);
 pub const SAVE: Icon = Icon(regular::FLOPPY_DISK);
 pub const UNDO: Icon = Icon(regular::ARROW_COUNTER_CLOCKWISE);
 pub const SETTINGS: Icon = Icon(regular::GEAR);
+pub const HELP: Icon = Icon(regular::QUESTION);
 /// What something says: that it worked, that it needs attention, and that it failed.
 pub const GOOD: Icon = Icon(regular::CHECK_CIRCLE);
 pub const WARNING: Icon = Icon(regular::WARNING);
@@ -80,6 +81,12 @@ pub(crate) fn install(ctx: &Context) {
 }
 
 impl Icon {
+    /// The character that it is, in white.
+    pub(crate) fn galley(self, painter: &Painter, size: f32) -> std::sync::Arc<egui::Galley> {
+        let font = FontId::new(size, FontFamily::Name(FONT.into()));
+        painter.layout_no_wrap(self.0.into(), font, Color32::WHITE)
+    }
+
     /// Draw it in the middle of `rect`, this large.
     pub fn paint(self, painter: &Painter, rect: Rect, size: f32, color: Color32) {
         let font = FontId::new(size, FontFamily::Name(FONT.into()));

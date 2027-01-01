@@ -19,7 +19,7 @@ pub fn mark(visuals: &Visuals, part: f32) -> Color32 {
 
 /// For text that says something less important. It can still be read well, with 7:1. (C3)
 pub fn dim(visuals: &Visuals) -> Color32 {
-    mark(visuals, 0.82)
+    mark(visuals, 0.86)
 }
 
 /// For what can't be used now. It can still be read. (C3)
@@ -93,7 +93,11 @@ fn readable(color: Color32, visuals: &Visuals, backs: &[Color32]) -> Color32 {
 
 /// As much of the accent color as the text on it can take, which needs a contrast of 4.5:1. (C3)
 fn behind_text(accent: Color32, visuals: &Visuals) -> Color32 {
-    let (backs, text) = (backs(visuals), visuals.text_color());
+    weak_enough(accent, visuals, &backs(visuals))
+}
+
+fn weak_enough(accent: Color32, visuals: &Visuals, backs: &[Color32]) -> Color32 {
+    let text = visuals.text_color();
     let steps = (1..=8)
         .rev()
         .map(|n| accent.gamma_multiply(n as f32 / 20.0));
@@ -328,7 +332,7 @@ pub(crate) fn chip(painter: &Painter, visuals: &Visuals, rect: Rect, round: Corn
     let glow = color.gamma_multiply(if visuals.dark_mode { 0.55 } else { 0.35 });
     painter.add(shadow(0, 9, glow).as_shape(rect, round));
     block(painter, visuals, rect, round, Kind::Plain, Lift::Rest);
-    let tint = color.gamma_multiply(CHIP);
+    let tint = chip_tint(visuals);
     painter.add(fading(painter, rect, round, tint, true));
     painter.rect_stroke(rect, round, Stroke::new(1.5, color), StrokeKind::Inside);
     let light = if visuals.dark_mode { 110 } else { 255 };
@@ -336,8 +340,29 @@ pub(crate) fn chip(painter: &Painter, visuals: &Visuals, rect: Rect, round: Corn
     painter.add(lip(inner, round, Color32::from_white_alpha(light), true));
 }
 
-/// How much of the accent color is in a chosen tab.
-const CHIP: f32 = 0.3;
+/// What is on, in a track that lies deeper: it glows in the accent color. `part` is how much.
+pub(crate) fn lit_track(
+    painter: &Painter,
+    visuals: &Visuals,
+    rect: Rect,
+    round: CornerRadius,
+    part: f32,
+) {
+    let color = accent(visuals);
+    let glow = color.gamma_multiply(part * if visuals.dark_mode { 0.5 } else { 0.3 });
+    painter.add(shadow(0, 8, glow).as_shape(rect, round));
+    painter.rect_filled(rect, round, color.gamma_multiply(part));
+    let dark = Color32::from_black_alpha((60.0 * part) as u8);
+    painter.add(fading(painter, rect, round, dark, false));
+    let light = Color32::from_white_alpha((70.0 * part) as u8);
+    painter.add(lip(rect, round, light, false));
+}
+
+/// As much of the accent color as the text on a chosen tab can take.
+fn chip_tint(visuals: &Visuals) -> Color32 {
+    let [top, bottom, _] = block_colors(visuals, Kind::Plain, Lift::Rest);
+    weak_enough(accent(visuals), visuals, &[top, bottom])
+}
 
 /// A round button of glass that lies on a bar, as the window buttons do.
 pub(crate) fn knob(
@@ -359,6 +384,9 @@ pub(crate) fn knob(
     painter.add(lip(rect, round, Color32::from_black_alpha(dark), false));
 }
 
+/// How strong the edge of a field is.
+const EDGE: f32 = 0.55;
+
 /// Something people fill in lies a little deeper than what is around it. Its edge can be seen. (C3)
 pub fn hollow(
     painter: &Painter,
@@ -375,7 +403,7 @@ pub fn hollow(
     painter.rect_filled(rect, round, back);
     let dark = Color32::from_black_alpha(if visuals.dark_mode { 60 } else { 9 });
     painter.add(fading(painter, rect, round, dark, false));
-    let edge = edge.unwrap_or(mark(visuals, 0.55));
+    let edge = edge.unwrap_or(mark(visuals, EDGE));
     painter.rect_stroke(rect, round, Stroke::new(1.0, edge), StrokeKind::Inside);
     // (the upper edge throws a shadow into it)
     let dark = if visuals.dark_mode { 150 } else { 30 };
@@ -412,7 +440,11 @@ pub(crate) fn sheet(
     ])
 }
 
-/// A surface in front of the window, such as a question.
+/// How much of a surface is its own color if what is behind it is blurred.
+const OWN: f32 = 0.6;
+
+/// A surface in front of the window, such as a question. It blurs what is behind it, unless the
+/// person doesn't want that.
 pub(crate) fn float(
     painter: &Painter,
     visuals: &Visuals,
@@ -423,12 +455,21 @@ pub(crate) fn float(
     let dark = if visuals.dark_mode { 150 } else { 70 };
     let light = if visuals.dark_mode { 45 } else { 255 };
     let edge = Stroke::new(1.0, mark(visuals, 0.35));
+    let fill = match visuals.dark_mode {
+        true => visuals.window_fill,
+        false => Color32::WHITE,
+    };
+    let (before, back) = match crate::blur::behind(painter, rect, round, fill, OWN) {
+        Some([taken, blurred]) => (taken, blurred),
+        None => (Shape::Noop, RectShape::filled(rect, round, fill).into()),
+    };
     Shape::Vec(vec![
+        before,
         shadow(8, 28, Color32::from_black_alpha(dark))
             .as_shape(rect, round)
             .into(),
-        RectShape::filled(rect, round, visuals.window_fill).into(),
-        raised(painter, visuals, rect, round, 0.06),
+        back,
+        raised(painter, visuals, rect, round, 0.05),
         RectShape::stroke(rect, round, edge, StrokeKind::Inside).into(),
         lip(rect, round, Color32::from_white_alpha(light), true),
     ])
@@ -537,9 +578,11 @@ mod tests {
             let v = &ctx.style_of(theme).visuals;
             for back in backs(v) {
                 let text = contrast(dim(v), back);
-                assert!(text >= 4.5, "{theme:?}: {text}");
+                assert!(text >= 7.0, "{theme:?}: {text}");
                 let dimmed = contrast(off(v), back);
-                assert!(dimmed >= 3.0, "{theme:?}: {dimmed}");
+                assert!(dimmed >= 4.5, "{theme:?}: {dimmed}");
+                let edge = contrast(mark(v, EDGE), back);
+                assert!(edge >= 3.0, "{theme:?}: {edge}");
                 let ring = contrast(ring(v).color, back);
                 assert!(ring >= 3.0, "{theme:?}: {ring}");
             }
@@ -574,6 +617,12 @@ mod tests {
             apply(&ctx, &look);
             for theme in [Theme::Light, Theme::Dark] {
                 let v = &ctx.style_of(theme).visuals;
+                // a chosen tab
+                let tint = chip_tint(v);
+                for back in &block_colors(v, Kind::Plain, Lift::Rest)[..2] {
+                    let text = contrast(v.text_color(), back.blend(tint));
+                    assert!(text >= 4.5, "a tab with {accent:?} in {theme:?}: {text}");
+                }
                 use Kind::*;
                 for kind in [Plain, Accent, Good, Warning, Bad] {
                     for lift in [Lift::Rest, Lift::Over, Lift::Down] {

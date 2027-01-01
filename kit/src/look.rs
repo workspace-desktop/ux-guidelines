@@ -1,9 +1,10 @@
 //! What the person chose for all apps: light or dark, the accent color, how round corners are, the
-//! side of the window buttons, the place of the main menu, and less motion. An app doesn't have to
+//! side of the window buttons, the place of the main menu, less motion, and blur. An app doesn't have to
 //! do anything for that. It is read from the settings portal, which every large desktop has, and
 //! from the file of Workspace. A change shows at once, except for the corners: Workspace tells nobody
 //! about those, so the kit looks again when the window gets the focus.
 
+use crate::desktop::effects;
 use crate::frame::Side;
 use crate::style;
 use crossbeam_channel::{Receiver, Sender};
@@ -35,7 +36,13 @@ pub struct Look {
     pub menu: MenuPlace,
     /// No animations. (C5)
     pub is_calm: bool,
+    /// How strongly what is in front of something blurs it, from 1 to 10. With 0, nothing is blurred,
+    /// and such surfaces are solid.
+    pub blur: f32,
 }
+
+/// How strong the blur is if the desktop doesn't say it.
+pub const BLUR: f32 = 5.0;
 
 /// How round the corners are: round, slightly round or square.
 pub const ROUND: f32 = 12.0;
@@ -51,6 +58,7 @@ impl Default for Look {
             side: Side::default(),
             menu: MenuPlace::default(),
             is_calm: false,
+            blur: BLUR,
         }
     }
 }
@@ -82,6 +90,19 @@ enum Setting {
     Accent(Color32),
     Side(Side),
     Calm(bool),
+    Blur(Says, bool),
+}
+
+/// Who says whether there is blur. No desktop setting for it is shared, so each of them counts that
+/// is there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Says {
+    /// Somebody who wants a higher contrast gets no blur.
+    Contrast,
+    /// Workspace has it off if the person wants that, or while the computer is too slow for it.
+    Workspace,
+    /// The Wayland protocol for it.
+    Protocol,
 }
 
 const LOOKS: &str = "org.freedesktop.appearance";
@@ -101,6 +122,10 @@ fn read(space: &str, key: &str, value: OwnedValue) -> Option<Setting> {
                 true => Color32::from_rgb(byte(r), byte(g), byte(b)),
                 false => Look::default().accent,
             }))
+        }
+        (LOOKS, "contrast") => {
+            let is_higher = u32::try_from(value).ok()? == 1;
+            Some(Setting::Blur(Says::Contrast, !is_higher))
         }
         (LOOKS, "reduced-motion") => Some(Setting::Calm(u32::try_from(value).ok()? == 1)),
         // (such as "close,minimize:appmenu")
@@ -162,6 +187,25 @@ fn read_all(portal: &Proxy<'_>) -> zbus::Result<Vec<Setting>> {
     Ok(found)
 }
 
+/// Whether Workspace blurs at the moment. It says so for its own bars.
+fn listen_to_workspace(out: &Out, desktop: &Connection, ctx: &Context) -> zbus::Result<()> {
+    let core = Proxy::new(
+        desktop,
+        "org.workspacedesktop.Core",
+        "/org/workspacedesktop/Core",
+        "org.workspacedesktop.Core1",
+    )?;
+    for change in core.receive_property_changed::<bool>("BlurActive") {
+        if let Ok(has_blur) = change.get() {
+            if !out.change(Setting::Blur(Says::Workspace, has_blur)) {
+                break;
+            }
+            ctx.request_repaint();
+        }
+    }
+    Ok(())
+}
+
 /// Send the settings, then that these were all (None), then each change.
 fn listen(to: Sender<Option<Setting>>, ctx: &Context) -> zbus::Result<()> {
     let desktop = Connection::session()?;
@@ -175,6 +219,14 @@ fn listen(to: Sender<Option<Setting>>, ctx: &Context) -> zbus::Result<()> {
         "/org/freedesktop/portal/desktop",
         "org.freedesktop.portal.Settings",
     )?;
+    if is_workspace() {
+        let (out, desktop, ctx) = (out.clone(), desktop.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            if let Err(error) = listen_to_workspace(&out, &desktop, &ctx) {
+                eprintln!("Workspace doesn't say whether it blurs: {error}");
+            }
+        });
+    }
     let changes = portal.receive_signal("SettingChanged")?;
     let owners = portal.receive_owner_changed()?;
     if let Err(error) = out.all(|| read_all(&portal)) {
@@ -215,12 +267,18 @@ struct Windows {
     radius: f32,
     /// A maximized window keeps a distance from the edges of the screen, and its round corners.
     has_gap: bool,
+    /// See [`Look::blur`]. It is 0 if the person turned blur off.
+    blur: f32,
+}
+
+fn is_workspace() -> bool {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    desktop.split(':').any(|name| name == "Workspace")
 }
 
 /// Nothing on other desktops.
 fn windows_of_workspace() -> Option<Windows> {
-    let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok()?;
-    if !desktop.split(':').any(|name| name == "Workspace") {
+    if !is_workspace() {
         return None;
     }
     let home = std::env::var_os("XDG_CONFIG_HOME").filter(|home| !home.is_empty());
@@ -238,7 +296,15 @@ fn windows_in(file: &[u8]) -> Windows {
     let layout = &config["layout"];
     // (without a margin of its own, the edge has the gap that is between windows)
     let margin = layout["edgeMargin"].as_i64().or(layout["gap"].as_i64());
+    let shell = &config["shell"];
+    let strength = shell["blurStrength"].as_f64();
+    let strength = strength.map_or(BLUR, |strength| strength.clamp(1.0, 10.0) as f32);
     Windows {
+        blur: if shell["blur"] == false {
+            0.0
+        } else {
+            strength
+        },
         radius: radius.map_or(ROUND, |radius| radius.clamp(0.0, 64.0) as f32),
         has_gap: layout["maximizeGap"] == true && margin.unwrap_or(8) > 0,
     }
@@ -248,11 +314,22 @@ fn windows_in(file: &[u8]) -> Windows {
 pub(crate) struct Follower {
     settings: Receiver<Option<Setting>>,
     windows: Option<Windows>,
+    /// Who says at the moment that there is no blur.
+    against_blur: Vec<Says>,
 }
 
 impl Follower {
     pub fn new(ctx: &Context) -> Self {
         let (to, settings) = crossbeam_channel::unbounded();
+        let (on, out) = (ctx.clone(), to.clone());
+        std::thread::spawn(move || {
+            effects::follow_blur(move |has_blur| {
+                let setting = Setting::Blur(Says::Protocol, has_blur);
+                let is_wanted = out.send(Some(setting)).is_ok();
+                on.request_repaint();
+                is_wanted
+            });
+        });
         let on = ctx.clone();
         std::thread::spawn(move || {
             if let Err(error) = listen(to, &on) {
@@ -265,20 +342,51 @@ impl Follower {
         look.corners = windows.map_or(look.corners, |windows| windows.radius);
         // It takes a few milliseconds. Without the wait, the window would flash in other colors.
         let end = Instant::now() + Duration::from_millis(200);
+        let mut follower = Self {
+            settings: settings.clone(),
+            windows,
+            against_blur: Vec::new(),
+        };
         while let Ok(Some(setting)) = settings.recv_deadline(end) {
-            change(&mut look, setting);
+            follower.change(&mut look, setting);
         }
+        look.blur = follower.blur();
         set_look(ctx, look);
         set_windows(ctx, windows);
-        Self { settings, windows }
+        follower
+    }
+
+    fn change(&mut self, look: &mut Look, setting: Setting) {
+        match setting {
+            Setting::Dark(is_dark) => look.is_dark = is_dark,
+            Setting::Accent(accent) => look.accent = accent,
+            Setting::Side(side) => look.side = side,
+            Setting::Calm(is_calm) => look.is_calm = is_calm,
+            Setting::Blur(who, has_blur) => {
+                self.against_blur.retain(|says| *says != who);
+                if !has_blur {
+                    self.against_blur.push(who);
+                }
+            }
+        }
+    }
+
+    fn blur(&self) -> f32 {
+        match self.against_blur.is_empty() {
+            true => self.windows.map_or(BLUR, |windows| windows.blur),
+            false => 0.0,
+        }
     }
 
     /// Call at the start of each frame, with what is new in it.
     pub fn follow(&mut self, ctx: &Context, raw: &RawInput) {
         let before = look(ctx);
         let mut now = before;
-        for setting in self.settings.try_iter().flatten() {
-            change(&mut now, setting);
+        let had_blur = self.blur();
+        while let Ok(setting) = self.settings.try_recv() {
+            if let Some(setting) = setting {
+                self.change(&mut now, setting);
+            }
         }
         // (nobody can change it without leaving this window)
         if raw.events.contains(&Event::WindowFocused(true)) {
@@ -292,18 +400,13 @@ impl Follower {
                 set_windows(ctx, windows);
             }
         }
+        // (as with the corners: what the app tries stays until the desktop changes)
+        if self.blur() != had_blur {
+            now.blur = self.blur();
+        }
         if now != before {
             set_look(ctx, now);
         }
-    }
-}
-
-fn change(look: &mut Look, setting: Setting) {
-    match setting {
-        Setting::Dark(is_dark) => look.is_dark = is_dark,
-        Setting::Accent(accent) => look.accent = accent,
-        Setting::Side(side) => look.side = side,
-        Setting::Calm(is_calm) => look.is_calm = is_calm,
     }
 }
 
@@ -334,7 +437,15 @@ pub(crate) fn has_gap(ctx: &Context) -> bool {
 #[cfg(test)]
 pub(crate) fn test_gap(ctx: &Context, has_gap: bool) {
     let radius = ROUND;
-    set_windows(ctx, Some(Windows { radius, has_gap }));
+    let blur = BLUR;
+    set_windows(
+        ctx,
+        Some(Windows {
+            radius,
+            has_gap,
+            blur,
+        }),
+    );
 }
 
 #[cfg(test)]
@@ -428,6 +539,40 @@ mod tests {
             let file = format!("{{\"layout\": {layout}}}");
             assert_eq!(windows_in(file.as_bytes()).has_gap, has_gap, "{layout}");
         }
+    }
+
+    #[test]
+    fn there_is_blur_unless_somebody_says_no() {
+        let higher = read(LOOKS, "contrast", Value::from(1u32).try_to_owned().unwrap());
+        assert_eq!(higher, Some(Setting::Blur(Says::Contrast, false)));
+        for (shell, blur) in [
+            (r#"{}"#, BLUR),
+            (r#"{"blur": true, "blurStrength": 10}"#, 10.0),
+            (r#"{"blur": null, "blurStrength": 99}"#, 10.0),
+            (r#"{"blur": false, "blurStrength": 10}"#, 0.0),
+        ] {
+            let file = format!("{{\"shell\": {shell}}}");
+            assert_eq!(windows_in(file.as_bytes()).blur, blur, "{shell}");
+        }
+        let (to, settings) = crossbeam_channel::unbounded();
+        let mut follower = Follower {
+            settings,
+            windows: None,
+            against_blur: Vec::new(),
+        };
+        let ctx = Context::default();
+        style::install(&ctx);
+        let mut after = |who, has_blur| {
+            to.send(Some(Setting::Blur(who, has_blur))).unwrap();
+            follower.follow(&ctx, &RawInput::default());
+            look(&ctx).blur > 0.0
+        };
+        assert!(!after(Says::Contrast, false));
+        // (one of them isn't enough)
+        assert!(!after(Says::Protocol, true));
+        assert!(!after(Says::Workspace, false));
+        assert!(!after(Says::Contrast, true));
+        assert!(after(Says::Workspace, true));
     }
 
     /// Only reads, and only if somebody asks for it: `cargo test -- --ignored --nocapture`.

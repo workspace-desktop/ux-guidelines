@@ -17,7 +17,7 @@ cargo run --example parts
 
 The first example is a file manager that only pretends. It never touches your files. The second command opens it in the smallest size, where the buttons move to the main menu and the menus leave the window. "Appearance" in the main menu lets you try what the desktop sets for all apps: light colors, window buttons on the left, the corners and the accent color. It also has the menu bar, which no desktop can choose yet.
 
-The third command opens a page with every part of the kit in each of its states. It can change the look too.
+The third command opens a page with every part of the kit in each of its states. It can change the look too, also the font. That is only for trying: the kit uses the font of egui so far.
 
 ![The page with all parts: buttons, choices, text fields, progress, a notice and a question.](parts.png)
 
@@ -87,14 +87,15 @@ fn page(ui: &mut Ui, name: &mut String, sort: &mut u8, hidden: &mut bool) {
 | Part | What it is for | Rules |
 | --- | --- | --- |
 | `Button` | Plain, important, dangerous or without a surface, with an icon or only an icon. It can be busy, and `needs` dims it and says what is missing | H5, H6, N2, Q3, Q4, Q6 |
-| `Check` | Something that is on or off. There is no switch, because F9 asks for a checkbox | F9 |
-| `OneOf` | One of several: radio buttons, tabs, or a list that can leave the window and has a search if it is long | F9, K5, M7, N2 |
+| `Check` | Something that is on or off: `switch` for what happens at once, and `show` draws a checkbox | C1, F9 |
+| `OneOf` | One of several: radio buttons, tabs, or a list that can leave the window, is as high as what is in it, and has a search if it is long | F9, K5, M7, N2 |
 | `Field` | A line of text, a password or a search. It keeps room for what is wrong | N3, Q5 |
 | `Slider` | A number that people choose by feel | K5 |
 | `card`, `heading`, `line`, `badge` | Things that belong together, and a word about something | C1 |
 | `Progress`, `spinner` | Something that takes a while | C5, Q6 |
-| `Notices` | What has just happened, with a button such as "Undo". An error stays until somebody closes it | N3, Q1, Q2 |
-| `Dialog` | A question or a small form. People can move it, and it doesn't lock the window | K7, Q3, Q4, Q7 |
+| `Thing` | Something that people have, such as a file, as a tile or as a row. Its picture shows what happens to it: it builds up, gets crumpled or gets squeezed. With `Picture::paint`, an app can do the same in layouts of its own | C5, N2, Q9 |
+| `Notices` | What has just happened, with a button such as "Undo". They slide in from the edge that is closest to the pointer or the focus. An error stays until somebody closes it | N3, Q1, Q2, Q8 |
+| `Dialog` | A question or a small form. People can move it, and it doesn't lock the window. If one of its buttons is a `danger`, Enter presses none of them at first | C12, K7, Q3, Q4, Q7 |
 
 ## What it does
 
@@ -103,14 +104,15 @@ fn page(ui: &mut Ui, name: &mut String, sort: &mut u8, hidden: &mut bool) {
 | `header`: back, forward, title, actions, main menu and window buttons. What doesn't fit moves to the main menu | H3 to H8, H14, H15, without the parts that are missing below |
 | The bar moves the window, also by its title and its buttons. A double click maximizes, a right click opens the window menu | H9, H10, H12 and most of H11 |
 | `bottom`: the filter, the information and the buttons that jump to the top and to the bottom | B1, B2, L4, most of K4 and B4 |
-| `look`: light or dark, the accent color, the corners, the side of the window buttons and less motion. They come from the desktop and change at once. The corners come only from Workspace, and new ones wait until the window gets the focus | C5, C8, C9, H18 |
+| `look`: light or dark, the accent color, the corners, the side of the window buttons, less motion and blur. They come from the desktop and change at once. The corners and the strength of the blur come only from Workspace, and new ones wait until the window gets the focus | C5, C8, C9, C12, H18 |
 | The main menu as a button or as a menu bar in the window | M9, M11 |
 | The edge of the window resizes it, and the outline follows the corners | S9, C7 |
 | `style`: soft light on bars, buttons and menus | C10 |
 | The whole bar is mirrored if the window buttons are on the left | H18, H19 |
 | Keyboard shortcuts. A text field and a focused button keep the keys that they need | M6 |
 | `menu`: right-click menus, button menus and one level of submenus, always in full size. They leave the window if they don't fit | M2, M4, M6, M7, M10 |
-| `tip`: tooltips for the mouse and the keyboard, also on a dimmed button, where they say what is missing | H6 |
+| `tip`: tooltips for the mouse and the keyboard, also on a dimmed button, where they say what is missing. A `Hint` has a picture that can move | H6, H21 |
+| Blur behind questions and notices. There is none if Workspace has it off, if the desktop says so with `ext-background-effect-v1`, or if the person wants a higher contrast. On an old graphics driver, they are solid | C3, C12 |
 | The focus ring, and the focus goes back after a menu | K6, K7 |
 | Scroll bars that are easy to see and hit, in their own place. They are only there if something scrolls, and then the content gets narrower. S1 wants the place to stay empty instead | S2, S3 and most of S1 |
 | A click counts however long you hold the button | S6 |
@@ -128,7 +130,7 @@ If the desktop gives a menu no place of its own, or doesn't answer within a seco
 - Submenus that open in place in a narrow window (M13). They leave the window instead.
 - The main menu at the top of the screen (M9).
 - Drop-down lists of egui itself stay in the window. Use `OneOf::list` instead.
-- Text with more than one line, a field for numbers, tables and trees.
+- Text with more than one line, a field for numbers, and tables and trees with columns and keyboard control.
 - Text from right to left. egui can't show it yet.
 
 ## Where the code comes from

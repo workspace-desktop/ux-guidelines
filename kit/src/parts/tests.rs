@@ -411,6 +411,8 @@ fn a_fourth_notice_waits_if_the_others_still_matter() {
     window.frame(vec![], &mut add);
     assert_eq!(window.all("Undo 1").len(), 1);
     assert!(window.all("Undo 3").is_empty());
+    // (they have slid in)
+    window.time += 1.0;
     window.click("Undo 2", &mut add);
     window.frame(vec![], &mut add);
     window.frame(vec![], &mut add);
@@ -446,6 +448,7 @@ fn a_notice_stays_while_the_pointer_rests_on_it() {
         notices.show(ui);
     };
     window.frame(vec![], &mut add);
+    window.time += 1.0;
     window.frame(vec![], &mut add);
     let at = window.rect("Undo").center();
     window.frame(vec![Event::PointerMoved(at)], &mut add);
@@ -953,4 +956,210 @@ fn a_notice_never_covers_a_question() {
     }
     window.click("Delete 3 files", &mut add);
     assert_eq!(asks.chosen, ["delete"]);
+}
+
+/// Where a notice goes if the pointer is here.
+fn notice_for(window: &mut Window, notices: &mut Notices<()>, pointer: Pos2) -> Rect {
+    let mut add = |ui: &mut Ui| {
+        notices.show(ui);
+    };
+    window.frame(vec![Event::PointerMoved(pointer)], &mut add);
+    notices.tell(Kind::Bad, format!("At {pointer:?}"));
+    let mut add = |ui: &mut Ui| {
+        notices.show(ui);
+    };
+    window.frame(vec![], &mut add);
+    window.time += 1.0;
+    window.frame(vec![], &mut add);
+    window.rect(&format!("Error: At {pointer:?}"))
+}
+
+#[test]
+fn a_notice_comes_from_the_edge_near_the_pointer() {
+    let (top, bottom) = (crate::header::HEIGHT, 600.0 - crate::bottom::HEIGHT);
+    for x in [5.0, 300.0, 795.0] {
+        for y in [1.0, 70.0, 290.0, 310.0, 540.0, 599.0] {
+            let (mut window, mut notices) = (Window::new(), Notices::default());
+            let pointer = pos2(x, y);
+            let at = notice_for(&mut window, &mut notices, pointer);
+            assert!(at.top() > top && at.bottom() < bottom, "{pointer}: {at}");
+            assert_eq!(at.center().y < 300.0, y < 300.0, "{pointer}: {at}");
+            assert!(!at.expand(8.0).contains(pointer), "{pointer}: {at}");
+            assert!((at.center().x - x).abs() < 400.0, "{pointer}: {at}");
+        }
+    }
+}
+
+#[test]
+fn a_notice_stays_where_it_is_when_others_come_and_go() {
+    let (mut window, mut notices) = (Window::new(), Notices::default());
+    let first = notice_for(&mut window, &mut notices, pos2(400.0, 250.0));
+    let second = notice_for(&mut window, &mut notices, pos2(400.0, 251.0));
+    let third = notice_for(&mut window, &mut notices, pos2(400.0, 500.0));
+    assert!(first.bottom() < second.top() && second.bottom() < third.top());
+    let of_first = window.all("Close")[0].bounds().unwrap();
+    let close = pos2(of_first.x0 as f32 + 5.0, of_first.y0 as f32 + 5.0);
+    window.drag(close, close, |ui| {
+        notices.show(ui);
+    });
+    window.frame(vec![], |ui| {
+        notices.show(ui);
+    });
+    assert_eq!(window.all("Close").len(), 2);
+    let now = window.rect("Error: At [400.0 251.0]");
+    assert_eq!(now, second);
+    // the next one takes the free place
+    let fourth = notice_for(&mut window, &mut notices, pos2(400.0, 249.0));
+    assert!((fourth.top() - first.top()).abs() < 1.0);
+}
+
+#[test]
+fn with_the_keyboard_a_notice_is_near_the_focus() {
+    let (mut window, mut notices) = (Window::new(), Notices::<()>::default());
+    let mut is_saved = false;
+    let mut add = |ui: &mut Ui| {
+        ui.add_space(450.0);
+        if Button::new("Save").show(ui) {
+            is_saved = true;
+            notices.tell(Kind::Good, "Saved");
+        }
+        notices.show(ui);
+    };
+    window.frame(vec![Event::PointerMoved(pos2(400.0, 60.0))], &mut add);
+    window.press(Key::Tab, &mut add);
+    window.press(Key::Enter, &mut add);
+    window.time += 1.0;
+    window.frame(vec![], &mut add);
+    assert!(window.rect("Saved").top() > 300.0);
+    assert!(is_saved);
+}
+
+#[test]
+fn a_question_waits_at_the_edge_until_the_pointer_is_back() {
+    let (mut window, mut asks) = Asks::opened(true);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let middle = window.rect("A question").center();
+    let taken = middle - vec2(60.0, 0.0);
+    let mut go = |window: &mut Window, event| {
+        window.frame(vec![event], |ui| asks.add(ui));
+        window.frame(vec![], |ui| asks.add(ui));
+    };
+    go(&mut window, Event::PointerMoved(taken));
+    go(&mut window, button(taken, true));
+    // far past the edge, and back
+    for x in [300.0, 10.0, -400.0] {
+        go(&mut window, Event::PointerMoved(pos2(x, taken.y)));
+    }
+    let at_edge = window.rect("A question");
+    assert!(at_edge.left() >= -1.0, "{at_edge}");
+    go(&mut window, Event::PointerMoved(pos2(5.0, taken.y)));
+    assert_eq!(window.rect("A question"), at_edge);
+    let back = taken + vec2(20.0, 10.0);
+    go(&mut window, Event::PointerMoved(back));
+    let moved = window.rect("A question").center() - middle;
+    assert!((moved - vec2(20.0, 10.0)).length() < 1.0, "{moved:?}");
+    go(&mut window, button(back, false));
+}
+
+#[test]
+fn a_switch_is_one_for_screen_readers_too() {
+    let mut window = Window::new();
+    let mut is_on = false;
+    window.click("Blur", |ui| {
+        Check::new("Blur", &mut is_on).switch(ui);
+    });
+    let node = window.all("Blur")[0];
+    assert_eq!(node.role(), egui::accesskit::Role::Switch);
+    assert_eq!(node.toggled(), Some(Toggled::True));
+    assert!(is_on);
+}
+
+#[test]
+fn a_thing_says_what_happens_to_it_and_nothing_moves() {
+    use How::*;
+    let mut window = Window::new();
+    let icon = Picture::Icon(crate::icon::FILE, egui::Color32::WHITE);
+    let image = Picture::Image(egui::TextureId::Managed(0), 1.5);
+    let mut sizes = Vec::new();
+    for is_calm in [false, true] {
+        let look = crate::look::look(&window.ctx);
+        crate::look::set_look(&window.ctx, crate::look::Look { is_calm, ..look });
+        for how in [Arrives, Leaves, Packs, Unpacks, Waits, Failed] {
+            for part in [None, Some(0.0), Some(0.5), Some(1.0), Some(7.0)] {
+                let doing = Doing::new(how, "Working", part);
+                let mut add = |ui: &mut Ui| {
+                    for (name, picture) in [("Icon", icon), ("Image", image)] {
+                        let thing = || Thing::new(picture, name).details("2 MB");
+                        let normal = [thing().tile(ui), thing().row(ui)];
+                        let at_work = [
+                            thing().doing(Some(&doing)).tile(ui),
+                            thing().doing(Some(&doing)).row(ui),
+                        ];
+                        sizes.push((normal.map(|it| it.rect), at_work.map(|it| it.rect)));
+                    }
+                };
+                window.frame(vec![], &mut add);
+                let says = match (how, part) {
+                    (Waits | Failed, _) | (_, None) => "Icon, Working".to_owned(),
+                    (_, Some(part)) => {
+                        format!("Icon, Working, {:.0}%", part.min(1.0) * 100.0)
+                    }
+                };
+                assert_eq!(window.all(&says).len(), 2, "{says}");
+            }
+        }
+    }
+    for (normal, at_work) in sizes {
+        assert_eq!(normal.map(|it| it.size()), at_work.map(|it| it.size()));
+    }
+}
+
+#[test]
+fn a_question_mark_shows_its_hint_after_a_click() {
+    use crate::tip::Hint;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let drawn = std::sync::Arc::new(AtomicU32::new(0));
+    let count = drawn.clone();
+    let hint = Hint::new("Merge", "Two folders get one").picture(vec2(200.0, 80.0), 1.0, {
+        move |_, rect, time| {
+            assert!(rect.is_positive() && time >= 0.0);
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    let mut window = Window::new();
+    let mut add = |ui: &mut Ui| hint.mark(ui);
+    window.frame(vec![], &mut add);
+    assert_eq!(drawn.load(Ordering::Relaxed), 0);
+    window.click("Merge: Two folders get one", &mut add);
+    window.frame(vec![Event::PointerMoved(pos2(700.0, 500.0))], &mut add);
+    window.frame(vec![], &mut add);
+    let before = drawn.load(Ordering::Relaxed);
+    window.frame(vec![], &mut add);
+    assert!(before > 0 && drawn.load(Ordering::Relaxed) > before);
+}
+
+#[test]
+fn what_is_in_front_is_solid_without_blur() {
+    let ctx = Context::default();
+    crate::style::install(&ctx);
+    for (blur, count) in [(0.0, 0), (5.0, 2)] {
+        let look = crate::look::look(&ctx);
+        crate::look::set_look(&ctx, crate::look::Look { blur, ..look });
+        ctx.run_ui(RawInput::default(), |ui| {
+            let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(100.0, 100.0));
+            let shape = crate::style::float(ui.painter(), ui.visuals(), rect, 8.0);
+            let egui::Shape::Vec(all) = shape else {
+                panic!("it has several layers")
+            };
+            let is_blur = |shape: &&egui::Shape| matches!(shape, egui::Shape::Callback(_));
+            assert_eq!(all.iter().filter(is_blur).count(), count);
+        })
+        .textures_delta
+        .clear();
+    }
 }

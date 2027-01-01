@@ -6,13 +6,14 @@ use crate::style::{self, Kind, Lift, hollow, mark, off, raised, veil};
 use crate::tip::Tip;
 use egui::{
     Align, Align2, Color32, EventFilter, Galley, Id, Key, Popup, Rect, RectAlign, Response, Role,
-    Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 /// The box of a checkbox, and the circle of a radio button.
 const MARK: f32 = 18.0;
+const SWITCH: Vec2 = vec2(40.0, 22.0);
 const GAP: f32 = 9.0;
 /// How high one choice is. (S4)
 const ROW: f32 = 30.0;
@@ -24,8 +25,10 @@ fn height(name: &Galley) -> f32 {
     ROW.max(name.size().y + 12.0)
 }
 
-/// A checkbox, for something that is on or off. (F9) The words can be clicked too.
-#[must_use = "it is only there after `show`"]
+/// Something that is on or off. (F9) Use a [switch](Check::switch) for what happens at once, such as
+/// in the settings, and a [checkbox](Check::show) for what is only used later, such as in a form, or
+/// for several things in a list. The words can be clicked too.
+#[must_use = "it is only there after `show` or `switch`"]
 pub struct Check<'a> {
     name: &'a str,
     on: &'a mut bool,
@@ -49,25 +52,76 @@ impl<'a> Check<'a> {
         self
     }
 
-    /// Returns whether the person changed it.
+    /// A checkbox. Returns whether the person changed it.
     pub fn show(self, ui: &mut Ui) -> bool {
+        self.add(ui, false)
+    }
+
+    /// A switch. Returns whether the person changed it.
+    pub fn switch(self, ui: &mut Ui) -> bool {
+        self.add(ui, true)
+    }
+
+    fn add(self, ui: &mut Ui, is_switch: bool) -> bool {
         let can_run = self.missing.is_none();
-        let name = lines(ui, self.name, room(ui) - MARK - GAP - 6.0);
+        let mark = if is_switch { SWITCH.x } else { MARK };
+        let name = lines(ui, self.name, room(ui) - mark - GAP - 6.0);
         // (a few below each other are as close as radio buttons, without gaps that do nothing)
         let gap = ui.spacing().item_spacing.y.min(8.0);
-        let size = vec2(MARK + GAP + name.size().x + 6.0, height(&name) - gap);
+        let size = vec2(mark + GAP + name.size().x + 6.0, height(&name) - gap);
         let (id, rect) = ui.allocate_space(size);
         let rect = rect.expand2(vec2(0.0, gap / 2.0));
         let item = ui.interact(rect, id, Sense::click());
         let is_changed = item.clicked() && can_run;
         *self.on ^= is_changed;
         let on = *self.on;
-        item.widget_info(|| WidgetInfo::selected(Role::CheckBox, can_run, on, self.name));
-        option(ui, &item, rect, name, on, can_run, 5.0);
+        let role = if is_switch {
+            Role::Switch
+        } else {
+            Role::CheckBox
+        };
+        item.widget_info(|| WidgetInfo::selected(role, can_run, on, self.name));
+        if is_switch {
+            let middle = pos2(rect.left() + SWITCH.x / 2.0 + 1.0, rect.top() + ROW / 2.0);
+            let at = Rect::from_center_size(middle, SWITCH);
+            switch(ui, &item, at, on, can_run);
+            words(ui, &item, at, name, can_run);
+        } else {
+            option(ui, &item, rect, name, on, can_run, 5.0);
+        }
         if let Some(missing) = self.missing {
             item.tip(missing);
         }
         is_changed
+    }
+}
+
+/// The track with the knob on it. The side of the knob and the check mark say whether it is on, not
+/// only the color. (C1)
+fn switch(ui: &Ui, item: &Response, track: Rect, on: bool, can_run: bool) {
+    let (painter, visuals) = (ui.painter(), ui.visuals());
+    let round = style::round(ui.ctx(), SWITCH.y / 2.0);
+    let way = ui.ctx().animate_bool(item.id.with("knob"), on);
+    if !can_run {
+        super::flat(painter, visuals, track, round);
+    } else {
+        hollow(painter, visuals, track, round, None);
+        if way > 0.0 {
+            style::lit_track(painter, visuals, track, round, way);
+        }
+    }
+    let high = SWITCH.y - 6.0;
+    let left = track.left() + 3.0 + way * (SWITCH.x - 6.0 - high);
+    let knob = Rect::from_min_size(pos2(left, track.top() + 3.0), vec2(high, high));
+    let round = style::round(ui.ctx(), high / 2.0);
+    let ink = if can_run {
+        style::block(painter, visuals, knob, round, Kind::Plain, Lift::of(item))
+    } else {
+        super::flat(painter, visuals, knob, round);
+        off(visuals)
+    };
+    if on {
+        icon::CHECK.paint(painter, knob, 10.0, ink);
     }
 }
 
@@ -110,13 +164,20 @@ fn option(
     } else if on {
         icon::CHECK.paint(painter, at, 12.0, ink);
     }
+    words(ui, item, at, name, can_run);
+}
+
+/// The words beside the mark `at`, and the focus ring around both.
+fn words(ui: &Ui, item: &Response, at: Rect, name: Arc<Galley>, can_run: bool) {
+    let (painter, visuals) = (ui.painter(), ui.visuals());
     let color = if can_run {
         visuals.text_color()
     } else {
         off(visuals)
     };
+    // (beside the first line)
     let line = name.size().y / name.rows.len().max(1) as f32;
-    let words = pos2(at.right() + GAP - 1.0, middle.y - line / 2.0);
+    let words = pos2(at.right() + GAP - 1.0, at.center().y - line / 2.0);
     let words = Rect::from_min_size(words, name.size());
     painter.galley(words.min, name, color);
     let around = Rect::from_min_max(at.min, pos2(words.right(), at.bottom().max(words.bottom())))

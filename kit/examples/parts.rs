@@ -1,16 +1,21 @@
 //! Every part of the kit in every state, to look at and to try: `cargo run --example parts`.
 //! Nothing in it does anything outside of its window.
 
-use egui::{Color32, Key, Modifiers, ScrollArea, Ui, vec2};
+use egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
+use egui::{
+    Align2, Color32, ColorImage, Context, FontData, FontFamily, FontId, Id, Key, Modifiers, Rect,
+    ScrollArea, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, pos2, vec2,
+};
 use workspace_kit::header::Header;
 use workspace_kit::icon::{self, Icon};
 use workspace_kit::look::{self, Look, MenuPlace, look, set_look};
 use workspace_kit::menu::{Command, Item};
 use workspace_kit::parts::{
-    Button, Check, Dialog, Field, Notices, OneOf, Progress, Slider, badge, card, heading, line,
-    spinner,
+    Button, Check, Dialog, Doing, Field, How, Notices, OneOf, Picture, Progress, Slider, Thing,
+    badge, card, heading, line, spinner,
 };
-use workspace_kit::style::Kind;
+use workspace_kit::style::{self, Kind};
+use workspace_kit::tip::Hint;
 use workspace_kit::{App, Side, eframe, egui, egui_phosphor::regular};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,6 +34,7 @@ enum View {
     Icons,
     List,
     Table,
+    Tree,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -52,8 +58,10 @@ struct Parts {
     view: View,
     sort: Sort,
     font: usize,
-    corner: usize,
+    paper: usize,
     hidden: bool,
+    starts: bool,
+    night: bool,
     thumbnails: bool,
     off: bool,
     on: bool,
@@ -65,6 +73,16 @@ struct Parts {
     asks_delete: bool,
     asks_rename: bool,
     notices: Notices<Do>,
+    /// How the things at work are shown, whether they move, and which one is chosen.
+    things: View,
+    runs: bool,
+    chosen: usize,
+    merges: bool,
+    photo: TextureHandle,
+    film: TextureHandle,
+    /// The fonts for trying, with their files. The first one is that of egui.
+    system_fonts: Vec<(String, Option<String>)>,
+    system_font: usize,
 }
 
 const ACCENTS: [(&str, Color32); 6] = [
@@ -135,7 +153,7 @@ impl Parts {
     }
 
     /// An app gets all of this from the settings of the desktop.
-    fn looks(ui: &mut Ui) {
+    fn looks(&mut self, ui: &mut Ui) {
         heading(ui, "Look");
         ui.label("Only for trying. Apps get this from the desktop.");
         ui.add_space(4.0);
@@ -158,11 +176,21 @@ impl Parts {
         ui.horizontal_wrapped(|ui| {
             let accents = ACCENTS.map(|(name, color)| (color, name));
             OneOf::new("Accent color", &mut now.accent, accents).list(ui);
+            let fonts = self.system_fonts.iter().map(|(name, _)| name.clone());
+            let fonts = fonts.enumerate();
+            if OneOf::new("Font", &mut self.system_font, fonts).list(ui) {
+                let (name, file) = &self.system_fonts[self.system_font];
+                use_font(ui.ctx(), name, file.as_deref());
+            }
         });
         let (mut is_left, mut has_bar) = (now.side == Side::Left, now.menu == MenuPlace::Bar);
-        Check::new("Window buttons on the left", &mut is_left).show(ui);
-        Check::new("Menu bar", &mut has_bar).show(ui);
-        Check::new("No animations", &mut now.is_calm).show(ui);
+        Check::new("Window buttons on the left", &mut is_left).switch(ui);
+        Check::new("Menu bar", &mut has_bar).switch(ui);
+        Check::new("No animations", &mut now.is_calm).switch(ui);
+        let mut has_blur = now.blur > 0.0;
+        if Check::new("Blur behind questions", &mut has_blur).switch(ui) {
+            now.blur = if has_blur { look::BLUR } else { 0.0 };
+        }
         let now = Look {
             side: if is_left { Side::Left } else { Side::Right },
             menu: if has_bar {
@@ -245,6 +273,11 @@ impl Parts {
             (View::List, "List"),
             (View::Table, "Table"),
         ];
+        Check::new("Show this at every start", &mut self.starts).switch(ui);
+        Check::new("Night light", &mut self.night)
+            .needs(false, "This screen can't do that")
+            .switch(ui);
+        ui.add_space(4.0);
         OneOf::new("View", &mut self.view, views).tabs(ui);
         ui.add_space(4.0);
         ui.horizontal_top(|ui| {
@@ -277,9 +310,8 @@ impl Parts {
                 OneOf::new("Font, with a search", &mut self.font, fonts).list(ui);
             });
             ui.vertical(|ui| {
-                let corners = ["Top left", "Top right", "Bottom left", "Bottom right"];
-                let corners = corners.into_iter().enumerate();
-                OneOf::new("Corner for notices", &mut self.corner, corners).list(ui);
+                let papers = ["A3", "A4", "A5", "Letter"].into_iter().enumerate();
+                OneOf::new("Paper", &mut self.paper, papers).list(ui);
             });
         });
         ui.add_space(4.0);
@@ -294,6 +326,157 @@ impl Parts {
             .unit("%")
             .needs(false, "This screen can't change its brightness")
             .show(ui);
+    }
+
+    fn tips(&mut self, ui: &mut Ui) {
+        heading(ui, "Tooltips");
+        ui.label("Rest the pointer on them, or go there with the Tab key.");
+        ui.horizontal_wrapped(|ui| {
+            let _ = Button::of(&Self::rename(), ui).show(ui);
+            let words = "Opens the folder in a new window, and leaves this one as it is";
+            let _ = Button::new("In a new window").about(words).show(ui);
+            let _ = Button::new("Empty the trash")
+                .needs(false, "The trash is already empty")
+                .show(ui);
+        });
+        ui.label("With a picture, for what is hard to explain");
+        ui.horizontal_wrapped(|ui| {
+            let _ = Button::new("Merge").hint(merging()).show(ui);
+            let _ = Button::new("Compress").hint(packing()).show(ui);
+        });
+        ui.horizontal_wrapped(|ui| {
+            Check::new("Merge folders with the same name", &mut self.merges).switch(ui);
+            merging().mark(ui);
+        });
+    }
+
+    /// What happens to a thing shows on the thing itself, in every layout.
+    fn things(&mut self, ui: &mut Ui) {
+        heading(ui, "Things at work");
+        ui.horizontal_wrapped(|ui| {
+            let views = [
+                (View::Icons, "Icons"),
+                (View::List, "List"),
+                (View::Table, "Table"),
+                (View::Tree, "Tree"),
+            ];
+            OneOf::new("Layout", &mut self.things, views).tabs(ui);
+            Check::new("Let them run", &mut self.runs).switch(ui);
+        });
+        let time = ui.input(|i| i.time) as f32;
+        // (each at its own pace, and at the end it stays for a moment)
+        let part = |seconds: f32, start: f32| match self.runs {
+            true => ((time / seconds + start).fract() * 1.15).min(1.0),
+            false => 0.45,
+        };
+        let (blue, gray) = (
+            Color32::from_rgb(0x4a, 0x90, 0xd9),
+            style::dim(ui.visuals()),
+        );
+        let file = |icon| Picture::Icon(Icon(icon), gray);
+        let photo = Picture::Image(self.photo.id(), 1.5);
+        let film = Picture::Image(self.film.id(), 16.0 / 9.0);
+        let doing = |how, words, part| Some(Doing::new(how, words, part));
+        let all = [
+            (
+                "Holiday",
+                "8 things",
+                Picture::Icon(icon::FOLDER, blue),
+                None,
+            ),
+            (
+                "Sunset.jpg",
+                "3.1 MB",
+                photo,
+                doing(How::Arrives, "Copying", Some(part(9.0, 0.0))),
+            ),
+            (
+                "Film.mkv",
+                "4.2 GB",
+                film,
+                doing(How::Packs, "Compressing", Some(part(14.0, 0.3))),
+            ),
+            (
+                "Old sunset.jpg",
+                "2.9 MB",
+                photo,
+                doing(How::Leaves, "Deleting", Some(part(7.0, 0.5))),
+            ),
+            (
+                "Budget.ods",
+                "48 KB",
+                file(regular::FILE_XLS),
+                doing(How::Arrives, "Downloading", Some(part(11.0, 0.2))),
+            ),
+            (
+                "Notes.txt",
+                "2 KB",
+                file(regular::FILE_TEXT),
+                doing(How::Leaves, "Deleting", Some(part(8.0, 0.1))),
+            ),
+            (
+                "Photos.zip",
+                "310 MB",
+                file(regular::FILE_ZIP),
+                doing(How::Unpacks, "Unpacking", Some(part(10.0, 0.6))),
+            ),
+            (
+                "Website",
+                "",
+                Picture::Icon(icon::FOLDER, blue),
+                doing(How::Arrives, "Copying", None),
+            ),
+            (
+                "Song.flac",
+                "31 MB",
+                file(regular::FILE_AUDIO),
+                doing(How::Waits, "Comes next", None),
+            ),
+            (
+                "Backup.tar",
+                "9 GB",
+                file(regular::FILE_ARCHIVE),
+                doing(How::Failed, "No room left", None),
+            ),
+        ];
+        let thing = |n: usize| {
+            let (name, details, picture, doing) = &all[n];
+            let thing = Thing::new(*picture, name).doing(doing.as_ref());
+            match self.things {
+                View::List => thing,
+                _ => thing.details(details),
+            }
+        };
+        let mut chosen = self.chosen;
+        let mut show = |ui: &mut Ui, n: usize, level: usize| {
+            let thing = thing(n).chosen(self.chosen == n).level(level);
+            let item = match self.things {
+                View::Icons => thing.tile(ui),
+                _ => thing.row(ui),
+            };
+            if item.clicked() {
+                chosen = n;
+            }
+        };
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
+            match self.things {
+                View::Icons => {
+                    ui.horizontal_wrapped(|ui| (0..all.len()).for_each(|n| show(ui, n, 0)));
+                }
+                View::List => ui.columns(2, |sides| {
+                    for n in 0..all.len() {
+                        show(&mut sides[usize::from(n >= all.len().div_ceil(2))], n, 0);
+                    }
+                }),
+                View::Table => (0..all.len()).for_each(|n| show(ui, n, 0)),
+                View::Tree => (0..all.len()).for_each(|n| show(ui, n, (1..7).contains(&n).into())),
+            }
+        });
+        self.chosen = chosen;
+        if self.runs {
+            ui.ctx().request_repaint_after_secs(0.03);
+        }
     }
 
     fn work(&mut self, ui: &mut Ui) {
@@ -405,11 +588,13 @@ impl Parts {
                 ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
                 for n in all {
                     card(ui, |ui| match n {
-                        0 => Self::looks(ui),
+                        0 => self.looks(ui),
                         1 => what = what.or(self.buttons(ui)),
                         2 => self.fields(ui),
                         3 => self.choices(ui),
                         4 => self.work(ui),
+                        5 => self.tips(ui),
+                        6 => self.things(ui),
                         _ => what = what.or(self.messages(ui)),
                     });
                     ui.add_space(GAP - 8.0);
@@ -421,15 +606,15 @@ impl Parts {
             ui.spacing_mut().item_spacing.x = GAP;
             ui.add_space(GAP);
             match count as usize {
-                1 => cards(ui, &[0, 1, 2, 3, 4, 5]),
+                1 => cards(ui, &[0, 6, 1, 5, 2, 3, 4, 7]),
                 2 => {
-                    cards(ui, &[0, 1, 2]);
-                    cards(ui, &[3, 4, 5]);
+                    cards(ui, &[0, 1, 5, 2]);
+                    cards(ui, &[6, 3, 4, 7]);
                 }
                 _ => {
-                    cards(ui, &[0, 1]);
-                    cards(ui, &[3, 5]);
-                    cards(ui, &[2, 4]);
+                    cards(ui, &[0, 1, 5]);
+                    cards(ui, &[6, 7]);
+                    cards(ui, &[3, 2, 4]);
                 }
             }
         });
@@ -455,8 +640,161 @@ impl App for Parts {
     }
 }
 
+/// What "Merge" does with two folders: both have a file B, and there is only one in the end.
+fn merging() -> Hint {
+    let words = "What is in both folders goes into one. If a file is in both, you choose which \
+                 one stays.";
+    Hint::new("Merge", words).picture(vec2(280.0, 130.0), 3.0, |ui, rect, time| {
+        let (painter, visuals) = (ui.painter(), ui.visuals());
+        let blue = Color32::from_rgb(0x4a, 0x90, 0xd9);
+        // (they wait, go together, and stay there for a while)
+        let way = ((time % 4.5 - 0.9) / 1.1).clamp(0.0, 1.0);
+        let way = way * way * (3.0 - 2.0 * way);
+        let middle = rect.center() + vec2(0.0, -14.0);
+        let side = 76.0 * (1.0 - way);
+        let low = rect.bottom() - 22.0;
+        for x in [-side, side] {
+            let slot = Rect::from_center_size(middle + vec2(x, 0.0), vec2(84.0, 84.0));
+            icon::FOLDER.paint(painter, slot, 84.0, blue);
+        }
+        let apart = [
+            ("A", -93.0, -30.0),
+            ("B", -59.0, 0.0),
+            ("B", 59.0, 0.0),
+            ("C", 93.0, 30.0),
+        ];
+        for (name, from, to) in apart {
+            let at = pos2(middle.x + from + (to - from) * way, low);
+            let page = Rect::from_center_size(at, vec2(24.0, 28.0));
+            let color = match name {
+                "B" => style::accent(visuals),
+                _ => style::mark(visuals, 0.3),
+            };
+            painter.rect_filled(page, 4.0, visuals.window_fill);
+            let line = Stroke::new(1.5, color);
+            painter.rect_stroke(page, 4.0, line, StrokeKind::Inside);
+            let font = FontId::proportional(13.0);
+            let middle = Align2::CENTER_CENTER;
+            painter.text(at, middle, name, font, visuals.text_color());
+        }
+    })
+}
+
+/// A file gets squeezed again and again.
+fn packing() -> Hint {
+    let words = "Puts the files into one archive that needs less room. Pictures and films hardly \
+                 get smaller.";
+    Hint::new("Compress", words).picture(vec2(280.0, 110.0), 2.4, |ui, rect, time| {
+        let part = ((time % 4.0) / 3.0).min(1.0);
+        let text = style::dim(ui.visuals());
+        let file = Picture::Icon(Icon(regular::FILE_TEXT), text);
+        let doing = Doing::new(How::Packs, "", part);
+        file.paint(ui, rect.shrink(16.0), Id::unique("packing"), Some(&doing));
+    })
+}
+
+/// Well-known fonts that this computer has, to try how apps look with them.
+fn system_fonts() -> Vec<(String, Option<String>)> {
+    const TRY: [&str; 12] = [
+        "Adwaita Sans",
+        "Inter",
+        "Cantarell",
+        "Noto Sans",
+        "Roboto",
+        "Source Sans 3",
+        "Open Sans",
+        "Fira Sans",
+        "IBM Plex Sans",
+        "Atkinson Hyperlegible Next",
+        "Liberation Sans",
+        "DejaVu Sans",
+    ];
+    let mut all = vec![("Ubuntu Light".into(), None)];
+    for name in TRY {
+        let found = std::process::Command::new("fc-match")
+            .args([&format!("{name}:style=Regular"), "-f", "%{family}|%{file}"])
+            .output();
+        let found = found.map(|found| String::from_utf8_lossy(&found.stdout).into_owned());
+        // (it names another font if it doesn't have that one)
+        if let Some((family, file)) = found.unwrap_or_default().split_once('|')
+            && family.split(',').any(|family| family == name)
+        {
+            all.push((name.into(), Some(file.into())));
+        }
+    }
+    all
+}
+
+fn use_font(ctx: &Context, name: &str, file: Option<&str>) {
+    // (the font of the icons stays)
+    let mut fonts = ctx.fonts(|fonts| fonts.definitions().clone());
+    let own = "trying";
+    fonts.font_data.remove(own);
+    for family in fonts.families.values_mut() {
+        family.retain(|font| font != own);
+    }
+    ctx.set_fonts(fonts);
+    let Some(file) = file else { return };
+    match std::fs::read(file) {
+        Ok(data) => ctx.add_font(FontInsert {
+            name: own.into(),
+            data: FontData::from_owned(data),
+            families: vec![InsertFontFamily {
+                family: FontFamily::Proportional,
+                priority: FontPriority::Highest,
+            }],
+        }),
+        Err(error) => eprintln!("{name} can't be read: {error}"),
+    }
+}
+
+/// A picture with the sun over the sea, and one of a film at night.
+fn picture(ctx: &Context, name: &str, size: [usize; 2], is_night: bool) -> TextureHandle {
+    let rgb = Color32::from_rgb;
+    let [high, low, water, sun] = match is_night {
+        true => [
+            rgb(12, 16, 44),
+            rgb(60, 50, 110),
+            rgb(20, 24, 60),
+            rgb(240, 240, 220),
+        ],
+        false => [
+            rgb(60, 70, 150),
+            rgb(255, 150, 80),
+            rgb(40, 60, 120),
+            rgb(255, 235, 150),
+        ],
+    };
+    let [width, height] = size.map(|side| side as f32);
+    let pixel = |n: usize| {
+        let (x, y) = ((n % size[0]) as f32 / width, (n / size[0]) as f32 / height);
+        let far = vec2((x - 0.62) * width / height, y - 0.42).length();
+        let hill = 0.66 - 0.16 * (x * 5.0).sin().max(0.0);
+        match y {
+            _ if far < 0.13 && y < 0.66 => sun,
+            y if y > 0.66 => {
+                let light = 0.5 * (1.0 - ((x - 0.62) * 7.0).abs()).max(0.0);
+                let wave = ((y * 90.0).sin() * 0.5 + 0.5) * light;
+                water.lerp_to_gamma(sun, wave)
+            }
+            y if y > hill => water.lerp_to_gamma(Color32::BLACK, 0.45),
+            y => high.lerp_to_gamma(low, y / 0.66),
+        }
+    };
+    let pixels = (0..size[0] * size[1]).map(pixel).collect();
+    ctx.load_texture(name, ColorImage::new(size, pixels), TextureOptions::LINEAR)
+}
+
 fn main() -> eframe::Result {
-    let parts = Parts {
+    let parts = |ctx: &Context| Parts {
+        things: View::Icons,
+        runs: true,
+        chosen: 0,
+        merges: true,
+        photo: picture(ctx, "photo", [144, 96], false),
+        film: picture(ctx, "film", [160, 90], true),
+        system_fonts: system_fonts(),
+        system_font: 0,
         texts: Texts {
             folder: "Invoices".into(),
             password: "correct horse".into(),
@@ -466,8 +804,10 @@ fn main() -> eframe::Result {
         view: View::List,
         sort: Sort::Name,
         font: 0,
-        corner: 3,
+        paper: 1,
         hidden: false,
+        starts: true,
+        night: false,
         thumbnails: true,
         off: false,
         on: true,
@@ -486,5 +826,5 @@ fn main() -> eframe::Result {
         [width, height] => vec2(width, height),
         _ => vec2(1280.0, 860.0),
     };
-    workspace_kit::run("workspace-kit-parts", "Parts of the kit", size, |_| parts)
+    workspace_kit::run("workspace-kit-parts", "Parts of the kit", size, parts)
 }

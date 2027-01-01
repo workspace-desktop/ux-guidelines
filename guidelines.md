@@ -52,6 +52,8 @@ People find a control by its place before they read its icon. Tabs come and go, 
 
 **H6. Every control in the bar has a tooltip with its name and its shortcut. It also appears when the control gets the keyboard focus.** That explains the icons and teaches the shortcuts. A dimmed control says there what is missing, such as "Choose a file first".
 
+**H21. A tooltip gets a picture if words alone would need more than a line.** What "Merge" does with two folders is easy to see and hard to read. The picture can move, for a few seconds and then again from the start. Without animations, it shows the moment that explains the most. The words say all of it too, for people who can't see the picture. In the window, a question mark beside such a control shows the same tooltip, also after a click.
+
 **H20. People can place buttons of their own in the second row and in the bottom bar.** Everybody uses other commands all day, and a button is faster than a menu.
 
 - Every command of the main menu can be a button, unless it has a fixed place in the window already. A button has an icon and a word, or only a word if the command has no icon.
@@ -252,7 +254,7 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **F8. A page of settings uses the width of the window.** Groups are side by side if there is room. A control is right next to its name. If the name is at the left edge and the switch at the right one, people lose the line on the way.
 
-**F9. Settings use the controls of a desktop:** a checkbox for on and off, radio buttons for a few choices, a list for many. All choices of a radio group are visible without a click. The words next to a checkbox can be clicked too.
+**F9. Settings use the controls of a desktop:** a switch for on and off, radio buttons for a few choices, a list for many. A checkbox is for what only counts later, such as in a form, and for several things in a list. A switch says with the side of its knob and with a check mark that it is on, not only with its color. All choices of a radio group are visible without a click. The words next to a switch or a checkbox can be clicked too.
 
 ## Keyboard
 
@@ -304,7 +306,7 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **C2. A control keeps its corner radius in every state.** This is the rule in Workspace today, and changing corners look restless. A chosen control gets a filled surface with an outline all around, or a check mark. It gets no colored line at one edge, because that looks bad on round corners.
 
-**C3. Text has a contrast of 4.5:1. Large text, icons and edges that people need to recognize a control have 3:1.** Less is hard to read in a bright room. This goes for every bundled theme. Dimmed controls have at least 3:1, so people can still read them.
+**C3. Text has a contrast of 7:1, also the less important kind. On a button, on a chosen thing and on a dimmed control, 4.5:1 is enough.** Light gray on dark gray looks calm in a screenshot and is hard to read in a bright room. Large text, icons and the edges of fields, checkboxes, radio buttons and switches have 3:1. Buttons may have softer edges, because their label shows where they are. This goes for every bundled theme.
 
 **C4. Every control tells screen readers its name, its role and its state, such as "selected".** A tooltip doesn't count. If the control shows a word, the name starts with that word, because people who speak commands say what they see.
 
@@ -316,11 +318,13 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **C8. The accent color shows what is chosen, what is on and what has the keyboard.** It comes from the settings of the desktop and is the same in all apps. Nothing else in the frame of a window uses it, so it keeps its meaning. Folders may have it too. If it has less than 3:1 against its background, the app makes it stronger until it has.
 
-**C9. People choose between round, slightly round and square corners.** One setting of the desktop is for all windows and everything in them. Round is the default. The outline of a window follows its corners without a gap.
+**C9. People choose between round, slightly round and square corners.** One setting of the desktop is for all windows and everything in them. It also counts for menus and bars, and a theme can't change it. Round is the default. The outline of a window follows its corners without a gap.
 
-**C10. Surfaces aren't flat.** Bars, buttons and menus have a soft light from above and a fine edge. That shows what lies on top of what, and what can be pressed.
+**C10. Surfaces aren't flat.** Bars, buttons and menus have a soft light from above and a fine edge. That shows what lies on top of what, and what can be pressed. The light follows the round corners and gets weaker there, as it would on a real edge. A theme can be flat on purpose, but the default theme never is.
 
 **C11. A sidebar may be frosted: what is behind the window shows through it, blurred.** The content of the window is never see-through, because people read there. The sidebar has so much of its own color that C3 is met over white, over black and over anything in between. If the desktop can't blur, or the person has turned it off, the sidebar is solid and nothing else changes. The desktop does the blurring, so an app never gets a picture of other windows. Whether header bars may be frosted too is open, see point 22 in [decisions.md](decisions.md).
+
+**C12. What lies in front of the window may be frosted too, such as a question or a notice.** It shows the content behind it, blurred. People see that it is a layer of its own, and that their work is still there. C3 is met over anything that can be behind it. It is solid if the person has turned blur off or wants a higher contrast, and while the desktop says that the computer is too slow for it. No setting for blur is shared by all desktops. Workspace tells apps whether it blurs, and other desktops can say it with [ext-background-effect-v1](https://wayland.app/protocols/ext-background-effect-v1).
 
 ## Questions, errors and undo
 
@@ -342,6 +346,20 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 - The window behind it isn't dimmed. People can still scroll, switch tabs and copy text there.
 - It stays in front of its window and stays open when people click behind it.
 - A question stays about the thing it was opened for, also if people choose something else meanwhile. Only a change that would make the question wrong is locked, such as renaming the file it asks about.
+
+**Q8. A notice appears where the person is looking.** It slides in from the upper edge if the pointer is in the upper half of the window, and from the lower edge otherwise. People who use the keyboard get it near what has the focus. Somebody who works at the top of a large window doesn't see what happens at the bottom.
+
+- It is never below the pointer, so nobody clicks it by accident.
+- Once it is there, it stays in its place, also when the pointer moves or another notice goes.
+- It lies over the content and below the header bar.
+
+**Q9. Work on a thing shows on the thing itself.** A spinner in a corner isn't enough. On a large screen, people look at their file, see nothing, and think that it doesn't work.
+
+- The picture of the thing changes: a file that is being written builds up piece by piece, a deleted one gets crumpled, and a compressed one gets squeezed. One that waits for its turn or has failed is faint, with a small icon.
+- Words say it too, such as "Compressing, 40%". They are where the details of the thing are otherwise, so nothing moves. A thin bar shows how far it is from a distance.
+- This works in every layout that the app has: icons, lists, tables and trees. In a closed folder, the folder shows it.
+- It starts after one second at the latest, as in Q6. Without animations, the picture shows how far it is and holds still.
+- If all things are out of view, the bottom bar says it as well. (B1)
 
 ### Permission questions
 
@@ -434,3 +452,6 @@ Some apps draw no header bar of their own. The plain bar that Workspace draws fo
 11. Find each new command in the main menu and with the search for the whole app.
 12. Open a dialog. Can you move it away, and scroll and read what is behind it?
 13. For a permission question, press Enter and click quickly while it opens. Nothing may happen.
+14. Copy, compress and delete a large file in each layout. Do you see it on the file itself, without looking anywhere else?
+15. Make something happen with the pointer at the top of the window, and again at the bottom. Does the notice appear close to it?
+16. Turn blur off on the desktop. Is everything solid and as easy to read as before?

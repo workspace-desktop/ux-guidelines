@@ -128,7 +128,7 @@ impl<'a, C> Dialog<'a, C> {
             keep(ctx, front(), id);
             // (a notice that came later doesn't cover it)
             let top = ctx.memory(|memory| memory.areas().top_layer_id(Order::Middle));
-            if top == Some(super::notice::layer()) {
+            if top.is_some_and(|top| super::notice::is_notice(ctx, top)) {
                 ctx.move_to_top(layer);
             }
         }

@@ -212,6 +212,12 @@ Blur alone doesn't make text easy to read. With the colors of the kit, this much
 
 **Recommendation:** Frost the sidebar and leave the header bar solid. The sidebar is a large, calm surface with few words. The header bar has the title and all the buttons, and it is how people tell the window in front from the others. A frosted sidebar has no dimmed text, so 70% is enough and the blur can still be seen.
 
+## 23. Which font do apps use?
+
+The kit has the font that comes with egui, Ubuntu Light. Silas doesn't like it, and it is thin, which makes small text harder to read. The list "Font" on the page `cargo run --example parts` tries the well-known fonts that the computer has.
+
+I recommend Adwaita Sans. It is a little wider and stronger, it is made for screens, and GNOME uses it already. Its license, the SIL Open Font License, allows apps to bring it along. Nothing has changed yet.
+
 ## Where I would push back
 
 **A full header bar still needs a free spot.** I first wrote that nobody can grab a window whose bar is full. That was wrong, because pulling on a button works. I would still keep the 48 px from H9. Pulling on a button is one of those things people can't see, and tabs only move themselves.

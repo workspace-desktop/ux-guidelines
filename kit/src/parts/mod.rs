@@ -12,6 +12,7 @@ mod dialog;
 mod field;
 mod notice;
 mod slider;
+mod thing;
 mod work;
 
 pub use button::Button;
@@ -21,6 +22,7 @@ pub use dialog::Dialog;
 pub use field::Field;
 pub use notice::Notices;
 pub use slider::Slider;
+pub use thing::{Doing, How, Picture, Thing};
 pub use work::{Progress, spinner};
 
 use crate::style;

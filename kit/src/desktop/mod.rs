@@ -7,6 +7,7 @@
 // From Filespace (https://github.com/workspace-desktop/filespace, commit 62f173e), Apache-2.0.
 // Changed for this crate.
 
+pub mod effects;
 mod wayland;
 mod x11;
 
