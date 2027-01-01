@@ -505,9 +505,7 @@ impl Strip {
         let (painter, visuals) = (ui.painter(), ui.visuals());
         let round = style::round(ui.ctx(), 8.0);
         if is_open {
-            // (the brightest one, which is the one with the least gray on paper)
-            let part = if visuals.dark_mode { 0.3 } else { 0.02 };
-            style::tab(painter, visuals, shape, round, part);
+            style::chosen(painter, visuals, shape, round);
         } else if is_lit {
             painter.add(raised(painter, visuals, shape, round, 0.12));
             painter.rect_stroke(shape, round, style::rim(visuals), StrokeKind::Inside);

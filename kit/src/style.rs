@@ -114,13 +114,28 @@ fn weak_enough(accent: Color32, visuals: &Visuals, backs: &[Color32]) -> Color32
     steps.into_iter().find(is_good).unwrap_or_default()
 }
 
-/// The background and the outline of something that is chosen. (C2)
+/// Something that is chosen is a piece of glass with an outline in the accent color, in a list as well
+/// as in the sidebar and in the row of tabs. (C2) Light falls on it from above, and its color gathers
+/// at the bottom.
 pub fn chosen(painter: &Painter, visuals: &Visuals, rect: Rect, radius: impl Into<CornerRadius>) {
-    let (radius, color) = (radius.into(), accent(visuals));
-    let fill = behind_text(color, visuals);
-    painter.add(fading(painter, rect, radius, fill, !visuals.dark_mode));
+    let (round, color) = (radius.into(), accent(visuals));
+    let tint = behind_text(color, visuals);
+    // (dark glass is a little darker than what is behind it, so that its text can be read over a
+    // bright window: C3)
+    let (base, light, top, bottom) = match visuals.dark_mode {
+        true => (Color32::from_black_alpha(90), 36, 80, 80),
+        false => (tint.gamma_multiply(0.3), 220, 255, 26),
+    };
+    painter.rect_filled(rect, round, base);
+    painter.add(fading(painter, rect, round, tint, true));
+    let light = Color32::from_white_alpha(light);
+    painter.add(fading(painter, rect, round, light, false));
     let line = Stroke::new(1.5, color);
-    painter.rect_stroke(rect, radius, line, StrokeKind::Inside);
+    painter.rect_stroke(rect, round, line, StrokeKind::Inside);
+    // (inside of the outline)
+    let inner = rect.shrink(0.5);
+    painter.add(lip(inner, round, Color32::from_white_alpha(top), true));
+    painter.add(lip(inner, round, Color32::from_black_alpha(bottom), false));
 }
 
 /// The window has the first color at the top. Towards the bottom, it gets closer to the second.
@@ -399,20 +414,6 @@ pub(crate) fn knob(
     painter.add(lip(rect, round, Color32::from_white_alpha(light), true));
     let dark = if visuals.dark_mode { 70 } else { 14 };
     painter.add(lip(rect, round, Color32::from_black_alpha(dark), false));
-}
-
-/// The open tab is of the same glass as the window buttons beside it, and has the outline of everything
-/// that is chosen. (C2)
-pub(crate) fn tab(
-    painter: &Painter,
-    visuals: &Visuals,
-    rect: Rect,
-    round: CornerRadius,
-    part: f32,
-) {
-    knob(painter, visuals, rect, round, part);
-    let line = Stroke::new(1.5, accent(visuals));
-    painter.rect_stroke(rect, round, line, StrokeKind::Inside);
 }
 
 /// How strong the edge of a field is.
