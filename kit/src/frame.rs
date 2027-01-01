@@ -6,7 +6,7 @@
 // crate.
 
 use crate::icon::{self, Icon};
-use crate::look::{cut, look};
+use crate::look::{cut, has_gap, look};
 use crate::menu::{self, Command, Item};
 use crate::style::{self, mark, ring};
 use crate::tip::Tip;
@@ -28,7 +28,7 @@ pub enum Side {
 /// How wide each window button is.
 pub(crate) const CONTROL: f32 = 34.0;
 /// Within this distance, the edge of the window resizes it. (S9)
-const EDGE: f32 = 8.0;
+pub(crate) const EDGE: f32 = 8.0;
 /// At the top, the buttons of the header bar need some of that.
 const TOP_EDGE: f32 = 6.0;
 /// So far from a corner, an edge resizes in both directions.
@@ -43,6 +43,18 @@ pub(crate) fn fills_screen(ctx: &Context) -> bool {
     is_maximized(ctx) || ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))
 }
 
+/// Whether its corners and its outline can be seen. Workspace can leave a gap around a maximized
+/// window.
+fn has_outline(ctx: &Context) -> bool {
+    // (it can also put a window on the full screen without telling the app, which is then maximized)
+    let touches = ctx.input(|i| {
+        let (window, screen) = (i.content_rect().size(), i.viewport().monitor_size);
+        i.viewport().fullscreen.unwrap_or(false)
+            || screen.is_some_and(|screen| window.x > screen.x - 1.0 || window.y > screen.y - 1.0)
+    });
+    !fills_screen(ctx) || has_gap(ctx) && !touches
+}
+
 fn is_see_through() -> Id {
     Id::unique("kit-is-see-through")
 }
@@ -54,7 +66,7 @@ pub(crate) fn set_see_through(ctx: &Context, is_it: bool) {
 
 /// The radius of the corners of the window, as they are seen.
 pub(crate) fn corner(ctx: &Context) -> f32 {
-    if fills_screen(ctx) {
+    if !has_outline(ctx) {
         return 0.0;
     }
     let own = match ctx.data(|d| d.get_temp(is_see_through())) {
@@ -118,7 +130,7 @@ pub(crate) fn grab_area(item: &Response) {
 /// The outline of the window, and its edges, which resize it. Comes last, as it is above all else.
 pub(crate) fn edges(ui: &mut Ui) {
     let ctx = ui.ctx().clone();
-    if fills_screen(&ctx) {
+    if !has_outline(&ctx) {
         return;
     }
     let window = ctx.content_rect();
@@ -128,6 +140,9 @@ pub(crate) fn edges(ui: &mut Ui) {
     let outline = egui::Stroke::new(width, mark(ui.visuals(), part));
     ui.painter()
         .rect_stroke(window, corner(&ctx), outline, StrokeKind::Inside);
+    if fills_screen(&ctx) {
+        return;
+    }
     let (e, c) = (EDGE, CORNER);
     let (l, t, r, b) = (window.left(), window.top(), window.right(), window.bottom());
     // (each corner is two strips, so that it covers nothing in the window)
@@ -271,5 +286,39 @@ pub(crate) fn window_menu(bar: &Response, items: &[Response]) {
         Some(Do::Maximize) => toggle_maximized(ctx),
         Some(Do::Close) => ctx.send_viewport_cmd(ViewportCommand::Close),
         Some(Do::Nothing) | None => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::look::test_gap;
+
+    #[test]
+    fn a_maximized_window_is_only_round_if_there_is_a_gap_around_it() {
+        for (gap, maximized, fullscreen, window, is_round) in [
+            (false, false, false, 800.0, true),
+            (false, true, false, 984.0, false),
+            (true, true, false, 984.0, true),
+            (true, false, true, 1000.0, false),
+            // on the full screen, and only Workspace knows
+            (true, true, false, 1000.0, false),
+        ] {
+            let ctx = Context::default();
+            style::install(&ctx);
+            set_see_through(&ctx, true);
+            test_gap(&ctx, gap);
+            let mut raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(window, window))),
+                ..Default::default()
+            };
+            let info = raw.viewports.entry(egui::ViewportId::ROOT).or_default();
+            info.maximized = Some(maximized);
+            info.fullscreen = Some(fullscreen);
+            info.monitor_size = Some(vec2(1000.0, 1000.0));
+            ctx.run_ui(raw, |_| {}).textures_delta.clear();
+            let what = (gap, maximized, fullscreen, window);
+            assert_eq!(corner(&ctx) > 0.0, is_round, "{what:?}");
+        }
     }
 }

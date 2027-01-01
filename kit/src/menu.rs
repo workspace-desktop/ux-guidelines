@@ -13,9 +13,9 @@ use crate::style::{self, accent, dim, mark, off, raised, ring};
 use crate::tip::Tip;
 use egui::containers::menu::{MenuState, SubMenu};
 use egui::{
-    Align2, Context, Event, FontId, Frame, Id, Key, KeyboardShortcut, LayerId, Margin, Modifiers,
-    Order, Popup, PopupCloseBehavior, Rect, RectAlign, Response, Role, ScrollArea, Sense,
-    SetOpenCommand, StrokeKind, Style, TextStyle, Ui, Vec2, Widget, WidgetInfo, pos2, vec2,
+    Align2, Color32, Context, Event, FontId, Frame, Id, Key, KeyboardShortcut, LayerId, Margin,
+    Modifiers, Order, Popup, PopupCloseBehavior, Rect, RectAlign, Response, Role, ScrollArea,
+    Sense, SetOpenCommand, StrokeKind, Style, TextStyle, Ui, Vec2, Widget, WidgetInfo, pos2, vec2,
 };
 
 const MARGIN: i8 = 6;
@@ -24,6 +24,8 @@ const ROW: f32 = 32.0;
 const ICON: f32 = 18.0;
 /// Between a name and its shortcut.
 const BETWEEN: f32 = 28.0;
+/// At both ends of the menu bar.
+const BAR_MARGIN: f32 = 6.0;
 
 /// Something that the app can do. `C` is what the app calls it.
 #[derive(Clone, Debug)]
@@ -129,8 +131,13 @@ impl<C> From<Command<C>> for Item<C> {
     }
 }
 
-/// The command whose keys were pressed, if the app can do it now.
-pub(crate) fn shortcuts<C: Clone>(ctx: &Context, items: &[Item<C>]) -> Option<C> {
+/// The command whose keys were pressed, if the app can do it now. `buttons` are those of the header
+/// bar, which show their keys too.
+pub(crate) fn shortcuts<'a, C: Clone + 'a>(
+    ctx: &Context,
+    items: &'a [Item<C>],
+    buttons: impl IntoIterator<Item = &'a Command<C>>,
+) -> Option<C> {
     // (a menu has the keyboard for itself)
     if Popup::is_any_open(ctx) {
         return None;
@@ -150,6 +157,7 @@ pub(crate) fn shortcuts<C: Clone>(ctx: &Context, items: &[Item<C>]) -> Option<C>
     }
     let mut commands = Vec::new();
     all(items, &mut commands);
+    commands.extend(buttons);
     // (egui also takes Ctrl+Shift+N for Ctrl+N, so the one with more keys comes first)
     let keys = |command: &&Command<C>| {
         let held = command.shortcut.map(|keys| keys.modifiers);
@@ -257,47 +265,86 @@ pub fn button<C: Clone>(button: &Response, to_left: bool, items: &[Item<C>]) -> 
     chosen
 }
 
-/// The main menu as a row in the window, with a button for each group. (M9)
-pub(crate) fn bar<C: Clone>(ui: &mut Ui, items: &[Item<C>]) -> Option<C> {
+/// A group of the menu bar: its name, how wide its button is, and what is in it.
+pub(crate) struct Group<C> {
+    name: String,
+    width: f32,
+    items: Vec<Item<C>>,
+}
+
+/// The groups that have room in a menu bar of this width, and the others. The three dots in the
+/// header bar have those. (M11)
+pub(crate) fn groups<C: Clone>(
+    ui: &Ui,
+    items: &[Item<C>],
+    width: f32,
+) -> (Vec<Group<C>>, Vec<Item<C>>) {
+    let font = TextStyle::Button.resolve(ui.style());
+    let measure = |name: &str| {
+        let text = (ui.painter()).layout_no_wrap(name.into(), font.clone(), Color32::WHITE);
+        text.size().x + 2.0 * PADDING
+    };
     // What isn't in a group is together in one of its own.
     let is_group = |item: &&Item<C>| matches!(item, Item::Menu(..));
     let loose: Vec<Item<C>> = items.iter().filter(|i| !is_group(i)).cloned().collect();
-    let groups = items.iter().filter_map(|item| match item {
-        Item::Menu(_, name, items) => Some((name.as_str(), items.as_slice())),
-        _ => None,
-    });
-    let loose = (!loose.is_empty()).then_some(("Menu", loose.as_slice()));
+    let loose = (!loose.is_empty()).then(|| Item::Menu(icon::MENU, "Menu".into(), loose));
+    let (mut shown, mut rest) = (Vec::new(), Vec::new());
+    let mut room = width - 2.0 * BAR_MARGIN;
+    for item in loose.iter().chain(items.iter().filter(is_group)) {
+        let Item::Menu(_, name, items) = item else {
+            continue;
+        };
+        let width = measure(name);
+        room -= width;
+        // (once one of them is gone, the smaller ones after it go too, so that the order stays)
+        if room < 0.0 || !rest.is_empty() {
+            rest.push(item.clone());
+        } else {
+            shown.push(Group {
+                name: name.clone(),
+                width,
+                items: items.clone(),
+            });
+        }
+    }
+    (shown, rest)
+}
+
+/// The main menu as a row in the window, with a button for each group. (M9)
+pub(crate) fn bar<C: Clone>(ui: &mut Ui, groups: &[Group<C>]) -> Option<C> {
     let row = ui.max_rect();
     let font = TextStyle::Button.resolve(ui.style());
-    let mut x = row.left() + 6.0;
+    let mut x = row.left() + BAR_MARGIN;
     let mut buttons = Vec::new();
-    for (name, items) in loose.into_iter().chain(groups) {
-        let color = ui.visuals().text_color();
-        let text = ui
-            .painter()
-            .layout_no_wrap(name.into(), font.clone(), color);
-        let size = vec2(text.size().x + 2.0 * PADDING, row.height());
-        let place = Rect::from_min_size(pos2(x, row.top()), size);
-        x += size.x;
-        let button = ui.interact(place, Id::unique(("kit-menu-bar", name)), Sense::click());
-        button.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-        buttons.push((button, text, items));
+    for group in groups {
+        let place = Rect::from_min_size(pos2(x, row.top()), vec2(group.width, row.height()));
+        x += group.width;
+        let id = Id::unique(("kit-menu-bar", &group.name));
+        let button = ui.interact(place, id, Sense::click());
+        button.widget_info(|| WidgetInfo::labeled(Role::Button, true, &group.name));
+        buttons.push((button, group));
     }
     let is_open = |button: &Response| {
         let id = Popup::default_response_id(button);
         Popup::is_id_open(&button.ctx, id)
     };
-    // With one of them open, the pointer only has to go to another one.
-    let pointed = buttons.iter().find(|(button, ..)| button.hovered());
-    if let Some((pointed, ..)) = pointed
+    // With one of them open, the pointer only has to go to another one. A pointer that only rests
+    // there does nothing, or the keyboard couldn't open any other.
+    let moves = ui.input(|i| {
+        let moved = |event: &Event| matches!(event, Event::PointerMoved(_));
+        i.events.iter().any(moved) && !i.pointer.any_down()
+    });
+    let pointed = buttons.iter().find(|(button, _)| button.hovered());
+    if let Some((pointed, _)) = pointed
+        && moves
         && !is_open(pointed)
         && !pointed.clicked()
-        && buttons.iter().any(|(button, ..)| is_open(button))
+        && buttons.iter().any(|(button, _)| is_open(button))
     {
         Popup::open_id(ui.ctx(), Popup::default_response_id(pointed));
     }
     let mut chosen = None;
-    for (at, text, items) in buttons {
+    for (at, group) in buttons {
         let (painter, visuals) = (ui.painter(), ui.visuals());
         let (shape, radius) = (at.rect.shrink2(vec2(0.0, 2.0)), style::round(ui.ctx(), 6.0));
         if at.hovered() || is_open(&at) {
@@ -307,9 +354,15 @@ pub(crate) fn bar<C: Clone>(ui: &mut Ui, items: &[Item<C>]) -> Option<C> {
         if at.has_focus() {
             painter.rect_stroke(shape, radius, ring(visuals), StrokeKind::Inside);
         }
-        let place = Align2::CENTER_CENTER.anchor_size(shape.center(), text.size());
-        painter.galley(place.min, text, visuals.text_color());
-        chosen = chosen.or(button(&at, false, items));
+        let (middle, color) = (shape.center(), visuals.text_color());
+        painter.text(
+            middle,
+            Align2::CENTER_CENTER,
+            &group.name,
+            font.clone(),
+            color,
+        );
+        chosen = chosen.or(button(&at, false, &group.items));
     }
     chosen
 }
@@ -397,19 +450,24 @@ fn show(popup: Popup<'_>, opener: Option<Id>, side: Side, gap: f32, add: impl Fn
             .style(style)
             // (a click on a dimmed entry or a line does nothing)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| contents(ui, add))?;
+            .show(|ui| contents(ui, add));
         // The focus goes back to where it was. (K7) egui forgets it with Escape, so what counts is
-        // whether anything had it in the frame before.
+        // what had it in the frame before.
         let had_focus = id.with("had focus");
-        if !shown.response.should_close() {
-            let has_focus = ctx.memory(|memory| memory.focused().is_some());
-            ctx.data_mut(|d| d.insert_temp(had_focus, has_focus));
-        } else if ctx.data_mut(|d| d.remove_temp(had_focus)) == Some(true)
+        let focused = ctx.memory(|memory| memory.focused());
+        let stays = shown
+            .as_ref()
+            .is_some_and(|shown| !shown.response.should_close());
+        if stays {
+            ctx.data_mut(|d| d.insert_temp(had_focus, focused));
+        } else if let Some(Some(had)) = ctx.data_mut(|d| d.remove_temp::<Option<Id>>(had_focus))
             && let Some(opener) = opener
+            // (the desktop can close a menu too, and then something else may have it already)
+            && (shown.is_some() || focused.is_none_or(|now| now == had) && !Popup::is_any_open(&ctx))
         {
             ctx.memory_mut(|memory| memory.request_focus(opener));
         }
-        Some(shown.inner)
+        Some(shown?.inner)
     };
     // (where the pointer was is only known now)
     let place = |size| {
@@ -469,7 +527,11 @@ impl Row {
             MenuState::from_ui(ui, |state, _| state.open_item = None);
             response.request_focus();
             ui.data_mut(|d| d.insert_temp(rests, true));
-        } else if ui.input(|i| !i.events.is_empty()) {
+        } else if ui.input(|i| {
+            // (Escape is let go of in a later frame)
+            let is_new = |event: &Event| !matches!(event, Event::Key { pressed: false, .. });
+            i.events.iter().any(is_new)
+        }) {
             ui.data_mut(|d| d.remove::<bool>(rests));
         }
         if ui.data(|d| d.get_temp::<bool>(rests)).is_some() {
@@ -485,17 +547,14 @@ impl Row {
 
     fn paint(self, ui: &mut Ui, has_menu: bool) -> Response {
         let visuals = ui.visuals().clone();
-        let (color, weak) = match self.can_run {
-            true => (visuals.text_color(), dim(&visuals)),
-            false => (off(&visuals), off(&visuals)),
-        };
         let font = TextStyle::Button.resolve(ui.style());
         let painter = ui.painter().clone();
         let text = |text: &str, font: &FontId, color| {
             painter.layout_no_wrap(text.to_owned(), font.clone(), color)
         };
-        let name = text(&self.name, &font, color);
-        let trailing = text(&self.trailing, &font, weak);
+        // (the color is only known after the pointer is)
+        let name = text(&self.name, &font, Color32::PLACEHOLDER);
+        let trailing = text(&self.trailing, &font, Color32::PLACEHOLDER);
         let has_trailing = has_menu || !self.trailing.is_empty();
         let end = if has_menu { ICON } else { trailing.size().x };
         let least =
@@ -519,7 +578,14 @@ impl Row {
         let id = SubMenu::id_from_widget_id(item.id);
         let is_open = has_menu && MenuState::from_ui(ui, |state, _| state.open_item == Some(id));
         let radius = style::round(ui.ctx(), 7.0);
-        if (item.hovered() || item.has_focus()) && self.can_run || is_open {
+        let is_lit = (item.hovered() || item.has_focus()) && self.can_run || is_open;
+        // On the brighter back of a lit row, only the color of the text can be read well. (C3)
+        let (color, weak, on_color) = match (self.can_run, is_lit) {
+            (true, true) => [visuals.text_color(); 3].into(),
+            (true, false) => (visuals.text_color(), dim(&visuals), accent(&visuals)),
+            (false, _) => [off(&visuals); 3].into(),
+        };
+        if is_lit {
             let part = if item.is_pointer_button_down_on() {
                 0.24
             } else {
@@ -540,8 +606,7 @@ impl Row {
             false => (icon::ON, icon::OFF),
         };
         let (icon, paint) = match self.checked {
-            Some(true) if self.can_run => (Some(on), accent(&visuals)),
-            Some(true) => (Some(on), color),
+            Some(true) => (Some(on), on_color),
             Some(false) => (Some(off), weak),
             None => (self.icon, color),
         };
@@ -616,7 +681,7 @@ mod tests {
                     true => field.request_focus(),
                     false => field.surrender_focus(),
                 }
-                found = shortcuts(ui.ctx(), &items);
+                found = shortcuts(ui.ctx(), &items, []);
             });
             output.textures_delta.clear();
             found
@@ -645,7 +710,7 @@ mod tests {
                 ..Default::default()
             };
             let mut found = None;
-            let mut output = ctx.run_ui(input, |ui| found = shortcuts(ui.ctx(), &items));
+            let mut output = ctx.run_ui(input, |ui| found = shortcuts(ui.ctx(), &items, []));
             output.textures_delta.clear();
             found
         };

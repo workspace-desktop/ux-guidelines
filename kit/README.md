@@ -64,7 +64,7 @@ Use the `egui` and `eframe` that the kit passes on, so that the versions match. 
 | `header`: back, forward, title, actions, main menu and window buttons. What doesn't fit moves to the main menu | H3 to H8, H14, H15, without the parts that are missing below |
 | The bar moves the window, also by its title and its buttons. A double click maximizes, a right click opens the window menu | H9, H10, H12 and most of H11 |
 | `bottom`: the filter, the information and the buttons that jump to the top and to the bottom | B1, B2, L4, most of K4 and B4 |
-| `look`: light or dark, the accent color, the corners, the side of the window buttons and less motion. They come from the desktop and change at once | C5, C8, C9, H18 |
+| `look`: light or dark, the accent color, the corners, the side of the window buttons and less motion. They come from the desktop and change at once. Only new corners wait until the window gets the focus | C5, C8, C9, H18 |
 | The main menu as a button or as a menu bar in the window | M9, M11 |
 | The edge of the window resizes it, and the outline follows the corners | S9, C7 |
 | `style`: soft light on bars, buttons and menus | C10 |

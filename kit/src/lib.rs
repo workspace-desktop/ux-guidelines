@@ -100,7 +100,7 @@ impl<A: App> eframe::App for Shell<A> {
     }
 
     fn raw_input_hook(&mut self, ctx: &Context, raw: &mut RawInput) {
-        self.follower.follow(ctx);
+        self.follower.follow(ctx, raw);
         outside::inject(ctx, raw);
         frame::release_after_grab(ctx, raw);
     }

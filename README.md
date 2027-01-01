@@ -20,4 +20,4 @@ Write in your own words and link to the source. Don't copy text or pictures from
 
 ## License
 
-The code in [kit](kit) is under [Apache 2.0](kit/LICENSE). Everything else is under [CC BY 4.0](LICENSE). You may use, share and change it, also in a product you sell. Name "Workspace UX guidelines" as the source, link to this repository and to the license, and say if you changed something.
+Everything in [kit](kit) is under [Apache 2.0](kit/LICENSE). The rest is under [CC BY 4.0](LICENSE). You may use, share and change it, also in a product you sell. Name "Workspace UX guidelines" as the source, link to this repository and to the license, and say if you changed something.

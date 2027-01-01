@@ -4,9 +4,10 @@
 
 use crate::look::{Look, ROUND, look};
 use egui::epaint::RectShape;
+use egui::style::ScrollAnimation;
 use egui::{
-    Color32, ColorImage, Context, CornerRadius, Id, Painter, Rect, Shape, Stroke, StrokeKind,
-    TextureHandle, TextureOptions, Theme, Visuals, pos2, vec2,
+    Color32, ColorImage, Context, CornerRadius, Id, Painter, Rangef, Rect, Shape, Stroke,
+    StrokeKind, TextureHandle, TextureOptions, Theme, Visuals, pos2, vec2,
 };
 
 /// How strong a mark is: a part of the text color over the background.
@@ -26,9 +27,10 @@ pub fn off(visuals: &Visuals) -> Color32 {
     mark(visuals, 0.58)
 }
 
-/// The ring around what has the keyboard focus. (K6)
+/// The ring around what has the keyboard focus. (K6) It is a stronger accent color, as it is also on
+/// what the pointer makes brighter.
 pub fn ring(visuals: &Visuals) -> Stroke {
-    Stroke::new(2.0, accent(visuals))
+    Stroke::new(2.0, visuals.selection.stroke.color)
 }
 
 /// The accent color of the desktop, a little stronger if it could hardly be seen here. It is for
@@ -58,9 +60,14 @@ fn backs(visuals: &Visuals) -> [Color32; 4] {
     [visuals.window_fill, top, bottom, bar]
 }
 
-/// The accent color with a contrast of 3:1 to all of them. (C3)
-fn readable(color: Color32, visuals: &Visuals) -> Color32 {
-    let backs = backs(visuals);
+/// A button of the header bar with the pointer on it, and while it is pressed.
+fn lit_backs(visuals: &Visuals) -> [Color32; 2] {
+    let [.., bar] = backs(visuals);
+    [0.13, 0.22].map(|part| bar.lerp_to_gamma(visuals.text_color(), part))
+}
+
+/// The accent color with a contrast of 3:1 to all of `backs`. (C3)
+fn readable(color: Color32, visuals: &Visuals, backs: &[Color32]) -> Color32 {
     let steps = (0..=20).map(|n| color.lerp_to_gamma(visuals.text_color(), n as f32 / 20.0));
     let mut good = steps.filter(|color| backs.iter().all(|back| contrast(*color, *back) >= 3.0));
     good.next().unwrap_or(visuals.text_color())
@@ -179,10 +186,11 @@ pub(crate) fn apply(ctx: &Context, look: &Look) {
     for theme in [Theme::Light, Theme::Dark] {
         ctx.style_mut_of(theme, |style| {
             let v = &mut style.visuals;
-            let accent = readable(look.accent, v);
+            let accent = readable(look.accent, v, &backs(v));
+            let strong = readable(accent, v, &[&backs(v)[..], &lit_backs(v)].concat());
             v.hyperlink_color = accent;
             v.selection.bg_fill = accent.gamma_multiply(0.5);
-            v.selection.stroke = Stroke::new(1.0, accent);
+            v.selection.stroke = Stroke::new(1.0, strong);
             v.text_cursor.stroke.color = accent;
             let scale = (look.corners / ROUND).min(1.0);
             v.menu_corner_radius = CornerRadius::from(12.0 * scale);
@@ -198,6 +206,10 @@ pub(crate) fn apply(ctx: &Context, look: &Look) {
             }
             // (C5)
             style.animation_time = if look.is_calm { 0.0 } else { 0.1 };
+            style.scroll_animation = match look.is_calm {
+                true => ScrollAnimation::none(),
+                false => ScrollAnimation::new(1000.0, Rangef::new(0.1, 0.2)),
+            };
         });
     }
 }
@@ -220,11 +232,40 @@ mod tests {
                 let ring = contrast(ring(v).color, back);
                 assert!(ring >= 3.0, "{theme:?}: {ring}");
             }
+            // the text on the brightest row of a menu, while it is pressed (0.24 there, and a little
+            // more at the upper end of the letters)
+            let lit = v.window_fill.lerp_to_gamma(v.text_color(), 0.09);
+            let lit = lit.lerp_to_gamma(v.text_color(), 0.29);
+            let text = contrast(v.text_color(), lit);
+            assert!(text >= 4.5, "{theme:?}: {text}");
             // (S3)
             let bar = contrast(v.widgets.inactive.fg_stroke.color, v.extreme_bg_color);
             assert!(bar >= 3.0, "{theme:?}: {bar}");
         }
     }
+
+    #[test]
+    fn nothing_moves_if_the_person_wants_that() {
+        let ctx = Context::default();
+        install(&ctx);
+        for is_calm in [false, true] {
+            let look = Look {
+                is_calm,
+                ..Look::default()
+            };
+            apply(&ctx, &look);
+            for theme in [Theme::Light, Theme::Dark] {
+                let style = ctx.style_of(theme);
+                let longest = style
+                    .scroll_animation
+                    .duration
+                    .max
+                    .max(style.animation_time);
+                assert!(longest <= if is_calm { 0.0 } else { 0.2 }, "{longest}");
+            }
+        }
+    }
+
     #[test]
     fn every_accent_color_can_be_seen() {
         let ctx = Context::default();
@@ -250,6 +291,9 @@ mod tests {
                 let v = &ctx.style_of(theme).visuals;
                 let is_seen = |back: &Color32| contrast(accent(v), *back) >= 3.0;
                 assert!(backs(v).iter().all(is_seen), "{color:?} in {theme:?}");
+                let is_seen = |back: &Color32| contrast(ring(v).color, *back) >= 3.0;
+                let mut all = backs(v).into_iter().chain(lit_backs(v));
+                assert!(all.all(|back| is_seen(&back)), "{color:?} in {theme:?}");
             }
         }
     }

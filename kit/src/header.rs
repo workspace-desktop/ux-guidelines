@@ -121,7 +121,7 @@ fn plan(width: f32, nav: &[bool], actions: &[f32], side: Side, edge: f32, has_me
 
 impl<'a, C: Clone> Header<'a, C> {
     /// `title` is the name of the open page or file, not that of the app (H7). `menu` is the main
-    /// menu, with every command of the app. (M1) The keys of all commands in it work by themselves.
+    /// menu, with every command of the app. (M1) The keys of all commands in it, and of the buttons, work by themselves.
     pub fn new(title: &'a str, menu: &'a [Item<C>]) -> Self {
         Self {
             title,
@@ -150,8 +150,13 @@ impl<'a, C: Clone> Header<'a, C> {
             .exact_size(HEIGHT)
             .show_separator_line(false)
             .frame(Frame::NONE);
-        let mut chosen = panel.show(ui, |ui| self.bar(ui)).inner;
-        if look(ui.ctx()).menu == MenuPlace::Bar {
+        let is_button = look(ui.ctx()).menu == MenuPlace::Button;
+        let (groups, rest) = match is_button {
+            true => (Vec::new(), self.menu.to_vec()),
+            false => menu::groups(ui, self.menu, ui.available_width()),
+        };
+        let mut chosen = panel.show(ui, |ui| self.bar(ui, is_button, &rest)).inner;
+        if !is_button {
             let panel = Panel::top("kit-menu-bar")
                 .exact_size(MENU_BAR)
                 .show_separator_line(false)
@@ -161,14 +166,16 @@ impl<'a, C: Clone> Header<'a, C> {
                 painter.rect_filled(row, 0.0, style::veil(visuals, 0.05));
                 let line = egui::Stroke::new(1.0, style::veil(visuals, 0.12));
                 painter.hline(row.x_range(), row.bottom() - 0.5, line);
-                menu::bar(ui, self.menu)
+                menu::bar(ui, &groups)
             });
             chosen = chosen.or(row.inner);
         }
-        chosen.or_else(|| menu::shortcuts(ui.ctx(), self.menu))
+        let buttons = self.nav.iter().chain(&self.actions);
+        chosen.or_else(|| menu::shortcuts(ui.ctx(), self.menu, buttons))
     }
 
-    fn bar(&self, ui: &mut Ui) -> Option<C> {
+    /// `rest` is what isn't in the menu bar: all of the menu if that is a button.
+    fn bar(&self, ui: &mut Ui, is_button: bool, rest: &[Item<C>]) -> Option<C> {
         let bar = ui.max_rect();
         let visuals = ui.visuals().clone();
         let corner = frame::corner(ui.ctx()).min(HEIGHT / 2.0) as u8;
@@ -210,9 +217,8 @@ impl<'a, C: Clone> Header<'a, C> {
             EDGE
         };
         let plan = |has_menu| plan(bar.width(), &nav, &widths, look.side, edge, has_menu);
-        let is_button = look.menu == MenuPlace::Button;
-        let mut plan_now = plan(is_button);
-        if !is_button && !plan_now.moved.is_empty() {
+        let mut plan_now = plan(is_button || !rest.is_empty());
+        if !plan_now.moved.is_empty() {
             plan_now = plan(true);
         }
         let plan = plan_now;
@@ -221,7 +227,9 @@ impl<'a, C: Clone> Header<'a, C> {
         // The order on the screen is also that of the Tab key. (K5)
         for (part, x, width) in &plan.parts {
             let corner = bar.min + vec2(*x, 0.0);
+            // It reacts up to the edge of a window that fills the screen. (H12)
             let place = Rect::from_min_size(corner, vec2(*width, bar.height()));
+            let shape = Rect::from_center_size(place.center(), vec2(*width, BUTTON));
             let item = match part {
                 Part::Grab => continue,
                 Part::Title => {
@@ -237,9 +245,8 @@ impl<'a, C: Clone> Header<'a, C> {
                         true => (icon::MENU, "Main menu"),
                         false => (icon::REST, "More"),
                     };
-                    let item = button(ui, place, "menu", Some(icon), "", true);
+                    let item = button(ui, place, shape, "menu", Some(icon), "", true);
                     item.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-                    let rest = if is_button { self.menu } else { &[] };
                     chosen = chosen.or(self.main_menu(&item, &plan.moved, rest));
                     // (the menu is where the tooltip would be)
                     let tip = if Popup::is_any_open(ui.ctx()) {
@@ -255,7 +262,7 @@ impl<'a, C: Clone> Header<'a, C> {
                         _ => (&self.actions[*n], self.actions[*n].name.as_str()),
                     };
                     let (can_run, id) = (command.can_run(), (name.is_empty(), *n));
-                    let item = button(ui, place, id, command.icon, name, can_run);
+                    let item = button(ui, place, shape, id, command.icon, name, can_run);
                     item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &command.name));
                     if item.clicked() && can_run {
                         chosen = Some(command.id.clone());
@@ -311,19 +318,18 @@ impl<'a, C: Clone> Header<'a, C> {
 }
 
 /// A button of the bar. One that can't be used stays in its place and can still be reached with the
-/// Tab key. (H8, H6)
+/// Tab key. (H8, H6) It reacts in all of `place`, and `rect` is what people see of it.
 pub(crate) fn button(
     ui: &Ui,
     place: Rect,
+    rect: Rect,
     id: impl std::hash::Hash + std::fmt::Debug,
     icon: Option<Icon>,
     name: &str,
     can_run: bool,
 ) -> Response {
     let id = Id::unique(("kit-header-button", id));
-    // It reacts up to the edge of a window that fills the screen. (H12)
     let item = ui.interact(place, id, Sense::click_and_drag());
-    let rect = Rect::from_center_size(place.center(), vec2(place.width(), BUTTON));
     let (painter, visuals) = (ui.painter(), ui.visuals());
     let is_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&item));
     let radius = style::round(ui.ctx(), 8.0);
@@ -442,6 +448,8 @@ mod tests {
         chosen: Vec<&'static str>,
         told: Vec<ViewportCommand>,
         texts: Vec<(String, Rect)>,
+        /// More groups in the main menu, each with one command of the same name in capitals.
+        groups: &'static [&'static str],
     }
 
     impl Test {
@@ -455,9 +463,23 @@ mod tests {
                 chosen: vec![],
                 told: vec![],
                 texts: vec![],
+                groups: &[],
             };
             test.frame(vec![]);
             test.told.clear();
+            test
+        }
+
+        /// The same with a menu bar.
+        fn with_menu_bar(width: f32, groups: &'static [&'static str]) -> Self {
+            let mut test = Self::new(width);
+            let look = crate::look::Look {
+                menu: MenuPlace::Bar,
+                ..Default::default()
+            };
+            crate::look::set_look(&test.ctx, look);
+            test.groups = groups;
+            test.frame(vec![]);
             test
         }
 
@@ -472,7 +494,7 @@ mod tests {
             frame::release_after_grab(&self.ctx, &mut raw);
             let ctx = self.ctx.clone();
             let mut output = ctx.run_ui(raw, |ui| {
-                let menu = [
+                let mut menu = vec![
                     Command::new("open", "Open")
                         .keys(Modifiers::NONE, Key::Enter)
                         .into(),
@@ -482,6 +504,10 @@ mod tests {
                         vec![Command::new("inner", "Inner").into()],
                     ),
                 ];
+                menu.extend(self.groups.iter().map(|name| {
+                    let inner = Command::new(*name, name.to_uppercase());
+                    Item::Menu(icon::FILE, name.to_string(), vec![inner.into()])
+                }));
                 let chosen = Header::new("A title", &menu)
                     .nav([
                         Command::new("back", "Back").icon(icon::BACK),
@@ -647,6 +673,68 @@ mod tests {
     }
 
     #[test]
+    fn a_menu_bar_follows_the_pointer_only_while_that_moves() {
+        let mut test = Test::with_menu_bar(1000.0, &["File", "Edit"]);
+        let (file, edit) = (test.at("File").unwrap(), test.at("Edit").unwrap());
+        test.click(file);
+        assert!(test.at("FILE").is_some());
+        test.frame(vec![Event::PointerMoved(edit)]);
+        test.frame(vec![]);
+        test.frame(vec![]);
+        assert!(test.at("EDIT").is_some() && test.at("FILE").is_none());
+        // the keyboard opens another one while the pointer rests on this one
+        test.key(Key::Escape);
+        assert!(test.at("EDIT").is_none());
+        let id = Id::unique(("kit-menu-bar", "File"));
+        test.ctx.memory_mut(|memory| memory.request_focus(id));
+        test.frame(vec![]);
+        test.key(Key::Enter);
+        test.frame(vec![]);
+        assert!(test.at("FILE").is_some() && test.at("EDIT").is_none());
+        // and nothing opens while a button is down
+        test.frame(vec![Event::PointerMoved(edit + vec2(300.0, 200.0))]);
+        test.button(edit + vec2(300.0, 200.0), PointerButton::Secondary, true);
+        test.frame(vec![Event::PointerMoved(edit)]);
+        test.frame(vec![]);
+        assert!(test.at("EDIT").is_none());
+    }
+
+    #[test]
+    fn groups_without_room_are_behind_the_three_dots() {
+        const MANY: [&str; 9] = [
+            "First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth",
+        ];
+        let mut test = Test::with_menu_bar(480.0, &MANY);
+        // (they end inside of the window)
+        let ends = |test: &Test, name: &str| {
+            let found = test.texts.iter().find(|(shown, _)| shown == name);
+            found.map(|(_, at)| at.right())
+        };
+        assert!(ends(&test, "First").is_some() && ends(&test, "Ninth").is_none());
+        let shown = MANY.iter().filter_map(|name| ends(&test, name));
+        assert!(shown.clone().all(|end| end < 480.0));
+        let shown = shown.count();
+        test.click(test.menu());
+        test.frame(vec![]);
+        for (n, name) in MANY.iter().enumerate() {
+            let count = test.texts.iter().filter(|text| text.0 == *name).count();
+            assert_eq!(
+                count, 1,
+                "{name}, which is number {n} of {shown} in the bar"
+            );
+        }
+        // in a wide window, there are no dots and nothing is missing
+        let mut test = Test::with_menu_bar(1400.0, &MANY);
+        assert!(MANY.iter().all(|name| test.at(name).is_some()));
+        test.click(test.menu());
+        test.frame(vec![]);
+        assert_eq!(
+            test.texts.iter().filter(|text| text.0 == "Ninth").count(),
+            1
+        );
+    }
+
+    #[test]
     fn escape_closes_one_menu_after_the_other_and_gives_the_focus_back() {
         let mut test = Test::new(1000.0);
         // back, forward, two actions, the menu
@@ -698,6 +786,53 @@ mod tests {
         test.key(Key::Tab);
         test.key(Key::Enter);
         assert_eq!(test.chosen, ["open", "back"]);
+        // also those of a button that isn't in the menu, whether it has room or not
+        for width in [1000.0, 480.0] {
+            let mut test = Test::new(width);
+            test.frame(vec![Event::Key {
+                key: Key::N,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            }]);
+            assert_eq!(test.chosen, ["new"], "{width}");
+        }
+    }
+
+    #[test]
+    fn the_focus_goes_back_when_the_desktop_closes_a_menu() {
+        let mut test = Test::new(1000.0);
+        for _ in 0..5 {
+            test.key(Key::Tab);
+        }
+        let on_button = test.ctx.memory(|memory| memory.focused());
+        test.key(Key::Enter);
+        test.key(Key::ArrowDown);
+        assert_ne!(test.ctx.memory(|memory| memory.focused()), on_button);
+        Popup::close_all(&test.ctx);
+        test.frame(vec![]);
+        test.frame(vec![]);
+        assert!(test.at("Open").is_none());
+        assert_eq!(test.ctx.memory(|memory| memory.focused()), on_button);
+    }
+
+    #[test]
+    fn a_submenu_stays_closed_after_escape_while_the_pointer_rests() {
+        let mut test = Test::new(1000.0);
+        test.click(test.menu());
+        let more = test.at("More").unwrap();
+        test.frame(vec![Event::PointerMoved(more)]);
+        for _ in 0..8 {
+            test.frame(vec![]);
+        }
+        assert!(test.at("Inner").is_some());
+        // (with its release, which comes later)
+        test.key(Key::Escape);
+        for _ in 0..8 {
+            test.frame(vec![]);
+        }
+        assert!(test.at("Inner").is_none() && test.at("More").is_some());
     }
 
     #[test]

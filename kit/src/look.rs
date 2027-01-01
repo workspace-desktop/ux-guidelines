@@ -1,12 +1,13 @@
 //! What the person chose for all apps: light or dark, the accent color, how round corners are, the
 //! side of the window buttons, the place of the main menu, and less motion. An app doesn't have to
 //! do anything for that. It is read from the settings portal, which every large desktop has, and
-//! from the file of Workspace. A change shows at once.
+//! from the file of Workspace. A change shows at once, except for the corners: Workspace tells nobody
+//! about those, so the kit looks again when the window gets the focus.
 
 use crate::frame::Side;
 use crate::style;
 use crossbeam_channel::{Receiver, Sender};
-use egui::{Color32, Context, Id, Theme};
+use egui::{Color32, Context, Event, Id, RawInput, Theme};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use zbus::blocking::{Connection, Proxy};
@@ -87,18 +88,18 @@ const WINDOWS: &str = "org.gnome.desktop.wm.preferences";
 
 fn read(space: &str, key: &str, value: OwnedValue) -> Option<Setting> {
     match (space, key) {
-        (LOOKS, "color-scheme") => match u32::try_from(value).ok()? {
-            1 => Some(Setting::Dark(true)),
-            2 => Some(Setting::Dark(false)),
-            _ => None,
-        },
+        // (2 is light, and 0 is no wish, which is what most desktops say when they are light)
+        (LOOKS, "color-scheme") => Some(Setting::Dark(u32::try_from(value).ok()? == 1)),
         (LOOKS, "accent-color") => {
             let color = Structure::try_from(value).ok()?;
             let (r, g, b) = <(f64, f64, f64)>::try_from(color).ok()?;
-            // (outside of that, there is none)
+            // (outside of that, the person chose none)
             let is_one = [r, g, b].iter().all(|part| (0.0..=1.0).contains(part));
             let byte = |part: f64| (part * 255.0).round() as u8;
-            is_one.then(|| Setting::Accent(Color32::from_rgb(byte(r), byte(g), byte(b))))
+            Some(Setting::Accent(match is_one {
+                true => Color32::from_rgb(byte(r), byte(g), byte(b)),
+                false => Look::default().accent,
+            }))
         }
         (LOOKS, "reduced-motion") => Some(Setting::Calm(u32::try_from(value).ok()? == 1)),
         // (such as "close,minimize:appmenu")
@@ -116,6 +117,20 @@ fn read(space: &str, key: &str, value: OwnedValue) -> Option<Setting> {
     }
 }
 
+/// Send all settings.
+fn read_all(portal: &Proxy<'_>, to: &Sender<Option<Setting>>) -> zbus::Result<()> {
+    let all: HashMap<String, HashMap<String, OwnedValue>> =
+        portal.call("ReadAll", &(vec![LOOKS, WINDOWS],))?;
+    for (space, settings) in all {
+        for (key, value) in settings {
+            if let Some(setting) = read(&space, &key, value) {
+                let _ = to.send(Some(setting));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Send the settings, then that these were all (None), then each change.
 fn listen(to: &Sender<Option<Setting>>, ctx: &Context) -> zbus::Result<()> {
     let desktop = Connection::session()?;
@@ -126,20 +141,28 @@ fn listen(to: &Sender<Option<Setting>>, ctx: &Context) -> zbus::Result<()> {
         "org.freedesktop.portal.Settings",
     )?;
     let changes = portal.receive_signal("SettingChanged")?;
-    let all: HashMap<String, HashMap<String, OwnedValue>> =
-        portal.call("ReadAll", &(vec![LOOKS, WINDOWS],))?;
-    for (space, settings) in all {
-        for (key, value) in settings {
-            if let Some(setting) = read(&space, &key, value) {
-                let _ = to.send(Some(setting));
-            }
-        }
+    let owners = portal.receive_owner_changed()?;
+    if let Err(error) = read_all(&portal, to) {
+        // (the app looks as it does by default until there is a portal)
+        eprintln!("The settings of the desktop can't be read yet: {error}");
     }
     let _ = to.send(None);
     ctx.request_repaint();
+    // The portal can start later than the app, or again. What changed in between is only known from
+    // reading everything.
+    let (again, on, late) = (portal.clone(), ctx.clone(), to.clone());
+    std::thread::spawn(move || {
+        for _ in owners.flatten() {
+            if read_all(&again, &late).is_ok() {
+                on.request_repaint();
+            }
+        }
+    });
     for change in changes {
         let change = change.body();
-        let (space, key, value): (String, String, OwnedValue) = change.deserialize()?;
+        let Ok((space, key, value)) = change.deserialize::<(String, String, OwnedValue)>() else {
+            continue;
+        };
         if let Some(setting) = read(&space, &key, value) {
             if to.send(Some(setting)).is_err() {
                 break;
@@ -150,8 +173,17 @@ fn listen(to: &Sender<Option<Setting>>, ctx: &Context) -> zbus::Result<()> {
     Ok(())
 }
 
-/// How round Workspace makes the corners of every window. Nothing on other desktops.
-fn round_by_workspace() -> Option<f32> {
+/// What Workspace does with every window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Windows {
+    /// How round it cuts the corners, in its own points, which don't know the zoom of the app.
+    radius: f32,
+    /// A maximized window keeps a distance from the edges of the screen, and its round corners.
+    has_gap: bool,
+}
+
+/// Nothing on other desktops.
+fn windows_of_workspace() -> Option<Windows> {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok()?;
     if !desktop.split(':').any(|name| name == "Workspace") {
         return None;
@@ -162,20 +194,25 @@ fn round_by_workspace() -> Option<f32> {
         Some(home.join(".config"))
     })?;
     let file = std::fs::read(home.join("workspace/config.json")).unwrap_or_default();
-    Some(radius_in(&file))
+    Some(windows_in(&file))
 }
 
-fn radius_in(file: &[u8]) -> f32 {
+fn windows_in(file: &[u8]) -> Windows {
     let config: serde_json::Value = serde_json::from_slice(file).unwrap_or_default();
     let radius = config["windows"]["radius"].as_f64();
-    radius.map_or(ROUND, |radius| radius.clamp(0.0, 64.0) as f32)
+    let layout = &config["layout"];
+    // (without a margin of its own, the edge has the gap that is between windows)
+    let margin = layout["edgeMargin"].as_i64().or(layout["gap"].as_i64());
+    Windows {
+        radius: radius.map_or(ROUND, |radius| radius.clamp(0.0, 64.0) as f32),
+        has_gap: layout["maximizeGap"] == true && margin.unwrap_or(8) > 0,
+    }
 }
 
 /// Follows the settings of the desktop.
 pub(crate) struct Follower {
     settings: Receiver<Option<Setting>>,
-    /// See [`round_by_workspace`].
-    round: Option<f32>,
+    windows: Option<Windows>,
 }
 
 impl Follower {
@@ -184,47 +221,45 @@ impl Follower {
         let on = ctx.clone();
         std::thread::spawn(move || {
             if let Err(error) = listen(&to, &on) {
-                // (there is no portal, and the app looks as it does by default)
+                // (there is no session bus, and the app looks as it does by default)
                 eprintln!("The settings of the desktop can't be read: {error}");
             }
         });
-        let round = round_by_workspace();
+        let windows = windows_of_workspace();
         let mut look = Look::default();
-        look.corners = round.unwrap_or(look.corners);
+        look.corners = windows.map_or(look.corners, |windows| windows.radius);
         // It takes a few milliseconds. Without the wait, the window would flash in other colors.
         let end = Instant::now() + Duration::from_millis(200);
         while let Ok(Some(setting)) = settings.recv_deadline(end) {
             change(&mut look, setting);
         }
         set_look(ctx, look);
-        let new = Self { settings, round };
-        new.tell_round(ctx);
-        new
+        set_windows(ctx, windows);
+        Self { settings, windows }
     }
 
-    /// Call at the start of each frame.
-    pub fn follow(&mut self, ctx: &Context) {
+    /// Call at the start of each frame, with what is new in it.
+    pub fn follow(&mut self, ctx: &Context, raw: &RawInput) {
         let before = look(ctx);
         let mut now = before;
         for setting in self.settings.try_iter().flatten() {
             change(&mut now, setting);
         }
         // (nobody can change it without leaving this window)
-        if ctx.input(|i| i.events.contains(&egui::Event::WindowFocused(true))) {
-            let round = round_by_workspace();
-            if round != self.round {
-                self.round = round;
-                now.corners = round.unwrap_or(now.corners);
-                self.tell_round(ctx);
+        if raw.events.contains(&Event::WindowFocused(true)) {
+            let windows = windows_of_workspace();
+            let radius = |windows: Option<Windows>| windows.map(|windows| windows.radius);
+            if radius(windows) != radius(self.windows) {
+                now.corners = radius(windows).unwrap_or(now.corners);
+            }
+            if windows != self.windows {
+                self.windows = windows;
+                set_windows(ctx, windows);
             }
         }
         if now != before {
             set_look(ctx, now);
         }
-    }
-
-    fn tell_round(&self, ctx: &Context) {
-        ctx.data_mut(|d| d.insert_temp(cut_id(), self.round.unwrap_or_default()));
     }
 }
 
@@ -237,14 +272,34 @@ fn change(look: &mut Look, setting: Setting) {
     }
 }
 
-fn cut_id() -> Id {
-    Id::unique("kit-cut")
+fn windows_id() -> Id {
+    Id::unique("kit-windows")
+}
+
+fn set_windows(ctx: &Context, windows: Option<Windows>) {
+    ctx.data_mut(|d| d.insert_temp(windows_id(), windows));
+}
+
+fn windows(ctx: &Context) -> Option<Windows> {
+    ctx.data(|d| d.get_temp(windows_id())).flatten()
 }
 
 /// How much the desktop cuts off the corners of the window itself. The outline has to go along, or
 /// it would end before each corner.
 pub(crate) fn cut(ctx: &Context) -> f32 {
-    ctx.data(|d| d.get_temp(cut_id())).unwrap_or_default()
+    windows(ctx).map_or(0.0, |windows| windows.radius / ctx.zoom_factor())
+}
+
+/// Whether the desktop leaves a gap around a maximized window.
+pub(crate) fn has_gap(ctx: &Context) -> bool {
+    windows(ctx).is_some_and(|windows| windows.has_gap)
+}
+
+/// As if Workspace was there.
+#[cfg(test)]
+pub(crate) fn test_gap(ctx: &Context, has_gap: bool) {
+    let radius = ROUND;
+    set_windows(ctx, Some(Windows { radius, has_gap }));
 }
 
 #[cfg(test)]
@@ -259,7 +314,11 @@ mod tests {
             read(LOOKS, "color-scheme", 2u32.into()),
             Some(Setting::Dark(false))
         );
-        assert_eq!(read(LOOKS, "color-scheme", 0u32.into()), None);
+        // (a light desktop often only says that there is no wish)
+        for (says, is_dark) in [(0u32, false), (1, true), (7, false)] {
+            let found = read(LOOKS, "color-scheme", says.into());
+            assert_eq!(found, Some(Setting::Dark(is_dark)), "{says}");
+        }
         assert_eq!(read(LOOKS, "color-scheme", "dark".into()), None);
         let green = Color32::from_rgb(0x3a, 0x94, 0x4a);
         let color = (58.0 / 255.0, 148.0 / 255.0, 74.0 / 255.0);
@@ -267,7 +326,11 @@ mod tests {
             read(LOOKS, "accent-color", color.into()),
             Some(Setting::Accent(green))
         );
-        assert_eq!(read(LOOKS, "accent-color", (-1.0, -1.0, -1.0).into()), None);
+        // (also when somebody takes their color away again)
+        assert_eq!(
+            read(LOOKS, "accent-color", (-1.0, -1.0, -1.0).into()),
+            Some(Setting::Accent(Look::default().accent))
+        );
         for (layout, side) in [
             ("appmenu:close", Side::Right),
             ("close,minimize,maximize:", Side::Left),
@@ -280,11 +343,36 @@ mod tests {
 
     #[test]
     fn the_corners_are_those_of_workspace() {
+        let radius_in = |file: &[u8]| windows_in(file).radius;
         assert_eq!(radius_in(b"{\"windows\": {\"radius\": 4}}"), 4.0);
         assert_eq!(radius_in(b"{\"windows\": {\"radius\": 0}}"), 0.0);
         assert_eq!(radius_in(b"{\"windows\": {\"radius\": 900}}"), 64.0);
         for broken in ["", "{", "{}", "[]", "{\"windows\": {\"radius\": \"big\"}}"] {
             assert_eq!(radius_in(broken.as_bytes()), ROUND, "{broken}");
+        }
+        // it cuts the same piece off a window whose app is zoomed
+        let ctx = Context::default();
+        set_windows(&ctx, Some(windows_in(b"{}")));
+        assert_eq!(cut(&ctx), 12.0);
+        ctx.set_zoom_factor(2.0);
+        ctx.run_ui(RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
+        assert_eq!(cut(&ctx), 6.0);
+    }
+
+    #[test]
+    fn the_gap_of_maximized_windows_is_that_of_workspace() {
+        for (layout, has_gap) in [
+            (r#"{}"#, false),
+            (r#"{"maximizeGap": false, "edgeMargin": 8}"#, false),
+            (r#"{"maximizeGap": true}"#, true),
+            (r#"{"maximizeGap": true, "gap": 0}"#, false),
+            (r#"{"maximizeGap": true, "gap": 0, "edgeMargin": 1}"#, true),
+            (r#"{"maximizeGap": true, "gap": 8, "edgeMargin": 0}"#, false),
+        ] {
+            let file = format!("{{\"layout\": {layout}}}");
+            assert_eq!(windows_in(file.as_bytes()).has_gap, has_gap, "{layout}");
         }
     }
 

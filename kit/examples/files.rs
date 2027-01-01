@@ -381,7 +381,9 @@ impl Files {
             let (name, color) = (&self.entries[n], visuals.text_color());
             let mut slot = rect;
             (slot.min.x, slot.max.x) = (rect.left() + 8.0, rect.left() + 32.0);
+            // (on the color of a chosen row, only that of the text can be seen well)
             let of_icon = match is_folder(name) {
+                _ if is_chosen => color,
                 true => style::accent(visuals),
                 false => style::dim(visuals),
             };
@@ -394,7 +396,12 @@ impl Files {
             row.widget_info(|| {
                 egui::WidgetInfo::selected(egui::Role::Row, true, is_chosen, &self.entries[n])
             });
-            if row.clicked() || row.secondary_clicked() {
+            // (the keys that open the menu of what has the focus, as the kit knows them)
+            let is_menu_key = ui.input(|i| {
+                i.key_pressed(Key::Menu) || i.modifiers.shift_only() && i.key_pressed(Key::F10)
+            });
+            let has_menu = row.secondary_clicked() || row.has_focus() && is_menu_key;
+            if row.clicked() || has_menu {
                 self.chosen = Some(n);
             }
             // (Enter only presses what has the focus, so a row opens by itself)
@@ -414,6 +421,11 @@ impl Files {
 
 impl App for Files {
     fn ui(&mut self, ui: &mut Ui) {
+        // Nothing happens to a file that nobody can see.
+        let is_gone = |n: &usize| !self.is_shown(&self.entries[*n]);
+        if self.chosen.as_ref().is_some_and(is_gone) {
+            self.chosen = None;
+        }
         let main_menu = self.main_menu(ui);
         let mut what = Header::new(self.open[self.at], &main_menu)
             .nav(self.nav())

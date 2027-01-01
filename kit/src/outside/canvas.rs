@@ -59,7 +59,7 @@ impl Canvas {
         if width == 0 || height == 0 || width > most || height > most {
             return Err(format!("{width} × {height} pixels"));
         }
-        let mut pixels = vec![0; (width * height * 4) as usize];
+        let mut pixels = vec![0; width as usize * height as usize * 4];
         // SAFETY: the OpenGL of the window is current while it paints. The buffer has the size that
         // is read into it, and everything made here is deleted here.
         unsafe {

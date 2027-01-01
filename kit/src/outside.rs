@@ -346,6 +346,12 @@ impl Outside {
         self.menus = menus;
     }
 
+    /// Whether the desktop was asked for a menu and shows none so far.
+    fn is_waiting(&self) -> bool {
+        let asked = |menu: &Menu| menu.state == State::Asked;
+        self.menus.iter().any(asked) && !self.menus.iter().any(Menu::is_open)
+    }
+
     /// The menus that are open now go on in the window, and so do those after them.
     fn give_up(&mut self, why: &str) {
         eprintln!("workspace-kit: menus stay in the window: {why}");
@@ -426,6 +432,13 @@ impl Outside {
         });
         for event in &self.waiting {
             match event {
+                // (no menu was on the screen yet, so nobody has closed it: the desktop doesn't want
+                // to show it)
+                Event::Dismissed if self.is_waiting() => {
+                    self.go_on_in_window();
+                    self.let_go(raw);
+                    return false;
+                }
                 Event::Dismissed => dismissed = true,
                 Event::Failed(why) => {
                     let why = why.clone();
@@ -1351,6 +1364,11 @@ mod tests {
         test.place(pos2(100.0, 0.0));
         test.says([Event::Dismissed]);
         assert!(!test.is_open());
+        // (but it can't close what it never showed, so that goes on in the window)
+        let mut test = Test::open();
+        test.says([Event::Dismissed]);
+        test.frame(vec![]);
+        assert!(test.is_open() && test.in_window.contains(&"Row 3".into()));
         // in the window, beside the menu
         let mut test = Test::open();
         test.place(pos2(100.0, 0.0));
