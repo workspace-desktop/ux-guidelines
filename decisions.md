@@ -197,6 +197,21 @@ Workspace already has "Rounded corners" in Settings, under Appearance, as a numb
 
 **Recommendation:** Show three choices there, Round (12 px), Slightly round (6 px) and Square (0), and keep the number as "Custom". The bar, the menus and Settings itself should follow it too. Today, they have the corners of their theme.
 
+## 22. Where may a window be frosted?
+
+Silas wants blur, probably in sidebars and maybe in header bars, and decides after seeing it. A demo shows the sidebar, the header bar and both.
+
+It works like this: the app leaves a part of its window see-through and tells the desktop where that part is. The desktop blurs what is behind it. There is a standard Wayland protocol for that, [ext-background-effect-v1](https://wayland.app/protocols/ext-background-effect-v1). Workspace can't do it for app windows yet, see [workspace#225](https://github.com/workspace-desktop/workspace/issues/225). Until then, and on other desktops without it, apps are solid.
+
+Blur alone doesn't make text easy to read. With the colors of the kit, this much of the surface has to be its own color, or the contrast gets too low over a white or a black window:
+
+| Colors | Normal text | Dimmed text |
+| --- | --- | --- |
+| Dark | 66% | 84% |
+| Light | 53% | 86% |
+
+**Recommendation:** Frost the sidebar and leave the header bar solid. The sidebar is a large, calm surface with few words. The header bar has the title and all the buttons, and it is how people tell the window in front from the others. A frosted sidebar has no dimmed text, so 70% is enough and the blur can still be seen.
+
 ## Where I would push back
 
 **A full header bar still needs a free spot.** I first wrote that nobody can grab a window whose bar is full. That was wrong, because pulling on a button works. I would still keep the 48 px from H9. Pulling on a button is one of those things people can't see, and tabs only move themselves.

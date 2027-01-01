@@ -320,6 +320,8 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **C10. Surfaces aren't flat.** Bars, buttons and menus have a soft light from above and a fine edge. That shows what lies on top of what, and what can be pressed.
 
+**C11. A sidebar may be frosted: what is behind the window shows through it, blurred.** The content of the window is never see-through, because people read there. The sidebar has so much of its own color that C3 is met over white, over black and over anything in between. If the desktop can't blur, or the person has turned it off, the sidebar is solid and nothing else changes. The desktop does the blurring, so an app never gets a picture of other windows. Whether header bars may be frosted too is open, see point 22 in [decisions.md](decisions.md).
+
 ## Questions, errors and undo
 
 **Q1. Offer undo instead of asking "Are you sure?".** People click such questions away without reading. Ask only if undo is impossible.
