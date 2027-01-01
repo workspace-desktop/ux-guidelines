@@ -5,7 +5,8 @@ use crate::frame::{self, Side};
 use crate::header::{BUTTON, button};
 use crate::icon;
 use crate::look::look;
-use crate::menu::Command;
+use crate::menu::{Command, Item};
+use crate::own::{Bar, Own, Row};
 use crate::parts::Field;
 use crate::style::{self, dim, raised};
 use crate::tip::Tip;
@@ -20,11 +21,14 @@ pub const HEIGHT: f32 = 44.0;
 const FIELD: f32 = 28.0;
 const MARGIN: f32 = 8.0;
 const GAP: f32 = 4.0;
+/// What the information keeps if there are many buttons.
+const INFO: f32 = 110.0;
 
 pub struct Bottom<'a, C> {
     info: &'a str,
     filter: Option<&'a mut String>,
     jumps: Vec<Command<C>>,
+    own: Option<Row<'a, C>>,
 }
 
 fn field_id() -> Id {
@@ -48,12 +52,22 @@ impl<'a, C: Clone> Bottom<'a, C> {
             info,
             filter: None,
             jumps: Vec::new(),
+            own: None,
         }
     }
 
     /// What people type to shorten the list.
     pub fn filter(mut self, text: &'a mut String) -> Self {
         self.filter = Some(text);
+        self
+    }
+
+    /// Buttons that people choose themselves. `all` is the main menu. (H20)
+    pub fn own(mut self, own: &'a mut Own<C>, all: &[Item<C>]) -> Self
+    where
+        C: PartialEq,
+    {
+        self.own = Some(own.row(Bar::Bottom, all, &self.jumps));
         self
     }
 
@@ -104,14 +118,20 @@ impl<'a, C: Clone> Bottom<'a, C> {
         if is_mirrored {
             chosen = jumps(ui, end, &self.jumps);
         }
-        let mut from = MARGIN;
+        let (mut from, free) = (MARGIN, bar);
         if let Some(text) = self.filter {
             let width = filter_width(bar.width());
             field(ui, place(from, width), text);
             from += width + 12.0;
         }
-        let room = place(from, (bar.width() - from - width - MARGIN).max(0.0));
-        info(ui, room, self.info, is_mirrored);
+        let mut left = (bar.width() - from - width - MARGIN).max(0.0);
+        if let Some(mut own) = self.own {
+            own.of_bar(ui, free);
+            let of_own = own.width(ui, (left - INFO).max(0.0));
+            left -= of_own + GAP;
+            chosen = chosen.or(own.show(ui, place(from + left, of_own)));
+        }
+        info(ui, place(from, left.max(0.0)), self.info, is_mirrored);
         if !is_mirrored {
             chosen = jumps(ui, end, &self.jumps);
         }

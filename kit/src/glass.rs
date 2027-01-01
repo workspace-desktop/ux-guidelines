@@ -50,7 +50,7 @@ pub(crate) fn window(ui: &Ui, corner: f32) {
         // (the part may be gone by now)
         (at + 1 >= ui.ctx().cumulative_pass_nr()).then_some(rect)
     };
-    let top = ["kit-header", "kit-menu-bar", "kit-second"].map(rect);
+    let top = ["kit-header", "kit-menu-bar", "kit-second", "kit-own"].map(rect);
     let top = (top.iter().flatten()).fold(whole.top(), |most, rect| most.max(rect.bottom()));
     let bottom = rect("kit-bottom").map_or(whole.bottom(), |rect| rect.top());
     let middle = Rect::from_x_y_ranges(whole.x_range(), top..=bottom);

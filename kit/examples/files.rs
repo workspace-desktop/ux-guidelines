@@ -9,6 +9,7 @@ use workspace_kit::header::Header;
 use workspace_kit::icon::{self, Icon};
 use workspace_kit::look::{self, MenuPlace, look, set_look};
 use workspace_kit::menu::{Command, Item};
+use workspace_kit::own::Own;
 use workspace_kit::parts::{
     Button, Column, Did, Folder, List, Order, Picked, Picture, Split, Thing, empty, heading,
 };
@@ -51,6 +52,7 @@ enum Do {
     Light,
     MenuBar,
     Glass(Glass),
+    Buttons,
     Corners(f32),
     Accent(Color32),
     Quit,
@@ -112,6 +114,7 @@ struct Of {
 struct Window {
     files: Files,
     tabs: Tabs<Page>,
+    own: Own<Do>,
     sidebar: Sidebar,
     search: Search,
 }
@@ -644,6 +647,10 @@ impl Window {
                     layout(Layout::Tree, "Tree", Icon(regular::TREE_VIEW)),
                     layout(Layout::Tiles, "Tiles", icon::TILES),
                     Item::Line,
+                    say("Reload", Icon(regular::ARROW_CLOCKWISE)).into(),
+                    Command::new(Do::Buttons, "Change the buttons")
+                        .icon(icon::CHANGE)
+                        .into(),
                     self.sidebar().into(),
                     self.files.preview().into(),
                     Command::new(Do::Hidden, "Hidden files")
@@ -767,6 +774,7 @@ impl Window {
                     MenuPlace::Bar => MenuPlace::Button,
                 }
             }
+            Do::Buttons => self.own.change(),
             Do::Glass(kind) => set_glass(ui.ctx(), kind),
             Do::Corners(radius) => look.corners = radius,
             Do::Accent(color) => look.accent = color,
@@ -884,17 +892,14 @@ impl App for Window {
                     }
                 });
             let way: Vec<_> = way.collect();
-            let has_any = !self.tabs.page().picked.is_empty();
             let second = Second::new().nav(nav).path(way);
-            let second = second.actions([
-                self.files.trash().needs(has_any, NEEDS_FILE),
-                self.files.preview(),
-            ]);
+            let second = second.own(&mut self.own, &main_menu);
             what = what.or(second.show(ui));
             let info = self.info();
             let bottom = Bottom::new(&info)
                 .filter(&mut self.tabs.page_mut().filter)
-                .jumps(jumps());
+                .jumps(jumps())
+                .own(&mut self.own, &main_menu);
             what = what.or(bottom.show(ui));
             let places = self.places();
             let of_place = |what: &Do| match what {
@@ -988,12 +993,15 @@ fn main() -> eframe::Result {
     let window = Window {
         files,
         tabs: Tabs::new("Home", Page::new(HOME)).copies(Page::clone),
+        own: Own::new([Do::Trash, Do::Preview], []),
         sidebar: Sidebar::default(),
         search: Search::default(),
     };
-    let kind = match std::env::args().any(|word| word == "--sidebar") {
-        true => Glass::Sidebar,
-        false => Glass::Capsule,
+    let has = |word: &str| std::env::args().any(|it| it == word);
+    let kind = match (has("--solid"), has("--sidebar")) {
+        (true, _) => Glass::Solid,
+        (_, true) => Glass::Sidebar,
+        _ => Glass::Capsule,
     };
     workspace_kit::run("workspace-kit-files", "Files", size, move |ctx| {
         set_glass(ctx, kind);

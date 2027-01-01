@@ -6,6 +6,7 @@ use crate::header::{self, BUTTON};
 use crate::icon;
 use crate::look::look;
 use crate::menu::{self, Command, Item};
+use crate::own::{Bar, Own, Row};
 use crate::parts::{Field, short};
 use crate::style::{self, dim, veil};
 use crate::tip::Tip;
@@ -32,6 +33,7 @@ pub struct Second<'a, C> {
     path: Vec<Command<C>>,
     actions: Vec<Command<C>>,
     search: Option<(&'a str, &'a mut String)>,
+    own: Option<Row<'a, C>>,
 }
 
 impl<C: Clone> Default for Second<'_, C> {
@@ -47,6 +49,7 @@ impl<'a, C: Clone> Second<'a, C> {
             path: Vec::new(),
             actions: Vec::new(),
             search: None,
+            own: None,
         }
     }
 
@@ -70,6 +73,16 @@ impl<'a, C: Clone> Second<'a, C> {
         self
     }
 
+    /// Buttons that people choose themselves, instead of `actions`. Call it after `nav`. `all` is the
+    /// main menu. (H20)
+    pub fn own(mut self, own: &'a mut Own<C>, all: &[Item<C>]) -> Self
+    where
+        C: PartialEq,
+    {
+        self.own = Some(own.row(Bar::Top, all, &self.nav));
+        self
+    }
+
     /// A search for less than the whole app. `what` says what it searches, such as "Search this
     /// folder". (L3)
     pub fn search(mut self, what: &'a str, text: &'a mut String) -> Self {
@@ -83,10 +96,15 @@ impl<'a, C: Clone> Second<'a, C> {
             .exact_size(HEIGHT)
             .show_separator_line(false)
             .frame(Frame::NONE);
-        panel.show(ui, |ui| self.row(ui)).inner
+        let mut own = None;
+        let chosen = panel.show(ui, |ui| self.row(ui, &mut own)).inner;
+        if let Some(mut own) = own {
+            own.note(ui);
+        }
+        chosen
     }
 
-    fn row(self, ui: &mut Ui) -> Option<C> {
+    fn row(mut self, ui: &mut Ui, after: &mut Option<Row<'a, C>>) -> Option<C> {
         crate::glass::is_at(ui, "kit-second");
         let row = ui.max_rect();
         let visuals = ui.visuals().clone();
@@ -107,6 +125,12 @@ impl<'a, C: Clone> Second<'a, C> {
         let of_nav = self.nav.len() as f32 * (BUTTON + GAP);
         let room = row.width() - 2.0 * MARGIN - of_nav;
         // The path gets narrower first, then the search, and then the actions leave. (H14)
+        let mut own = self.own.take();
+        let of_own = own.as_mut().map_or(0.0, |own| {
+            own.of_bar(ui, row);
+            own.width(ui, (room - PATH).max(0.0))
+        });
+        let room = room - of_own;
         let least_search = self.search.as_ref().map_or(0.0, |_| LEAST_SEARCH + GAP);
         let of_actions = |count: usize| widths[..count].iter().map(|it| it + GAP).sum::<f32>();
         let fits = |count: &usize| of_actions(*count) + least_search + PATH <= room;
@@ -132,12 +156,14 @@ impl<'a, C: Clone> Second<'a, C> {
         if is_mirrored {
             parts.extend((search > 0.0).then_some((Part::Search, search)));
             parts.extend(actions.rev());
+            parts.extend((of_own > 0.0).then_some((Part::Own, of_own - GAP)));
             parts.push((Part::Path, of_path));
             parts.extend(nav);
         } else {
             parts.extend(nav);
             parts.push((Part::Path, of_path));
             parts.extend(actions);
+            parts.extend((of_own > 0.0).then_some((Part::Own, of_own - GAP)));
             parts.extend((search > 0.0).then_some((Part::Search, search)));
         }
         let (mut x, mut chosen, mut field) = (row.left() + MARGIN, None, self.search);
@@ -158,6 +184,12 @@ impl<'a, C: Clone> Second<'a, C> {
                     }
                     continue;
                 }
+                Part::Own => {
+                    if let Some(own) = &mut own {
+                        chosen = chosen.or(own.show(ui, place));
+                    }
+                    continue;
+                }
                 Part::Nav(n) => (&self.nav[n], "", ("second nav", n)),
                 Part::Action(n) => {
                     let action = &self.actions[n];
@@ -173,12 +205,14 @@ impl<'a, C: Clone> Second<'a, C> {
             }
             item.tip(command.about(ui.ctx()));
         }
+        *after = own;
         chosen
     }
 }
 
 #[derive(Clone, Copy)]
 enum Part {
+    Own,
     Nav(usize),
     Path,
     Action(usize),
