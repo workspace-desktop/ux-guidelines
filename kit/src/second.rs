@@ -87,6 +87,7 @@ impl<'a, C: Clone> Second<'a, C> {
     }
 
     fn row(self, ui: &mut Ui) -> Option<C> {
+        crate::glass::is_at(ui, "kit-second");
         let row = ui.max_rect();
         let visuals = ui.visuals().clone();
         ui.painter().rect_filled(row, 0.0, veil(&visuals, 0.04));

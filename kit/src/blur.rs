@@ -24,10 +24,44 @@ pub(crate) fn behind(
     color: Color32,
     part: f32,
 ) -> Option<[Shape; 2]> {
+    let strength = look(painter.ctx()).blur;
+    if strength <= 0.0 {
+        return None;
+    }
+    // (in points)
+    blurred(
+        painter,
+        rect,
+        round,
+        (color, part),
+        2.0 + 1.6 * strength,
+        LIMITS,
+    )
+}
+
+/// Only for the try in `glass`: a pane of the window, `wide` points blurred, as a desktop would do it.
+pub(crate) fn pane(
+    painter: &Painter,
+    rect: Rect,
+    color: Color32,
+    part: f32,
+    wide: f32,
+) -> Option<[Shape; 2]> {
+    let round = CornerRadius::ZERO;
+    blurred(painter, rect, round, (color, part), wide, [[0.0, 1.0]; 2])
+}
+
+fn blurred(
+    painter: &Painter,
+    rect: Rect,
+    round: CornerRadius,
+    (color, part): (Color32, f32),
+    wide: f32,
+    limits: [[f32; 2]; 2],
+) -> Option<[Shape; 2]> {
     let ctx = painter.ctx();
-    let strength = look(ctx).blur;
     let gpu = gpu(ctx);
-    if strength <= 0.0 || matches!(*gpu.lock().unwrap(), Gpu::CantDo) {
+    if matches!(*gpu.lock().unwrap(), Gpu::CantDo) {
         return None;
     }
     let callback = |run: CallbackFn| {
@@ -35,8 +69,6 @@ pub(crate) fn behind(
         Shape::from(PaintCallback { rect, callback })
     };
     let (taking, showing, on) = (gpu.clone(), gpu, ctx.clone());
-    // (in points)
-    let wide = 2.0 + 1.6 * strength;
     let take = move |info: PaintCallbackInfo, gl: &Gl| {
         let mut gpu = taking.lock().unwrap();
         if let Err(why) = gpu.take(gl, &info, wide) {
@@ -48,7 +80,7 @@ pub(crate) fn behind(
     let radius = f32::from(round.nw);
     let show = move |info: PaintCallbackInfo, gl: &Gl| {
         if let Gpu::Ready(parts) = &*showing.lock().unwrap() {
-            parts.show(gl, &info, radius, color, part);
+            parts.show(gl, &info, radius, (color, part), limits);
         }
     };
     Some([
@@ -288,7 +320,14 @@ impl Parts {
         }
     }
 
-    fn show(&self, gl: &Gl, info: &PaintCallbackInfo, radius: f32, color: Color32, part: f32) {
+    fn show(
+        &self,
+        gl: &Gl,
+        info: &PaintCallbackInfo,
+        radius: f32,
+        (color, part): (Color32, f32),
+        limits: [[f32; 2]; 2],
+    ) {
         let gl = gl.gl();
         let at = info.viewport_in_pixels();
         let [left, low, width, height] = self.taken.map(|side| side as f32);
@@ -319,7 +358,7 @@ impl Parts {
             gl.uniform_2_f32(place("size").as_ref(), size[0], size[1]);
             gl.uniform_1_f32(place("radius").as_ref(), radius);
             gl.uniform_4_f32(place("over").as_ref(), r, g, b, part);
-            let [dark, light] = LIMITS[usize::from(r + g + b > 1.5)];
+            let [dark, light] = limits[usize::from(r + g + b > 1.5)];
             gl.uniform_2_f32(place("limits").as_ref(), dark, light);
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }

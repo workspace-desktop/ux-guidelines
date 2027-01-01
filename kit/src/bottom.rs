@@ -74,6 +74,7 @@ impl<'a, C: Clone> Bottom<'a, C> {
     }
 
     fn bar(self, ui: &mut Ui) -> Option<C> {
+        crate::glass::is_at(ui, "kit-bottom");
         let bar = ui.max_rect();
         let visuals = ui.visuals().clone();
         let corner = frame::corner(ui.ctx()).min(HEIGHT / 2.0) as u8;

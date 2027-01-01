@@ -8,6 +8,7 @@ mod blur;
 pub mod bottom;
 mod desktop;
 mod frame;
+pub mod glass;
 pub mod header;
 pub mod icon;
 pub mod look;
@@ -100,7 +101,7 @@ impl<A: App> eframe::App for Shell<A> {
             ui.send_viewport_cmd(ViewportCommand::MinInnerSize(SMALLEST));
         }
         let corner = frame::corner(ui.ctx());
-        style::window(ui.painter(), ui.visuals(), ui.max_rect(), corner);
+        glass::window(ui, corner);
         self.app.ui(ui);
         frame::edges(ui);
     }

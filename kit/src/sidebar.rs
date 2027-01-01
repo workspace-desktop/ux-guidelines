@@ -119,6 +119,7 @@ impl Sidebar {
             .show_separator_line(false)
             .frame(Frame::NONE);
         let shown = panel.show(ui, |ui| {
+            crate::glass::is_at(ui, "kit-sidebar");
             let whole = ui.max_rect();
             ui.painter()
                 .rect_filled(whole, 0.0, veil(ui.visuals(), 0.05));

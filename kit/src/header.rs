@@ -297,13 +297,18 @@ impl<'a, C: Clone + PartialEq> Header<'a, C> {
         if let Some(tabs) = &mut self.tabs {
             tabs.take_keys(ui.ctx());
         }
-        let mut chosen = panel.show(ui, |ui| self.bar(ui, is_button, &rest)).inner;
+        let bar = panel.show(ui, |ui| {
+            crate::glass::is_at(ui, "kit-header");
+            self.bar(ui, is_button, &rest)
+        });
+        let mut chosen = bar.inner;
         if !is_button {
             let panel = Panel::top("kit-menu-bar")
                 .exact_size(MENU_BAR)
                 .show_separator_line(false)
                 .frame(Frame::NONE);
             let row = panel.show(ui, |ui| {
+                crate::glass::is_at(ui, "kit-menu-bar");
                 let (row, painter, visuals) = (ui.max_rect(), ui.painter(), ui.visuals());
                 painter.rect_filled(row, 0.0, style::veil(visuals, 0.05));
                 let line = egui::Stroke::new(1.0, style::veil(visuals, 0.12));

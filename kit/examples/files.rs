@@ -4,6 +4,7 @@
 use egui::{Align, Color32, Key, Modifiers, Ui, vec2};
 use std::collections::HashSet;
 use workspace_kit::bottom::{Bottom, focus_filter};
+use workspace_kit::glass::{Glass, glass, set_glass};
 use workspace_kit::header::Header;
 use workspace_kit::icon::{self, Icon};
 use workspace_kit::look::{self, MenuPlace, look, set_look};
@@ -49,6 +50,7 @@ enum Do {
     Mirror,
     Light,
     MenuBar,
+    Glass(Glass),
     Corners(f32),
     Accent(Color32),
     Quit,
@@ -281,6 +283,16 @@ fn looks(ui: &Ui) -> Vec<Item<Do>> {
             .into(),
         Item::Line,
     ];
+    let now = glass(ui.ctx());
+    for (name, kind) in [
+        ("Solid", Glass::Solid),
+        ("Only the sidebar is glass", Glass::Sidebar),
+        ("Sidebar and page are glass", Glass::Capsule),
+    ] {
+        let kind = Command::new(Do::Glass(kind), name).one_of(now == kind);
+        all.push(kind.into());
+    }
+    all.push(Item::Line);
     all.extend(corners);
     all.push(Item::Line);
     all.extend(accents);
@@ -755,6 +767,7 @@ impl Window {
                     MenuPlace::Bar => MenuPlace::Button,
                 }
             }
+            Do::Glass(kind) => set_glass(ui.ctx(), kind),
             Do::Corners(radius) => look.corners = radius,
             Do::Accent(color) => look.accent = color,
             Do::Quit => ui.send_viewport_cmd(egui::ViewportCommand::Close),
@@ -978,5 +991,12 @@ fn main() -> eframe::Result {
         sidebar: Sidebar::default(),
         search: Search::default(),
     };
-    workspace_kit::run("workspace-kit-files", "Files", size, |_| window)
+    let kind = match std::env::args().any(|word| word == "--sidebar") {
+        true => Glass::Sidebar,
+        false => Glass::Capsule,
+    };
+    workspace_kit::run("workspace-kit-files", "Files", size, move |ctx| {
+        set_glass(ctx, kind);
+        window
+    })
 }
