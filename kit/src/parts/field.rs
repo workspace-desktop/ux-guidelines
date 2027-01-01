@@ -1,12 +1,12 @@
 use super::card::icon_of;
 use super::choice::name_above;
-use super::text;
+use super::{keep, kept, lines, own_id, room, text};
 use crate::icon::{self, Icon};
 use crate::style::{self, Kind, accent, color, dim, hollow, off, raised};
 use crate::tip::Tip;
 use egui::{
-    Align2, CursorIcon, Frame, Id, Key, Margin, Rect, Response, RichText, Role, Sense, StrokeKind,
-    TextEdit, Ui, WidgetInfo, pos2, vec2,
+    Align2, CursorIcon, Frame, Id, Key, Margin, Modifiers, Rect, Response, RichText, Role, Sense,
+    StrokeKind, TextEdit, Ui, WidgetInfo, pos2, vec2,
 };
 
 /// A line that people write.
@@ -79,8 +79,9 @@ impl<'a> Field<'a> {
         self
     }
 
-    /// What is wrong and what to do, such as "A folder with this name exists. Choose another one."
-    /// (Q5) Call it with nothing if all is well: the field then keeps the room for it. (N3)
+    /// What is wrong and what to do, such as "This name is taken. Choose another." (Q5) Call it with
+    /// nothing if all is well: the field then keeps the room for one line. (N3) Longer text needs
+    /// more lines, which push what is below.
     pub fn problem(mut self, problem: Option<&'a str>) -> Self {
         self.problem = Some(problem);
         self
@@ -88,7 +89,9 @@ impl<'a> Field<'a> {
 
     /// See [`super::Button::needs`].
     pub fn needs(mut self, has: bool, missing: &'a str) -> Self {
-        self.missing = (!has).then_some(missing);
+        if !has {
+            self.missing.get_or_insert(missing);
+        }
         self
     }
 
@@ -108,25 +111,28 @@ impl<'a> Field<'a> {
         if !self.is_bare {
             name_above(ui, self.name);
         }
-        let size = vec2(self.width, ui.spacing().interact_size.y);
-        let (id, rect) = ui.allocate_space(size);
+        let width = self.width.min(room(ui));
+        let id = self.id.unwrap_or_else(|| own_id(ui, self.name));
+        let (_, rect) = ui.allocate_space(vec2(width, ui.spacing().interact_size.y));
         let problem = self.problem;
-        let id = self.id.unwrap_or(id);
         let can_run = self.missing.is_none();
         let edit = self.id(id).at(ui, rect, rect);
         if can_run && super::dialog::takes_keyboard(ui) {
             edit.request_focus();
         }
         if let Some(problem) = problem {
-            let (_, row) = ui.allocate_space(vec2(size.x, 18.0));
+            const ICON: f32 = 21.0;
+            let most = room(ui).min(width.max(380.0)) - ICON;
+            let words = lines(ui, problem.unwrap_or_default(), most);
+            let size = vec2(words.size().x + ICON, words.size().y.max(18.0));
+            let (_, row) = ui.allocate_space(size);
             if let Some(problem) = problem {
                 let color = color(ui.visuals(), Kind::Bad);
-                let slot = Rect::from_min_size(row.min, vec2(16.0, row.height()));
+                let slot = Rect::from_min_size(row.min, vec2(16.0, 18.0));
                 if let Some(icon) = icon_of(Kind::Bad) {
                     icon.paint(ui.painter(), slot, 15.0, color);
                 }
-                let words = text(ui, problem);
-                let at = pos2(slot.right() + 5.0, row.center().y);
+                let at = pos2(row.left() + ICON, row.center().y);
                 let at = Align2::LEFT_CENTER.anchor_size(at, words.size());
                 let label = ui.interact(at, id.with("problem"), Sense::hover());
                 label.widget_info(|| WidgetInfo::labeled(Role::Alert, true, problem));
@@ -195,7 +201,8 @@ impl<'a> Field<'a> {
             return item.tip(self.missing.unwrap_or_default());
         }
         let is_shown = id.with("is shown");
-        let mut shows = ui.data(|d| d.get_temp::<bool>(is_shown)).unwrap_or(false);
+        // (a password that was away, such as in a dialog, is hidden again)
+        let mut shows = kept::<bool>(ui.ctx(), is_shown).unwrap_or(false);
         let edit = TextEdit::singleline(self.text)
             .id(id)
             .frame(Frame::NONE)
@@ -208,7 +215,11 @@ impl<'a> Field<'a> {
         let height = std::mem::replace(&mut ui.spacing_mut().interact_size.y, side);
         let mut edit = ui.put(inner, edit);
         ui.spacing_mut().interact_size.y = height;
-        edit.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, self.name));
+        let role = match self.is_secret && !shows {
+            true => Role::PasswordInput,
+            false => Role::TextInput,
+        };
+        edit.widget_info(|| WidgetInfo::labeled(role, true, self.name));
         let is_escape = self.clears && ui.input(|i| i.key_pressed(Key::Escape));
         let mut clears = edit.lost_focus() && is_escape;
         let mut types = room.on_hover_cursor(CursorIcon::Text).clicked();
@@ -232,7 +243,7 @@ impl<'a> Field<'a> {
             icon.paint(painter, shape, side * 0.46, visuals.text_color());
             if self.is_secret {
                 shows ^= button.clicked();
-                ui.data_mut(|d| d.insert_temp(is_shown, shows));
+                keep(ui.ctx(), is_shown, shows);
             } else {
                 // (the button is gone after that, so the keyboard goes back to the text)
                 types |= button.clicked();
@@ -241,6 +252,8 @@ impl<'a> Field<'a> {
             button.tip(tip);
         }
         if clears && is_on {
+            // (so that the same Escape doesn't also close the dialog)
+            ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
             self.text.clear();
             edit.mark_changed();
         }

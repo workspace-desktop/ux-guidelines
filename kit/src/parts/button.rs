@@ -1,4 +1,4 @@
-use super::{focus_ring, text, work};
+use super::{ring_around, room, short, text, work};
 use crate::icon::Icon;
 use crate::menu::Command;
 use crate::style::{self, Kind, Lift, off, raised};
@@ -85,10 +85,11 @@ impl Button {
     }
 
     /// If the app doesn't have what it needs, the button is dimmed and its tooltip says what is
-    /// missing, such as "Choose a file first". (H6)
+    /// missing, such as "Choose a file first". (H6) Call it once for each thing that it needs.
     pub fn needs(mut self, has: bool, missing: &str) -> Self {
         if !has {
-            self.missing = Some(missing.into());
+            // (the first thing that is missing)
+            self.missing.get_or_insert(missing.into());
         }
         self
     }
@@ -115,23 +116,37 @@ impl Button {
         self.missing.is_none() && !self.is_busy
     }
 
+    /// Whether what it does can't be undone.
+    pub(super) fn is_danger(&self) -> bool {
+        self.weight == Weight::Solid(Kind::Bad)
+    }
+
     /// How wide it is going to be.
     pub(super) fn width(&self, ui: &Ui) -> f32 {
         let names = self.room_for.iter().chain([&self.name]);
         let widest = names.map(|name| text(ui, name).size().x);
         let widest = widest.fold(0.0, f32::max);
-        let width = match (self.has_name, self.icon.is_some()) {
-            (true, true) => 2.0 * PADDING - 2.0 + ICON + GAP + widest,
-            (true, false) => 2.0 * PADDING + widest,
-            _ => ui.spacing().interact_size.y,
-        };
-        width.ceil()
+        match self.has_name {
+            true => (self.around() + widest).ceil().min(room(ui)),
+            false => ui.spacing().interact_size.y,
+        }
+    }
+
+    /// How much of its width isn't for the name.
+    fn around(&self) -> f32 {
+        match self.icon.is_some() {
+            true => 2.0 * PADDING - 2.0 + ICON + GAP,
+            false => 2.0 * PADDING,
+        }
     }
 
     pub(super) fn add(self, ui: &mut Ui) -> Response {
-        let name = text(ui, if self.has_name { &self.name } else { "" });
-        let icon = if self.icon.is_some() { ICON } else { 0.0 };
         let size = vec2(self.width(ui), ui.spacing().interact_size.y);
+        let name = match self.has_name {
+            true => short(ui, &self.name, size.x - self.around() + 0.5),
+            false => text(ui, ""),
+        };
+        let (icon, is_short) = (if self.icon.is_some() { ICON } else { 0.0 }, name.elided);
         let (rect, item) = ui.allocate_exact_size(size, Sense::click());
         let can_run = self.can_run();
         item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &self.name));
@@ -140,7 +155,7 @@ impl Button {
         }
         let mut about = match (self.has_name, self.about.is_empty()) {
             (_, false) => self.about,
-            (false, _) => self.name,
+            (has_name, _) if !has_name || is_short => self.name,
             _ => String::new(),
         };
         if let Some(missing) = self.missing.filter(|missing| !missing.is_empty()) {
@@ -184,7 +199,7 @@ impl Button {
                 visuals.text_color()
             }
         };
-        focus_ring(ui, item, rect, round);
+        ring_around(ui, item, rect, round);
         let is_down = lift == Lift::Down && self.missing.is_none() && !self.is_busy;
         let rect = rect.translate(vec2(0.0, if is_down { 1.0 } else { 0.0 }));
         let gap = if self.has_name && icon > 0.0 {

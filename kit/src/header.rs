@@ -245,7 +245,11 @@ impl<'a, C: Clone> Header<'a, C> {
                         true => (icon::MENU, "Main menu"),
                         false => (icon::REST, "More"),
                     };
-                    let item = button(ui, place, shape, "menu", Some(icon), "", true);
+                    let id = Id::unique(("kit-header-button", "menu"));
+                    let item = ui.interact(place, id, Sense::click_and_drag());
+                    let popup = Popup::default_response_id(&item);
+                    let is_open = Popup::is_id_open(ui.ctx(), popup);
+                    frame::knob(ui, &item, place, icon, 15.0, is_open);
                     item.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
                     chosen = chosen.or(self.main_menu(&item, &plan.moved, rest));
                     // (the menu is where the tooltip would be)

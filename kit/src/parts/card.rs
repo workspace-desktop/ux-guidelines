@@ -22,9 +22,9 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> 
 
 /// The name of a card or of a part of a page.
 pub fn heading(ui: &mut Ui, text: &str) {
-    let text = RichText::new(text).font(FontId::proportional(16.0));
-    let item = ui.add(egui::Label::new(text).selectable(false));
-    item.widget_info(|| WidgetInfo::new(Role::Heading));
+    let words = RichText::new(text).font(FontId::proportional(16.0));
+    let item = ui.add(egui::Label::new(words).selectable(false));
+    item.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text));
     ui.add_space(4.0);
 }
 

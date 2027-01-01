@@ -355,7 +355,8 @@ impl Parts {
     }
 
     fn questions(&mut self, ui: &Ui) -> Option<Do> {
-        let delete = Dialog::new("Delete 3 files?").harm(Do::Delete, "Delete 3 files");
+        let delete = Dialog::new("delete", "Delete 3 files?")
+            .action(Do::Delete, Button::new("Delete 3 files").danger());
         let delete = delete.show(ui.ctx(), &mut self.asks_delete, |ui| {
             ui.label("Budget 2027.ods, Garden plan.pdf and Song idea.flac");
             ui.label("They don't go to the trash, so you can't get them back.");
@@ -366,7 +367,7 @@ impl Parts {
         let button = button
             .needs(!name.trim().is_empty(), "Write a name first")
             .needs(!is_taken, TAKEN);
-        let rename = Dialog::new("Rename the folder").action(Do::Rename, button);
+        let rename = Dialog::new("rename", "Rename the folder").action(Do::Rename, button);
         let rename = rename.show(ui.ctx(), &mut self.asks_rename, |ui| {
             Field::new("New name", name)
                 .width(ui.available_width())

@@ -244,9 +244,16 @@ pub(crate) fn context_of<C: Clone>(
     }
     let opener = by.map_or(item.id, |(_, focused)| focused);
     let mut chosen = None;
-    show(popup, Some(opener), Side::Below, 0.0, |ui| {
-        chosen = entries(ui, items);
-    });
+    show(
+        popup,
+        Some(opener),
+        Side::Below,
+        0.0,
+        |_| {},
+        |ui| {
+            chosen = entries(ui, items);
+        },
+    );
     chosen
 }
 
@@ -259,9 +266,16 @@ pub fn button<C: Clone>(button: &Response, to_left: bool, items: &[Item<C>]) -> 
     };
     let popup = Popup::menu(button).align(align).gap(GAP);
     let mut chosen = None;
-    show(popup, Some(button.id), side, GAP, |ui| {
-        chosen = entries(ui, items);
-    });
+    show(
+        popup,
+        Some(button.id),
+        side,
+        GAP,
+        |_| {},
+        |ui| {
+            chosen = entries(ui, items);
+        },
+    );
     chosen
 }
 
@@ -412,13 +426,18 @@ fn style(style: &mut Style) {
     style.visuals.widgets.noninteractive.bg_stroke.color = line;
 }
 
-/// Returns the size of the menu if nothing is in its way.
-fn contents(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Vec2 {
+/// What `head` adds stays there when the rest scrolls. Returns the size of the menu if nothing is in
+/// its way.
+fn contents(ui: &mut Ui, head: impl FnOnce(&mut Ui), add: impl FnOnce(&mut Ui)) -> Vec2 {
     let around = Frame::menu(ui.style()).total_margin().sum();
     let height = (ui.ctx().content_rect().height() - around.y).max(0.0);
     ui.set_max_height(height);
     // (its size is only known after what is in it)
     let light = ui.painter().add(egui::Shape::Noop);
+    let top = ui.cursor().top();
+    head(ui);
+    let above = ui.cursor().top() - top;
+    let height = (height - above).max(0.0);
     let scrolled = ScrollArea::vertical().max_height(height).show(ui, add);
     let (visuals, shape) = (ui.visuals(), ui.min_rect().expand(MARGIN.into()));
     let radius = visuals.menu_corner_radius;
@@ -433,13 +452,13 @@ fn contents(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Vec2 {
         }
         ui.set_min_width(width);
     }
-    around + vec2(ui.min_rect().width(), rows.y)
+    around + vec2(ui.min_rect().width(), above + rows.y)
 }
 
 /// A menu with these rows in it.
 #[cfg(test)]
 pub(crate) fn popup(popup: Popup<'_>, add: impl FnOnce(&mut Ui)) {
-    show(popup, None, Side::Below, 0.0, add);
+    show(popup, None, Side::Below, 0.0, |_| {}, add);
 }
 
 pub(crate) fn show(
@@ -447,6 +466,7 @@ pub(crate) fn show(
     opener: Option<Id>,
     side: Side,
     gap: f32,
+    head: impl FnOnce(&mut Ui),
     add: impl FnOnce(&mut Ui),
 ) {
     let (ctx, id, anchor) = (popup.ctx().clone(), popup.get_id(), popup.get_anchor());
@@ -456,7 +476,7 @@ pub(crate) fn show(
             .style(style)
             // (a click on a dimmed entry or a line does nothing)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| contents(ui, add));
+            .show(|ui| contents(ui, head, add));
         // The focus goes back to where it was. (K7) egui forgets it with Escape, so what counts is
         // what had it in the frame before.
         let had_focus = id.with("had focus");
@@ -467,6 +487,10 @@ pub(crate) fn show(
         if stays {
             ctx.data_mut(|d| d.insert_temp(had_focus, focused));
             return Some(shown?.inner);
+        }
+        if shown.is_some() {
+            // (so that the same Escape doesn't also close a dialog)
+            ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
         // (an arrow key only moves it after the menu was drawn)
         let is_in_menu = |now: Id| {
@@ -557,7 +581,7 @@ impl Row {
             return;
         }
         let show = || {
-            let shown = SubMenu::new().show(ui, &response, |ui| contents(ui, add));
+            let shown = SubMenu::new().show(ui, &response, |ui| contents(ui, |_| {}, add));
             shown.map(|menu| menu.inner)
         };
         let layer = LayerId::new(Order::Foreground, id);

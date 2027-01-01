@@ -3,7 +3,7 @@
 //! chose for all apps is in [`crate::look`].
 
 use crate::look::{Look, ROUND, look};
-use egui::epaint::RectShape;
+use egui::epaint::{PathShape, PathStroke, RectShape};
 use egui::style::ScrollAnimation;
 use egui::{
     Color32, ColorImage, Context, CornerRadius, Id, Painter, Rangef, Rect, Response, Shadow, Shape,
@@ -17,14 +17,14 @@ pub fn mark(visuals: &Visuals, part: f32) -> Color32 {
         .lerp_to_gamma(visuals.text_color(), part)
 }
 
-/// For text that says something less important. It can still be read well.
+/// For text that says something less important. It can still be read well, with 7:1. (C3)
 pub fn dim(visuals: &Visuals) -> Color32 {
-    mark(visuals, 0.7)
+    mark(visuals, 0.82)
 }
 
-/// For what can't be used now. It has a contrast of 3:1, also on the header bar. (C3)
+/// For what can't be used now. It can still be read. (C3)
 pub fn off(visuals: &Visuals) -> Color32 {
-    mark(visuals, 0.58)
+    mark(visuals, 0.68)
 }
 
 /// The ring around what has the keyboard focus. (K6) It is a stronger accent color, as it is also on
@@ -277,10 +277,10 @@ pub fn block(
             (Kind::Plain, false) => 255,
             _ => 90,
         };
-        let inset = f32::from(round.nw).max(2.0);
-        let light = Stroke::new(1.0, Color32::from_white_alpha(strength));
-        let line = rect.x_range().shrink(inset);
-        painter.hline(line, rect.top() + 1.5, light);
+        painter.add(lip(rect, round, Color32::from_white_alpha(strength), true));
+        // and where it doesn't
+        let dark = if visuals.dark_mode { 70 } else { 14 };
+        painter.add(lip(rect, round, Color32::from_black_alpha(dark), false));
     }
     ink
 }
@@ -292,6 +292,71 @@ fn shadow(down: i8, blur: u8, color: Color32) -> Shadow {
         spread: 0,
         color,
     }
+}
+
+/// A fine line just inside of the upper or the lower edge, where light hits it or doesn't. It goes
+/// along round corners, and gets weaker as they turn away from the light.
+pub(crate) fn lip(rect: Rect, round: CornerRadius, color: Color32, is_top: bool) -> Shape {
+    const STEPS: usize = 8;
+    let inner = rect.shrink(1.5);
+    let radius = (f32::from(round.nw) - 1.5).min(inner.height() / 2.0);
+    let edge = if is_top { inner.top() } else { inner.bottom() };
+    if radius < 1.0 {
+        return Shape::hline(inner.x_range(), edge, Stroke::new(1.0, color));
+    }
+    // (from the side to the edge)
+    let arc = (0..=STEPS).map(|n| {
+        let angle = n as f32 / STEPS as f32 * std::f32::consts::FRAC_PI_2;
+        vec2(1.0 - angle.sin(), 1.0 - angle.cos()) * radius
+    });
+    let arc: Vec<_> = arc.map(|by| vec2(by.y, by.x)).collect();
+    let y = |down: f32| if is_top { edge + down } else { edge - down };
+    let left = arc.iter().map(|by| pos2(inner.left() + by.x, y(by.y)));
+    let right = arc.iter().rev();
+    let right = right.map(|by| pos2(inner.right() - by.x, y(by.y)));
+    let line = left.chain(right).collect();
+    let stroke = PathStroke::new_uv(1.0, move |_, at| {
+        color.gamma_multiply((1.0 - (at.y - edge).abs() / radius).clamp(0.0, 1.0))
+    });
+    PathShape::line(line, stroke).into()
+}
+
+/// The chosen one of several tabs: a piece of glass with a little of the accent color in it, and an
+/// outline all around. (C2)
+pub(crate) fn chip(painter: &Painter, visuals: &Visuals, rect: Rect, round: CornerRadius) {
+    let color = accent(visuals);
+    let glow = color.gamma_multiply(if visuals.dark_mode { 0.55 } else { 0.35 });
+    painter.add(shadow(0, 9, glow).as_shape(rect, round));
+    block(painter, visuals, rect, round, Kind::Plain, Lift::Rest);
+    let tint = color.gamma_multiply(CHIP);
+    painter.add(fading(painter, rect, round, tint, true));
+    painter.rect_stroke(rect, round, Stroke::new(1.5, color), StrokeKind::Inside);
+    let light = if visuals.dark_mode { 110 } else { 255 };
+    let inner = rect.shrink(1.0);
+    painter.add(lip(inner, round, Color32::from_white_alpha(light), true));
+}
+
+/// How much of the accent color is in a chosen tab.
+const CHIP: f32 = 0.3;
+
+/// A round button of glass that lies on a bar, as the window buttons do.
+pub(crate) fn knob(
+    painter: &Painter,
+    visuals: &Visuals,
+    rect: Rect,
+    round: CornerRadius,
+    part: f32,
+) {
+    let dark = if visuals.dark_mode { 90 } else { 35 };
+    painter.add(shadow(1, 4, Color32::from_black_alpha(dark)).as_shape(rect, round));
+    // (or the shadow would be seen through it)
+    painter.rect_filled(rect, round, window_colors(visuals.dark_mode)[0]);
+    painter.add(raised(painter, visuals, rect, round, part));
+    painter.rect_stroke(rect, round, rim(visuals), StrokeKind::Inside);
+    let light = if visuals.dark_mode { 60 } else { 255 };
+    painter.add(lip(rect, round, Color32::from_white_alpha(light), true));
+    let dark = if visuals.dark_mode { 70 } else { 14 };
+    painter.add(lip(rect, round, Color32::from_black_alpha(dark), false));
 }
 
 /// Something people fill in lies a little deeper than what is around it. Its edge can be seen. (C3)
@@ -310,8 +375,11 @@ pub fn hollow(
     painter.rect_filled(rect, round, back);
     let dark = Color32::from_black_alpha(if visuals.dark_mode { 60 } else { 9 });
     painter.add(fading(painter, rect, round, dark, false));
-    let edge = edge.unwrap_or(mark(visuals, 0.5));
+    let edge = edge.unwrap_or(mark(visuals, 0.55));
     painter.rect_stroke(rect, round, Stroke::new(1.0, edge), StrokeKind::Inside);
+    // (the upper edge throws a shadow into it)
+    let dark = if visuals.dark_mode { 150 } else { 30 };
+    painter.add(lip(rect, round, Color32::from_black_alpha(dark), true));
 }
 
 /// A surface for things that belong together.
@@ -326,9 +394,6 @@ pub(crate) fn sheet(
         true => (70, Color32::from_white_alpha(17), 0.15, 26),
         false => (28, Color32::from_white_alpha(210), 0.14, 255),
     };
-    let line = Stroke::new(1.0, Color32::from_white_alpha(top));
-    let inset = f32::from(round.nw).max(1.0);
-    let y = rect.top() + 1.5;
     Shape::Vec(vec![
         shadow(3, 12, Color32::from_black_alpha(dark))
             .as_shape(rect, round)
@@ -336,7 +401,7 @@ pub(crate) fn sheet(
         // (or the shadow would be seen through it)
         RectShape::filled(rect, round, visuals.window_fill).into(),
         fading(painter, rect, round, light, false),
-        Shape::hline(rect.x_range().shrink(inset), y, line),
+        lip(rect, round, Color32::from_white_alpha(top), true),
         RectShape::stroke(
             rect,
             round,
@@ -356,6 +421,7 @@ pub(crate) fn float(
 ) -> Shape {
     let round = round.into();
     let dark = if visuals.dark_mode { 150 } else { 70 };
+    let light = if visuals.dark_mode { 45 } else { 255 };
     let edge = Stroke::new(1.0, mark(visuals, 0.35));
     Shape::Vec(vec![
         shadow(8, 28, Color32::from_black_alpha(dark))
@@ -364,6 +430,7 @@ pub(crate) fn float(
         RectShape::filled(rect, round, visuals.window_fill).into(),
         raised(painter, visuals, rect, round, 0.06),
         RectShape::stroke(rect, round, edge, StrokeKind::Inside).into(),
+        lip(rect, round, Color32::from_white_alpha(light), true),
     ])
 }
 

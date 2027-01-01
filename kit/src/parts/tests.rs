@@ -7,6 +7,7 @@ use egui::{Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput, pos2, 
 struct Window {
     ctx: Context,
     time: f64,
+    size: egui::Vec2,
     nodes: Vec<Node>,
 }
 
@@ -18,6 +19,7 @@ impl Window {
         Self {
             ctx,
             time: 0.0,
+            size: vec2(800.0, 600.0),
             nodes: Vec::new(),
         }
     }
@@ -25,7 +27,7 @@ impl Window {
     fn frame(&mut self, events: Vec<Event>, mut add: impl FnMut(&mut Ui)) {
         self.time += 0.02;
         let raw = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
             time: Some(self.time),
             events,
             ..Default::default()
@@ -39,7 +41,11 @@ impl Window {
 
     fn all(&self, name: &str) -> Vec<&Node> {
         let has_name = |node: &&Node| node.label() == Some(name) && node.bounds().is_some();
-        self.nodes.iter().filter(has_name).collect()
+        let mut all: Vec<_> = self.nodes.iter().filter(has_name).collect();
+        // (from the top)
+        let top = |node: &Node| node.bounds().map_or(0.0, |at| at.y0);
+        all.sort_by(|a, b| top(a).total_cmp(&top(b)));
+        all
     }
 
     #[track_caller]
@@ -78,15 +84,18 @@ impl Window {
     }
 
     fn press(&mut self, key: Key, mut add: impl FnMut(&mut Ui)) {
-        let event = |pressed| Event::Key {
-            key,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        };
-        self.frame(vec![event(true)], &mut add);
-        self.frame(vec![event(false)], &mut add);
+        self.frame(vec![event(key, true)], &mut add);
+        self.frame(vec![event(key, false)], &mut add);
+    }
+}
+
+fn event(key: Key, pressed: bool) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
     }
 }
 
@@ -292,9 +301,9 @@ impl Asks {
     fn add(&mut self, ui: &mut Ui) {
         self.is_open |= Button::new("Ask").show(ui);
         self.behind += i32::from(Button::new("Behind").show(ui));
-        let dialog = Dialog::new("A question");
+        let dialog = Dialog::new("asks", "A question");
         let dialog = match self.can_harm {
-            true => dialog.harm("delete", "Delete 3 files"),
+            true => dialog.action("delete", Button::new("Delete 3 files").danger()),
             false => dialog.action("rename", Button::new("Rename").important()),
         };
         let chosen = dialog.show(ui.ctx(), &mut self.is_open, |ui| {
@@ -389,26 +398,82 @@ fn a_notice_goes_after_a_while_but_an_error_stays() {
 }
 
 #[test]
-fn the_button_of_a_notice_says_which_one() {
+fn a_fourth_notice_waits_if_the_others_still_matter() {
     let mut window = Window::new();
     let mut notices = Notices::default();
-    for (n, kind) in [Kind::Bad, Kind::Good, Kind::Plain, Kind::Plain]
-        .into_iter()
-        .enumerate()
-    {
+    for n in 0..4 {
+        let kind = if n == 0 { Kind::Bad } else { Kind::Plain };
         notices.offer(kind, "Something happened", n, &format!("Undo {n}"));
     }
     let mut chosen = None;
     let mut add = |ui: &mut Ui| chosen = chosen.or(notices.show(ui));
     window.frame(vec![], &mut add);
     window.frame(vec![], &mut add);
-    // there is room for three, and the error isn't what goes
-    assert!(window.all("Undo 1").is_empty());
-    assert_eq!(window.all("Undo 0").len(), 1);
+    assert_eq!(window.all("Undo 1").len(), 1);
+    assert!(window.all("Undo 3").is_empty());
     window.click("Undo 2", &mut add);
     window.frame(vec![], &mut add);
+    window.frame(vec![], &mut add);
     assert!(window.all("Undo 2").is_empty());
+    assert_eq!(window.all("Undo 3").len(), 1);
     assert_eq!(chosen, Some(2));
+}
+
+#[test]
+fn a_notice_without_a_button_makes_room_and_is_there_once() {
+    let mut notices = Notices::<()>::default();
+    notices.tell(Kind::Good, "Saved");
+    notices.tell(Kind::Good, "Saved");
+    for n in 0..3 {
+        notices.offer(Kind::Plain, format!("{n} files are gone"), (), "Undo");
+    }
+    let mut window = Window::new();
+    let mut add = |ui: &mut Ui| {
+        notices.show(ui);
+    };
+    window.frame(vec![], &mut add);
+    window.frame(vec![], &mut add);
+    assert!(window.all("Saved").is_empty());
+    assert_eq!(window.all("Undo").len(), 3);
+}
+
+#[test]
+fn a_notice_stays_while_the_pointer_rests_on_it() {
+    let mut window = Window::new();
+    let mut notices = Notices::default();
+    notices.offer(Kind::Plain, "3 files are in the trash", (), "Undo");
+    let mut add = |ui: &mut Ui| {
+        notices.show(ui);
+    };
+    window.frame(vec![], &mut add);
+    window.frame(vec![], &mut add);
+    let at = window.rect("Undo").center();
+    window.frame(vec![Event::PointerMoved(at)], &mut add);
+    // (nothing is drawn until its time is up)
+    window.time += 30.0;
+    window.frame(vec![], &mut add);
+    window.frame(vec![], &mut add);
+    assert_eq!(window.all("Undo").len(), 1);
+}
+
+#[test]
+fn screen_readers_hear_of_an_error() {
+    use egui::accesskit::{Live, Role};
+    let mut window = Window::new();
+    let mut notices = Notices::<()>::default();
+    notices.tell(Kind::Bad, "The server doesn't answer");
+    window.frame(vec![], |ui| {
+        notices.show(ui);
+    });
+    window.frame(vec![], |ui| {
+        notices.show(ui);
+    });
+    let all = window.all("Error: The server doesn't answer");
+    assert_eq!(all.len(), 1);
+    assert_eq!(
+        (all[0].role(), all[0].live()),
+        (Role::Alert, Some(Live::Assertive))
+    );
 }
 
 #[test]
@@ -419,7 +484,7 @@ fn a_form_starts_in_its_first_field_and_enter_there_answers_it() {
     let mut add = |ui: &mut Ui| {
         let can_run = name.len() > 2;
         let button = Button::new("Rename").needs(can_run, "Write a longer name");
-        let dialog = Dialog::new("Rename the folder").action("rename", button);
+        let dialog = Dialog::new("rename", "Rename the folder").action("rename", button);
         let answer = dialog.show(ui.ctx(), &mut is_open, |ui| {
             Field::new("New name", &mut name).show(ui);
             Field::search("Comment", &mut other).show(ui);
@@ -442,7 +507,7 @@ fn enter_on_a_button_in_a_form_answers_nothing() {
     let mut window = Window::new();
     let (mut text, mut is_open) = ("tax".to_owned(), true);
     let mut add = |ui: &mut Ui| {
-        let dialog = Dialog::new("Find").action((), Button::new("Find all"));
+        let dialog = Dialog::new("find", "Find").action((), Button::new("Find all"));
         let answer = dialog.show(ui.ctx(), &mut is_open, |ui| {
             Field::search("Text", &mut text).show(ui);
         });
@@ -454,4 +519,438 @@ fn enter_on_a_button_in_a_form_answers_nothing() {
     window.press(Key::Tab, &mut add);
     window.press(Key::Enter, &mut add);
     assert_eq!((&text[..], is_open), ("", true));
+}
+
+#[test]
+fn a_choice_that_is_there_twice_is_two() {
+    for has_tabs in [false, true] {
+        let mut window = Window::new();
+        let (mut first, mut second) = (0, 0);
+        let mut add = |ui: &mut Ui| {
+            for now in [&mut first, &mut second] {
+                card(ui, |ui| {
+                    let all = [(0, "Low"), (1, "High"), (2, "Best")];
+                    let choice = OneOf::new("Resolution", now, all);
+                    match has_tabs {
+                        true => choice.tabs(ui),
+                        false => choice.radios(ui),
+                    }
+                });
+            }
+        };
+        window.frame(vec![], &mut add);
+        window.press(Key::Tab, &mut add);
+        window.press(Key::ArrowDown, &mut add);
+        // (that is the second one)
+        window.click("Best", &mut add);
+        assert_eq!((first, second), (1, 2));
+    }
+}
+
+#[test]
+fn a_click_takes_the_keyboard_along_if_the_choice_has_it() {
+    let mut window = Window::new();
+    let mut now = 0;
+    let mut add = |ui: &mut Ui| {
+        let all = [(0, "Name"), (1, "Size"), (2, "Date"), (3, "Kind")];
+        OneOf::new("Sort by", &mut now, all).tabs(ui);
+    };
+    window.frame(vec![], &mut add);
+    window.press(Key::Tab, &mut add);
+    window.click("Date", &mut add);
+    window.press(Key::ArrowLeft, &mut add);
+    assert_eq!(now, 1);
+}
+
+#[test]
+fn enter_in_a_list_changes_nothing_before_somebody_writes() {
+    let mut window = Window::new();
+    let mut now = 5;
+    let mut add = |ui: &mut Ui| {
+        let all = (0..12).map(|n| (n, format!("Font {n}")));
+        assert!(!OneOf::new("Font", &mut now, all).list(ui));
+    };
+    window.frame(vec![], &mut add);
+    window.press(Key::Tab, &mut add);
+    // (the arrow keys open it as well)
+    window.press(Key::ArrowDown, &mut add);
+    window.frame(vec![], &mut add);
+    assert!(!window.all("Font 3").is_empty());
+    // nothing has this name, so the list stays and people can go on writing
+    window.frame(vec![Event::Text("x".into())], &mut add);
+    window.press(Key::Enter, &mut add);
+    window.frame(vec![], &mut add);
+    assert!(!window.all("Search").is_empty());
+    window.press(Key::Backspace, &mut add);
+    window.press(Key::Enter, &mut add);
+    window.frame(vec![], &mut add);
+    assert!(window.all("Font 3").is_empty());
+}
+
+#[test]
+fn a_list_is_as_high_as_what_is_in_it() {
+    let mut window = Window::new();
+    window.size = vec2(600.0, 2000.0);
+    let mut now = 0;
+    let mut add = |ui: &mut Ui| {
+        let all = (0..30).map(|n| (n, format!("Font {n}")));
+        OneOf::new("Font", &mut now, all).list(ui);
+    };
+    window.click("Font", &mut add);
+    for _ in 0..3 {
+        window.frame(vec![], &mut add);
+    }
+    let rows = window.rect("Font 29").bottom() - window.rect("Font 0").top();
+    assert_eq!(rows, 30.0 * 32.0);
+}
+
+#[test]
+fn what_is_too_wide_stays_in_the_window() {
+    let mut window = Window::new();
+    window.size = vec2(480.0, 360.0);
+    let (mut tab, mut device, mut on, mut text) = (0, 0, false, String::new());
+    let long = "The headphones on the desk in the room at the end of the hall on the third floor";
+    let wrong = "A folder with this name exists. Choose another one, or delete that folder first.";
+    let mut add = |ui: &mut Ui| {
+        let tabs = [
+            "General settings",
+            "About this computer",
+            "Appearance",
+            "Notifications",
+            "Permissions",
+            "Advanced",
+        ];
+        OneOf::new("Page", &mut tab, tabs.into_iter().enumerate()).tabs(ui);
+        OneOf::new("Output", &mut device, [(0, long)]).list(ui);
+        Check::new(long, &mut on).show(ui);
+        Field::new("Name", &mut text)
+            .width(900.0)
+            .problem(Some(wrong))
+            .show(ui);
+        let _ = Button::new(format!("Delete {long}")).show(ui);
+    };
+    window.frame(vec![], &mut add);
+    window.frame(vec![], &mut add);
+    for name in [
+        "Page",
+        "Output",
+        long,
+        "Name",
+        wrong,
+        &format!("Delete {long}"),
+    ] {
+        let rect = window.rect(name);
+        assert!(rect.right() <= 480.0, "{name}: {rect:?}");
+    }
+    window.click("Page", &mut add);
+    window.frame(vec![], &mut add);
+    window.click("Advanced", &mut add);
+    assert_eq!(tab, 5);
+}
+
+#[test]
+fn what_is_missing_stays_missing() {
+    let mut window = Window::new();
+    let (mut on, mut text, mut value, mut now) = (false, String::new(), 1.0, 0);
+    window.frame(vec![], |ui| {
+        let (first, then) = ("Choose a file first", "Write a name first");
+        let button = Button::new("Save").needs(false, first).needs(true, then);
+        let _ = button.show(ui);
+        let check = Check::new("Hidden", &mut on).needs(false, first);
+        check.needs(true, then).show(ui);
+        let field = Field::new("Name", &mut text).needs(false, first);
+        field.needs(true, then).show(ui);
+        let slider = Slider::new("Volume", &mut value, 0.0..=9.0).needs(false, first);
+        slider.needs(true, then).show(ui);
+        let list = OneOf::new("Sort by", &mut now, [(0, "Size")]).needs(false, first);
+        list.needs(true, then).list(ui);
+    });
+    for name in ["Save", "Hidden", "Name", "Volume", "Sort by"] {
+        assert!(window.all(name)[0].is_disabled(), "{name}");
+    }
+}
+
+#[test]
+fn a_slider_goes_to_the_next_step_and_changes_only_if_somebody_does_it() {
+    let slide = |from: f64, to: f64, step: f64, value: f64, key: Option<Key>| {
+        let mut window = Window::new();
+        let (mut value, mut changes) = (value, 0);
+        let mut add = |ui: &mut Ui| {
+            let slider = Slider::new("Volume", &mut value, from..=to).step(step);
+            changes += i32::from(slider.show(ui));
+        };
+        window.frame(vec![], &mut add);
+        window.press(Key::Tab, &mut add);
+        if let Some(key) = key {
+            window.press(key, &mut add);
+        }
+        let node = window.all("Volume")[0];
+        (value, changes, node.value().unwrap().to_owned())
+    };
+    let (left, right) = (Some(Key::ArrowLeft), Some(Key::ArrowRight));
+    assert_eq!(slide(0.0, 10.0, 3.0, 10.0, left), (9.0, 1, "9".into()));
+    assert_eq!(slide(0.0, 10.0, 3.0, 9.0, right), (10.0, 1, "10".into()));
+    assert_eq!(slide(0.0, 10.0, 3.0, 4.0, right), (6.0, 1, "6".into()));
+    // a value from elsewhere stays as it is
+    assert_eq!(
+        slide(0.0, 100.0, 1.0, 150.0, None),
+        (150.0, 0, "100".into())
+    );
+    assert_eq!(slide(0.5, 9.5, 1.0, 0.5, None), (0.5, 0, "0.5".into()));
+    // there is nothing to choose
+    assert_eq!(slide(0.0, 0.0, 1.0, 0.0, right).1, 0);
+    assert_eq!(slide(0.0, -1.0, 1.0, 0.0, right).1, 0);
+}
+
+#[test]
+fn screen_readers_can_move_a_slider() {
+    use egui::accesskit::{Action, ActionData, ActionRequest, TreeId};
+    let mut window = Window::new();
+    let (mut value, mut id) = (20.0, Id::NULL);
+    let mut add = |ui: &mut Ui| {
+        id = ui.make_persistent_id("Volume");
+        Slider::new("Volume", &mut value, 0.0..=100.0)
+            .unit("%")
+            .show(ui);
+    };
+    window.frame(vec![], &mut add);
+    let node = window.all("Volume")[0];
+    assert_eq!(node.max_numeric_value(), Some(100.0));
+    assert_eq!(node.value(), Some("20%"));
+    assert!(node.supports_action(Action::Increment));
+    let request = ActionRequest {
+        action: Action::SetValue,
+        target_tree: TreeId::ROOT,
+        target_node: id.accesskit_id(),
+        data: Some(ActionData::NumericValue(70.2)),
+    };
+    let mut add = |ui: &mut Ui| {
+        Slider::new("Volume", &mut value, 0.0..=100.0)
+            .unit("%")
+            .show(ui);
+    };
+    window.frame(vec![Event::AccessKitActionRequest(request)], &mut add);
+    assert_eq!(value, 70.0);
+}
+
+#[test]
+fn screen_readers_know_what_a_choice_is_about() {
+    use egui::accesskit::Role;
+    let mut window = Window::new();
+    let (mut now, mut password) = (0, "secret".to_owned());
+    window.frame(vec![], |ui| {
+        heading(ui, "Files");
+        OneOf::new("Sort by", &mut now, [(0, "Name"), (1, "Size")]).radios(ui);
+        OneOf::new("View", &mut now, [(0, "Icons"), (1, "Table")]).tabs(ui);
+        Field::new("Password", &mut password).secret().show(ui);
+    });
+    for (name, role) in [
+        ("Files", Role::Heading),
+        ("Sort by", Role::RadioGroup),
+        ("View", Role::TabList),
+        ("Password", Role::PasswordInput),
+    ] {
+        let named = |node: &&Node| node.label() == Some(name);
+        let node = window.nodes.iter().find(named);
+        assert_eq!(node.map(Node::role), Some(role), "{name}");
+    }
+}
+
+#[test]
+fn a_question_that_enter_opened_waits_until_it_is_let_go() {
+    let (mut window, mut asks) = (Window::new(), Asks::default());
+    window.frame(vec![], |ui| asks.add(ui));
+    window.press(Key::Tab, |ui| asks.add(ui));
+    for _ in 0..5 {
+        // (the keyboard repeats it)
+        window.frame(vec![event(Key::Enter, true)], |ui| asks.add(ui));
+    }
+    assert!(asks.is_open && asks.chosen.is_empty());
+    window.frame(vec![event(Key::Enter, false)], |ui| asks.add(ui));
+    window.press(Key::Enter, |ui| asks.add(ui));
+    assert_eq!(asks.chosen, ["rename"]);
+}
+
+#[test]
+fn escape_does_one_thing_at_a_time() {
+    let mut window = Window::new();
+    let (mut first, mut second, mut text) = (true, true, "tax".to_owned());
+    let mut count = |window: &mut Window, key: Option<Key>| {
+        let mut add = |ui: &mut Ui| {
+            let close = || Button::new("Done");
+            let dialog = Dialog::new("first", "First").action((), close());
+            dialog.show(ui.ctx(), &mut first, |_| {});
+            let dialog = Dialog::new("second", "Second").action((), close());
+            dialog.show(ui.ctx(), &mut second, |ui| {
+                Field::search("Text", &mut text).show(ui);
+            });
+        };
+        match key {
+            Some(key) => window.press(key, &mut add),
+            None => window.frame(vec![], &mut add),
+        }
+        (text.clone(), first, second)
+    };
+    count(&mut window, None);
+    count(&mut window, None);
+    let escape = Some(Key::Escape);
+    // it empties the field, closes the dialog with the keyboard, and then the other one
+    assert_eq!(count(&mut window, escape), ("".into(), true, true));
+    assert_eq!(count(&mut window, escape), ("".into(), true, false));
+    assert_eq!(count(&mut window, escape), ("".into(), false, false));
+}
+
+#[test]
+fn escape_without_a_focus_closes_only_the_dialog_in_front() {
+    let mut window = Window::new();
+    let (mut first, mut second) = (true, true);
+    let mut add = |ui: &mut Ui| {
+        let dialog = Dialog::<()>::new("first", "First");
+        dialog.show(ui.ctx(), &mut first, |_| {});
+        let dialog = Dialog::<()>::new("second", "Second");
+        dialog.show(ui.ctx(), &mut second, |_| {});
+        ui.memory_mut(|m| m.stop_text_input());
+    };
+    window.frame(vec![], &mut add);
+    window.frame(vec![], &mut add);
+    window.press(Key::Escape, &mut add);
+    assert_eq!((first, second), (true, false));
+}
+
+#[test]
+fn escape_closes_a_menu_before_the_question() {
+    use crate::menu::{self, Command, Item};
+    let mut window = Window::new();
+    let mut is_open = true;
+    let mut add = |ui: &mut Ui| {
+        let row = ui.button("A file");
+        let items: [Item<()>; 1] = [Command::new((), "Open").into()];
+        menu::context(&row, &items);
+        let dialog = Dialog::<()>::new("asks", "A question");
+        dialog.show(ui.ctx(), &mut is_open, |_| {});
+    };
+    window.frame(vec![], &mut add);
+    let at = window.rect("A file").center();
+    for pressed in [true, false] {
+        let press = Event::PointerButton {
+            pos: at,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        window.frame(vec![Event::PointerMoved(at), press], &mut add);
+    }
+    window.frame(vec![], &mut add);
+    assert_eq!(window.all("Open").len(), 1);
+    window.press(Key::Escape, &mut add);
+    window.frame(vec![], &mut add);
+    assert!(window.all("Open").is_empty());
+    assert!(is_open);
+}
+
+#[test]
+fn a_question_stays_where_it_is_when_its_title_changes() {
+    let mut window = Window::new();
+    let mut is_open = true;
+    let mut place = |window: &mut Window, title: &str, by: egui::Vec2| {
+        let mut add = |ui: &mut Ui| {
+            Dialog::<()>::new("rename", title).show(ui.ctx(), &mut is_open, |_| {});
+        };
+        window.frame(vec![], &mut add);
+        window.frame(vec![], &mut add);
+        let at = window.rect(title).center();
+        if by != egui::Vec2::ZERO {
+            window.drag(at, at + by, &mut add);
+            window.frame(vec![], &mut add);
+        }
+        window.rect(title).center()
+    };
+    let moved = place(&mut window, "Rename a", vec2(50.0, 80.0));
+    let after = place(&mut window, "Rename ab", egui::Vec2::ZERO);
+    assert!((moved - after).length() < 1.0, "{moved:?} {after:?}");
+}
+
+#[test]
+fn a_dialog_starts_afresh_when_it_opens_again() {
+    let mut window = Window::new();
+    let mut password = "secret".to_owned();
+    let mut add = |ui: &mut Ui| {
+        let dialog = Dialog::new("log in", "Log in").action((), Button::new("Log in now"));
+        dialog.show(ui.ctx(), &mut true, |ui| {
+            Field::new("Password", &mut password).secret().show(ui);
+        });
+    };
+    window.frame(vec![], &mut add);
+    window.click("Show the password", &mut add);
+    window.frame(vec![], &mut add);
+    assert_eq!(window.all("Hide the password").len(), 1);
+    // (an app can also stop calling it)
+    for _ in 0..3 {
+        window.frame(vec![], |_| {});
+    }
+    window.frame(vec![], &mut add);
+    window.frame(vec![], &mut add);
+    assert_eq!(window.all("Show the password").len(), 1);
+    window.frame(vec![Event::Text("x".into())], &mut add);
+    assert_eq!(password, "secretx", "the field has the keyboard again");
+}
+
+#[test]
+fn many_buttons_of_a_question_are_below_each_other() {
+    let mut window = Window::new();
+    window.size = vec2(480.0, 360.0);
+    let names = [
+        "Keep both of the files",
+        "Replace the older file",
+        "Skip this file for now",
+    ];
+    let mut add = |ui: &mut Ui| {
+        let dialog = Dialog::new("conflict", "Both are called Invoices");
+        let dialog = (names.iter()).fold(dialog, |it, name| it.action(name, Button::new(*name)));
+        dialog.show(ui.ctx(), &mut true, |_| {});
+    };
+    window.frame(vec![], &mut add);
+    window.frame(vec![], &mut add);
+    let mut bottom = window.rect("Cancel").bottom();
+    for name in names {
+        let rect = window.rect(name);
+        assert!(rect.top() > bottom && rect.left() > 0.0 && rect.right() < 480.0);
+        bottom = rect.bottom();
+    }
+    assert!(bottom <= 360.0);
+}
+
+#[test]
+fn a_notice_never_covers_a_question() {
+    let mut window = Window::new();
+    window.size = vec2(480.0, 360.0);
+    let mut notices = Notices::default();
+    let (mut asks, mut is_told) = (Asks::default(), false);
+    (asks.can_harm, asks.is_open) = (true, true);
+    let mut add = |ui: &mut Ui| {
+        asks.add(ui);
+        if std::mem::take(&mut is_told) {
+            for n in 0..3 {
+                notices.offer(Kind::Bad, format!("Error {n}"), (), "Try again");
+            }
+        }
+        assert_eq!(notices.show(ui), None);
+    };
+    window.frame(vec![], &mut add);
+    window.frame(vec![], &mut add);
+    is_told = true;
+    let mut add = |ui: &mut Ui| {
+        asks.add(ui);
+        if std::mem::take(&mut is_told) {
+            for n in 0..3 {
+                notices.offer(Kind::Bad, format!("Error {n}"), (), "Try again");
+            }
+        }
+        assert_eq!(notices.show(ui), None);
+    };
+    for _ in 0..4 {
+        window.frame(vec![], &mut add);
+    }
+    window.click("Delete 3 files", &mut add);
+    assert_eq!(asks.chosen, ["delete"]);
 }

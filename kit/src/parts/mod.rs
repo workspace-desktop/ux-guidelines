@@ -24,10 +24,11 @@ pub use slider::Slider;
 pub use work::{Progress, spinner};
 
 use crate::style;
-use egui::{CornerRadius, Galley, Rect, Response, Stroke, StrokeKind, TextStyle, Ui};
+use egui::text::{LayoutJob, TextWrapping};
+use egui::{Context, CornerRadius, Galley, Id, Rect, Response, Stroke, StrokeKind, TextStyle, Ui};
 use std::sync::Arc;
 
-/// The ring around what has the keyboard. (K6)
+/// The ring around what has the keyboard, for what has the background of the window. (K6)
 fn focus_ring(ui: &Ui, item: &Response, rect: Rect, round: CornerRadius) {
     if item.has_focus() {
         let ring = style::ring(ui.visuals());
@@ -36,11 +37,75 @@ fn focus_ring(ui: &Ui, item: &Response, rect: Rect, round: CornerRadius) {
     }
 }
 
+/// The same a little outside of `rect`, for what has a color of its own. The ring couldn't always be
+/// seen on that.
+fn ring_around(ui: &Ui, item: &Response, rect: Rect, round: CornerRadius) {
+    let outer = match round == CornerRadius::ZERO {
+        true => round,
+        false => round + CornerRadius::same(3),
+    };
+    focus_ring(ui, item, rect.expand(3.0), outer);
+}
+
+/// Something with this name keeps its ID when other things come and go before it. If the same name
+/// is there again, such as in a second card, that gets another ID.
+fn own_id(ui: &Ui, name: &str) -> Id {
+    let id = ui.make_persistent_id(name);
+    let (uses, pass) = (id.with("uses"), ui.ctx().cumulative_pass_nr());
+    let count = ui.data_mut(|d| {
+        let before = d.get_temp::<(u64, u32)>(uses);
+        let count = before.map_or(0, |(at, count)| if at == pass { count + 1 } else { 0 });
+        d.insert_temp(uses, (pass, count));
+        count
+    });
+    if count == 0 { id } else { id.with(count) }
+}
+
+/// What a part remembers, and the frame in which it did.
+#[derive(Clone)]
+struct Kept<T>(u64, T);
+
+/// What a part remembers from the frame before. If it wasn't there then, it starts afresh.
+fn kept<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id) -> Option<T> {
+    let Kept(at, value) = ctx.data(|d| d.get_temp::<Kept<T>>(id))?;
+    (at + 1 >= ctx.cumulative_frame_nr()).then_some(value)
+}
+
+fn keep<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id, value: T) {
+    let now = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| d.insert_temp(id, Kept(now, value)));
+}
+
+/// How wide something can be here, or in a row of its own if it can go to the next one.
+fn room(ui: &Ui) -> f32 {
+    let width = match ui.layout().main_wrap {
+        true => ui.max_rect().width(),
+        false => ui.available_width(),
+    };
+    width.max(60.0)
+}
+
 /// What can't be used now has no light and no shadow.
 fn flat(painter: &egui::Painter, visuals: &egui::Visuals, rect: Rect, round: CornerRadius) {
     painter.rect_filled(rect, round, style::veil(visuals, 0.05));
     let edge = Stroke::new(1.0, style::veil(visuals, 0.16));
     painter.rect_stroke(rect, round, edge, StrokeKind::Inside);
+}
+
+/// Text that goes on in the next line if it is wider than that.
+fn lines(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
+    let font = TextStyle::Button.resolve(ui.style());
+    ui.painter()
+        .layout(text.to_owned(), font, egui::Color32::PLACEHOLDER, width)
+}
+
+/// A line of text that ends with three dots if it is wider than that.
+fn short(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
+    let font = TextStyle::Button.resolve(ui.style());
+    let color = egui::Color32::PLACEHOLDER;
+    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = TextWrapping::truncate_at_width(width);
+    ui.painter().layout_job(job)
 }
 
 /// A line of text. Its color comes when it is painted.
