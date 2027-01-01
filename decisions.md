@@ -27,6 +27,14 @@ You can try points 2, 4, 5, 6, 8, 11, 12, 14, 15, 16, 17 and 18 in the [example 
 - Nothing is a secret. (Principle 1, K9)
 - Every new app is written in Rust with egui, from the prototype on. A release candidate only gets fixes. (V1, V2, V4)
 
+## Decided on 2027-01-01
+
+- Every entry in a menu has an icon. (M17)
+- The edge that resizes a window gets wider. (S9)
+- People can choose how round the corners are, with three steps as in COSMIC. (C9)
+- Apps aren't flat and show the accent color. (C8, C10) Where exactly the accent color goes is my proposal.
+- Themes get a repository of their own, see point 20.
+
 The points below keep their numbers.
 
 ## 1. Same height for all header bars?
@@ -73,7 +81,7 @@ The `AGENTS.md` of Workspace says that chosen, pressed and hovered controls look
 
 ## 9. Which license for this repository?
 
-Decided: CC BY 4.0. Everyone may use and change the text if they name the source. It fits into Workspace, which is GPLv3, and into Filespace, which is Apache 2.0. The license for the code of the starter kit is still open, see point 19.
+Decided: CC BY 4.0. Everyone may use and change the text if they name the source. It fits into Workspace, which is GPLv3, and into Filespace, which is moving from Apache 2.0 to the GPL. The code of the starter kit has its own license, see point 19.
 
 ## 10. Make the repository public?
 
@@ -157,11 +165,13 @@ Decided: they can place buttons in the row below the header bar and in the botto
 
 Decided: every new app is Rust with egui from the prototype on.
 
+The code of the starter kit is under Apache 2.0, also decided. CC BY from point 9 is for text only, so the code needs its own license. The apps are under the GPL or moving to it. The kit is a library, and GPLv3 apps can use Apache 2.0 code. Code that others contribute to an app under the GPL can only move into the kit with their permission.
+
 **Recommendation for the rest:**
 
 - Build a shared starter kit in Rust first, with the header bar, the bottom bar, the search, menus outside the window, the focus ring and the settings of the desktop. A new app then looks right from its first day. The menu code of filespace#141 is a good first piece.
 - The kit goes into this repository, next to the rules, with a small example app in egui. Then one pull request changes a rule, the code for it and the example together, and they can't drift apart. The example app replaces the HTML example once it can show the same things. Apps use the kit as a Git dependency. It can still get its own repository later.
-- Two things have to happen before an app uses the kit. This repository has to be public (point 10), because Filespace and Workspace are public and nobody else could build them otherwise. And the code needs its own license. I recommend Apache 2.0, because it fits into Filespace, which is Apache 2.0, and into Workspace, which is GPLv3. CC BY from point 9 is for text only.
+- The first part is the header bar, the bottom bar and the menus, in [kit](kit). Filespace has to move from egui 0.36 to 0.38 before it can use them.
 - Settings, Workspace Monitor, Setup, Check and Shot use JavaScript today, together about 51,000 lines. Settings alone has 38,000. V1 doesn't force them to move at once. I would move Workspace Monitor first, because it is small and shows what the kit lacks. Settings needs new pages for point 15 anyway, so that is the right moment to move it.
 
 Slow builds are less of a problem than expected while working on an app. I changed one line and measured until the program was built again:
@@ -174,6 +184,33 @@ Slow builds are less of a problem than expected while working on an app. I chang
 These are builds for development, on this computer while it was busy. The small one optimizes its libraries, the file picker doesn't. Builds for a release take longer, and I didn't measure those. The app also has to start again after each change.
 
 Changing an egui app while it runs is possible with extra tools, but they are young. My one try with `hot-lib-reloader` built, but it didn't start, and I stopped there. I wouldn't depend on it.
+
+## 20. Where do themes live?
+
+Decided: in a new repository called `themes`, under Apache 2.0. It has the themes that exist today and a library that reads them, for egui, GTK and maybe other toolkits. Workspace and Filespace move to it later.
+
+Today, the themes are nine CSS files in the repository of Workspace. The part that reads them exists twice: in JavaScript for Workspace and in Rust for Filespace. The kit has the colors of the default theme built in until there is a library.
+
+## 21. Where do people choose the corners?
+
+Workspace already has "Rounded corners" in Settings, under Appearance, as a number of pixels for the corners of windows. The kit reads it, and everything inside the window goes along.
+
+**Recommendation:** Show three choices there, Round (12 px), Slightly round (6 px) and Square (0), and keep the number as "Custom". The bar, the menus and Settings itself should follow it too. Today, they have the corners of their theme.
+
+## 22. Where may a window be frosted?
+
+Silas wants blur, probably in sidebars and maybe in header bars, and decides after seeing it. A demo shows the sidebar, the header bar and both.
+
+It works like this: the app leaves a part of its window see-through and tells the desktop where that part is. The desktop blurs what is behind it. There is a standard Wayland protocol for that, [ext-background-effect-v1](https://wayland.app/protocols/ext-background-effect-v1). Workspace can't do it for app windows yet, see [workspace#225](https://github.com/workspace-desktop/workspace/issues/225). Until then, and on other desktops without it, apps are solid.
+
+Blur alone doesn't make text easy to read. With the colors of the kit, this much of the surface has to be its own color, or the contrast gets too low over a white or a black window:
+
+| Colors | Normal text | Dimmed text |
+| --- | --- | --- |
+| Dark | 66% | 84% |
+| Light | 53% | 86% |
+
+**Recommendation:** Frost the sidebar and leave the header bar solid. The sidebar is a large, calm surface with few words. The header bar has the title and all the buttons, and it is how people tell the window in front from the others. A frosted sidebar has no dimmed text, so 70% is enough and the blur can still be seen.
 
 ## Where I would push back
 
