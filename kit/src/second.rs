@@ -6,19 +6,17 @@ use crate::header::{self, BUTTON};
 use crate::icon;
 use crate::look::look;
 use crate::menu::{self, Command, Item};
-use crate::own::{self, Bar, Fixed, Own, Row};
+use crate::own::{self, Bar, Fixed, FromShown, Own, Row, Size, Slot};
 use crate::parts::{Field, short};
 use crate::style::{self, dim, veil};
 use crate::tip::Tip;
 use egui::accesskit::AriaCurrent;
 use egui::{
-    Frame, Id, Panel, Popup, Rect, Role, Sense, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo,
-    pos2, vec2,
+    Frame, Id, Panel, Popup, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 
 const HEIGHT: f32 = 46.0;
 const SHAPE: f32 = 30.0;
-const GAP: f32 = 4.0;
 const MARGIN: f32 = 8.0;
 /// How narrow the path gets before the actions leave.
 const PATH: f32 = 180.0;
@@ -73,12 +71,15 @@ impl<'a, C: Clone + PartialEq> Second<'a, C> {
         self
     }
 
-    /// Buttons that people choose themselves, instead of `actions`. Call it after `nav`. `all` is the
+    /// Buttons that people choose themselves, instead of `actions`. Call it after everything else. `all` is the
     /// main menu. (H20)
     pub fn own(mut self, own: &'a mut Own<C>, all: &[Item<C>]) -> Self {
-        let fixed = self.nav.iter().map(|it| it.id.clone());
-        let row = own.row(Bar::Top, all, fixed);
-        self.nav.retain(|it| row.has_command(it));
+        let fixed = |it: &Command<C>| Slot::Fixed(Fixed::Command(it.id.clone()));
+        let before = self.nav.iter().map(fixed);
+        let before = before.chain([Slot::Fixed(Fixed::Main)]).collect();
+        let after = self.search.iter().map(|_| Slot::Fixed(Fixed::Search));
+        let row = own.row(Bar::Top, all, before, after.collect());
+        self.actions = row.commands();
         self.own = Some(row);
         self
     }
@@ -112,81 +113,97 @@ impl<'a, C: Clone + PartialEq> Second<'a, C> {
         let line = Stroke::new(1.0, veil(&visuals, 0.12));
         ui.painter().hline(row.x_range(), row.bottom() - 0.5, line);
 
-        let font = TextStyle::Button.resolve(ui.style());
-        let width = |command: &Command<C>| {
-            let name = command.name.clone();
-            let name = ui
-                .painter()
-                .layout_no_wrap(name, font.clone(), egui::Color32::WHITE);
-            let icon = command.icon.map_or(0.0, |_| 24.0);
-            (name.size().x + icon + 18.0).ceil()
-        };
-        let widths: Vec<f32> = self.actions.iter().map(width).collect();
-        let of_nav = self.nav.len() as f32 * (BUTTON + GAP);
-        let room = row.width() - 2.0 * MARGIN - of_nav;
-        // The path gets narrower first, then the search, and then the actions leave. (H14)
         let mut own = self.own.take();
-        let of_own = own.as_mut().map_or(0.0, |own| {
+        if let Some(own) = &mut own {
             own.of_bar(ui, row);
-            own.width(ui, (room - PATH).max(0.0))
-        });
-        let room = room - of_own;
-        let least_search = self.search.as_ref().map_or(0.0, |_| LEAST_SEARCH + GAP);
-        let of_actions = |count: usize| widths[..count].iter().map(|it| it + GAP).sum::<f32>();
-        let fits = |count: &usize| of_actions(*count) + least_search + PATH <= room;
-        let shown = (0..=widths.len()).rev().find(fits).unwrap_or(0);
-        let left = room - of_actions(shown);
-        let search = match self.search {
-            Some(_) => (left - PATH - GAP).clamp(LEAST_SEARCH, SEARCH),
-            None => 0.0,
+        }
+        let is_on = own.as_ref().is_some_and(Row::is_on);
+        let gap = own::gap(is_on, row.width());
+        let mut slots: Vec<(usize, Part)> = match &own {
+            Some(own) => own.parts(|it| match it {
+                Fixed::Command(id) => self.nav.iter().position(|it| it.id == *id).map(Part::Nav),
+                Fixed::Main => Some(Part::Path),
+                Fixed::Search => Some(Part::Search),
+                _ => None,
+            }),
+            None => {
+                let nav = (0..self.nav.len()).map(Part::Nav);
+                let actions = (0..self.actions.len()).map(Part::Action);
+                let all = nav.chain([Part::Path]).chain(actions);
+                let search = self.search.as_ref().map(|_| Part::Search);
+                all.chain(search).enumerate().collect()
+            }
         };
-        let of_path = (left
-            - if search > 0.0 {
-                search + 2.0 * GAP
-            } else {
-                GAP
-            })
-        .max(0.0);
+        let end = own.as_ref().map_or(0, |own| own.place_in_list(usize::MAX));
+        let widths: Vec<f32> = (self.actions.iter().map(|it| own::width(ui, it))).collect();
+        let size = |part: &Part| match part {
+            Part::Nav(_) => Size::Is(BUTTON),
+            Part::Path => Size::Fill(PATH),
+            Part::Action(n) => Size::Is(widths[*n]),
+            Part::Search => Size::Is(LEAST_SEARCH),
+            Part::Space => own::space(is_on),
+        };
+        // (the edit mode has a dot at both ends, too)
+        let lead = if is_on { gap } else { 0.0 };
+        let room = row.width() - 2.0 * (MARGIN + lead);
+        // The path gets narrower first, then the search, and then the actions leave. (H14)
+        let left = |slots: &[(usize, Part)]| {
+            let all = slots.iter().map(|(_, part)| size(part).least() + gap);
+            room + gap - all.sum::<f32>()
+        };
+        while left(&slots) < 0.0
+            && let Some(last) = slots.iter().rposition(|it| matches!(it.1, Part::Action(_)))
+        {
+            slots.remove(last);
+        }
+        let search = (LEAST_SEARCH + left(&slots)).clamp(LEAST_SEARCH, SEARCH);
+        let size = |part: &Part| match part {
+            Part::Search => Size::Is(search),
+            // (a very narrow window has even less room for it)
+            Part::Path => Size::Fill((PATH + left(&slots)).clamp(0.0, PATH)),
+            part => size(part),
+        };
 
         // The row is mirrored, but not the path and the arrows. (H18, H19)
         let is_mirrored = look(ui.ctx()).side == Side::Left;
-        let mut parts: Vec<(Part, f32)> = Vec::new();
-        let nav = (0..self.nav.len()).map(|n| (Part::Nav(n), BUTTON));
-        let actions = (0..shown).map(|n| (Part::Action(n), widths[n]));
-        if is_mirrored {
-            parts.extend((search > 0.0).then_some((Part::Search, search)));
-            parts.extend(actions.rev());
-            parts.extend((of_own > 0.0).then_some((Part::Own, of_own - GAP)));
-            parts.push((Part::Path, of_path));
-            parts.extend(nav);
-        } else {
-            parts.extend(nav);
-            parts.push((Part::Path, of_path));
-            parts.extend(actions);
-            parts.extend((of_own > 0.0).then_some((Part::Own, of_own - GAP)));
-            parts.extend((search > 0.0).then_some((Part::Search, search)));
-        }
-        let (mut x, mut chosen, mut field) = (row.left() + MARGIN, None, self.search);
-        for (part, width) in parts {
+        let all = slots.iter().map(|it| (it.0, matches!(it.1, Part::Nav(_))));
+        let (order, gaps) = own::arrange(&all.collect::<Vec<_>>(), end, is_mirrored);
+        let sizes: Vec<Size> = order.iter().map(|n| size(&slots[*n].1)).collect();
+        let start = MARGIN + lead;
+        let shares = own::share(&sizes, gap, room, row.width() / 2.0 - start);
+        let (mut x, mut chosen, mut field) = (row.left() + start, None, self.search);
+        let mut dots = vec![(x - gap / 2.0, gaps[0])];
+        for ((n, width), next) in order.into_iter().zip(shares).zip(&gaps[1..]) {
+            let (at, part) = slots[n];
             let place = Rect::from_min_size(pos2(x, row.top()), vec2(width, row.height()));
             let shape = Rect::from_center_size(place.center(), vec2(width, SHAPE));
-            x += width + GAP;
+            x += width + gap;
+            dots.push((x - gap / 2.0, *next));
             let (command, name, id) = match part {
                 Part::Path => {
                     chosen = chosen.or(path(ui, shape, &self.path));
                     continue;
                 }
                 Part::Search => {
-                    if let Some((what, text)) = field.take() {
-                        let id = Id::unique("kit-second-search");
-                        let edit = Field::search(what, text).hint(what).id(id);
-                        edit.at(ui, shape, place);
+                    let Some((what, text)) = field.take() else {
+                        continue;
+                    };
+                    if let Some(own) = own.as_mut().filter(|own| own.is_on()) {
+                        own::mark(ui, shape, false);
+                        let (id, icon) = ("second search", Some(icon::SEARCH));
+                        let item = header::button(ui, place, shape, id, icon, "", true);
+                        item.widget_info(|| WidgetInfo::labeled(Role::Button, true, what));
+                        own.change(ui, item, at, what);
+                        continue;
                     }
+                    let id = Id::unique("kit-second-search");
+                    let edit = Field::search(what, text).hint(what).id(id);
+                    edit.at(ui, shape, place);
                     continue;
                 }
-                Part::Own => {
+                Part::Space => {
                     if let Some(own) = &mut own {
-                        chosen = chosen.or(own.show(ui, place));
+                        own.space(ui, place, shape, at);
                     }
                     continue;
                 }
@@ -196,22 +213,27 @@ impl<'a, C: Clone + PartialEq> Second<'a, C> {
                     (action, action.name.as_str(), ("second action", n))
                 }
             };
-            let changes = own.as_mut().filter(|own| own.is_on());
-            let can_run = command.can_run() || changes.is_some();
-            match changes {
-                Some(_) => own::mark(ui, shape, false),
-                None => header::on(ui, shape, command),
+            let can_run = command.can_run() || is_on;
+            match &own {
+                Some(own) if is_on => own::mark(ui, shape, own.is_held(at)),
+                _ => header::on(ui, shape, command),
             }
             let item = header::button(ui, place, shape, id, command.icon, name, can_run);
             item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &command.name));
-            if let Some(own) = changes {
-                own.fixed(item, &command.name, Fixed::Command(command.id.clone()));
-                continue;
+            if let Some(own) = &mut own {
+                if is_on {
+                    own.change(ui, item, at, &command.name);
+                    continue;
+                }
+                own.context(ui, &item, at);
             }
             if item.clicked() && can_run {
                 chosen = Some(command.id.clone());
             }
             item.tip(command.about(ui.ctx()));
+        }
+        if let Some(own) = &mut own {
+            own.dots(ui, row, gap, &dots);
         }
         *after = own;
         chosen
@@ -220,11 +242,21 @@ impl<'a, C: Clone + PartialEq> Second<'a, C> {
 
 #[derive(Clone, Copy)]
 enum Part {
-    Own,
     Nav(usize),
     Path,
     Action(usize),
     Search,
+    Space,
+}
+
+impl FromShown for Part {
+    fn own(n: usize) -> Self {
+        Part::Action(n)
+    }
+
+    fn space() -> Self {
+        Part::Space
+    }
 }
 
 /// The path in its field. Its end matters most, so the start goes into a menu if it has no room.

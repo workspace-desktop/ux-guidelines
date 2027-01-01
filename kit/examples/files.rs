@@ -664,7 +664,7 @@ impl Window {
                         .keys(ctrl, Key::F)
                         .into(),
                     Item::Line,
-                    Command::new(Do::Buttons, "Change the buttons")
+                    Command::new(Do::Buttons, "Edit mode")
                         .icon(icon::CHANGE)
                         .into(),
                     Command::new(Do::Standard, "Restore standard buttons")

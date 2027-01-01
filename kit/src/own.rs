@@ -1,11 +1,13 @@
-//! A try for H20: people choose which buttons are in the header bar, the second row and the bottom
-//! bar. While they do, every gap has a plus sign, as in the edit mode of the bars of Workspace.
+//! A try for H20: in the edit mode, people choose what is in the header bar, the second row and the
+//! bottom bar. There is a dot in every gap, and it grows into a plus sign near the pointer.
 //!
-//! Some buttons have a place that never changes, such as back. People can only remove those, and get
-//! them back at the same place. The main menu and the window buttons always stay.
+//! Some things have a place that never changes, such as back. People can only remove those, and get
+//! them back at the same place. The main menu, the title and the window buttons always stay.
 
-use crate::header::{self, BUTTON, button_id};
+use crate::frame::Side;
+use crate::header::{self, button_id};
 use crate::icon::{self, Icon};
+use crate::look::look;
 use crate::menu::{self, Command, Item};
 use crate::parts::{Button, Check};
 use crate::style::{self, accent, dim, veil};
@@ -17,10 +19,17 @@ use egui::{
 };
 use egui_phosphor::regular;
 
+/// How far things are apart, usually and in the edit mode. The dots need some room.
 const GAP: f32 = 4.0;
-/// How much room a plus sign takes, and how large it is.
-const PLUS: f32 = 26.0;
+const WIDE: f32 = 14.0;
+const NARROW: f32 = 8.0;
+/// How large a dot is, and the plus sign that it becomes.
+const SMALL: f32 = 6.0;
 const CIRCLE: f32 = 22.0;
+/// From how far away a dot begins to grow.
+const AWAY: f32 = 50.0;
+/// How wide a space is at least while people can change it.
+const SPACE: f32 = 36.0;
 const SHAPE: f32 = 30.0;
 /// How far from a bar a button that is pulled still goes into it.
 const NEAR: f32 = 60.0;
@@ -41,19 +50,33 @@ const BARS: [Bar; 3] = [Bar::Header, Bar::Top, Bar::Bottom];
 #[derive(Clone, Debug, PartialEq)]
 pub enum Fixed<C> {
     Command(C),
+    /// The title, the tabs or the path. It always stays, and so does the main menu.
+    Main,
+    Menu,
     /// What the bottom bar says, such as the number of items.
     Info,
     Filter,
+    /// The search of the second row.
+    Search,
     /// The button with the number of tabs.
     Tabs,
+}
+
+/// One thing in a bar.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Slot<C> {
+    Own(C),
+    Fixed(Fixed<C>),
+    /// It takes the room that is left. What is between two of them is in the middle of the window.
+    Space,
 }
 
 /// What people can change, for the settings of the app.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Setup<C> {
-    /// The buttons of the header bar, the second row and the bottom bar.
-    pub buttons: [Vec<C>; 3],
-    /// What people removed of the rest.
+    /// What is in the header bar, the second row and the bottom bar, also what is gone.
+    pub bars: [Vec<Slot<C>>; 3],
+    /// What people removed of what has a fixed place.
     pub gone: Vec<Fixed<C>>,
     pub has_bottom: bool,
 }
@@ -65,8 +88,8 @@ pub struct Own<C> {
     /// What was there before people went back to the first state, until they change something.
     before: Option<Setup<C>>,
     is_on: bool,
-    /// The commands that have a fixed place in each bar, also those that are gone.
-    fixed: [Vec<C>; 3],
+    /// What the app has in each bar now, also what is gone. `None` if that isn't known yet.
+    fixed: [Option<Vec<Fixed<C>>>; 3],
     /// The plus signs that can be seen: in which bar, before which button, and where.
     gaps: Vec<(Bar, usize, Pos2)>,
     /// The button that is being pulled, by its bar and its place there.
@@ -90,6 +113,7 @@ enum Act {
 #[derive(Clone)]
 enum Pick<C> {
     New(C),
+    Space,
     Back(Fixed<C>),
 }
 
@@ -97,7 +121,7 @@ impl<C: Clone + PartialEq> Own<C> {
     /// With the buttons that are there at first, in the header bar, the second row and the bottom bar.
     pub fn new(buttons: [Vec<C>; 3]) -> Self {
         let first = Setup {
-            buttons,
+            bars: buttons.map(|bar| bar.into_iter().map(Slot::Own).collect()),
             gone: Vec::new(),
             has_bottom: true,
         };
@@ -113,7 +137,7 @@ impl<C: Clone + PartialEq> Own<C> {
         }
     }
 
-    /// For the command "Change the buttons" of the main menu.
+    /// For the command "Edit mode" of the main menu.
     pub fn change(&mut self) {
         self.is_on = !self.is_on;
         self.held = None;
@@ -160,17 +184,44 @@ impl<C: Clone + PartialEq> Own<C> {
         bar != Bar::Bottom || self.now.has_bottom
     }
 
-    /// The buttons of a bar. `all` is the main menu, and `fixed` has a place in this bar.
+    /// What is in a bar. `all` is the main menu. `before` and `after` are what the app has in this
+    /// bar, around the buttons that are there at first.
     pub(crate) fn row<'a>(
         &'a mut self,
         bar: Bar,
         all: &[Item<C>],
-        fixed: impl IntoIterator<Item = C>,
+        before: Vec<Slot<C>>,
+        after: Vec<Slot<C>>,
     ) -> Row<'a, C> {
-        self.fixed[bar as usize] = fixed.into_iter().collect();
-        let buttons = (self.now.buttons[bar as usize].iter().enumerate())
-            .filter_map(|(n, id)| Some((n, find(all, id)?.clone())))
-            .collect();
+        let n = bar as usize;
+        let of = |slot: &Slot<C>| match slot {
+            Slot::Fixed(it) => Some(it.clone()),
+            _ => None,
+        };
+        let fixed: Vec<Fixed<C>> = before.iter().chain(&after).filter_map(of).collect();
+        for setup in [&mut self.first, &mut self.now] {
+            let list = &mut setup.bars[n];
+            if self.fixed[n].is_none() {
+                list.splice(0..0, before.iter().cloned());
+                list.extend(after.iter().cloned());
+            }
+            // (something new comes after what is before it in the app)
+            let mut at = 0;
+            for it in &fixed {
+                let is_it = |slot: &Slot<C>| matches!(slot, Slot::Fixed(now) if now == it);
+                at = match list.iter().position(is_it) {
+                    Some(now) => now + 1,
+                    None => {
+                        list.insert(at, Slot::Fixed(it.clone()));
+                        at + 1
+                    }
+                };
+            }
+        }
+        self.fixed[n] = Some(fixed);
+        let shown = self.now.bars[n].iter().enumerate();
+        let shown = shown.filter_map(|(n, slot)| Some((n, self.shown(bar, all, slot)?)));
+        let shown = shown.collect();
         let free = match self.is_on {
             true => self.free(all),
             false => Vec::new(),
@@ -178,8 +229,26 @@ impl<C: Clone + PartialEq> Own<C> {
         Row {
             own: self,
             bar,
-            buttons,
+            shown,
             free,
+        }
+    }
+
+    fn shown(&self, bar: Bar, all: &[Item<C>], slot: &Slot<C>) -> Option<Shown<C>> {
+        match slot {
+            Slot::Own(id) => Some(Shown::Own(find(all, id)?.clone())),
+            Slot::Space => Some(Shown::Space),
+            Slot::Fixed(it) => {
+                // (or it is one of people's own buttons now)
+                let is_own = |id: &C| self.now.bars.iter().flatten().any(|it| is_own(it, id));
+                let is_moved = matches!(it, Fixed::Command(id) if is_own(id));
+                let is_there = self.fixed[bar as usize]
+                    .iter()
+                    .flatten()
+                    .any(|now| now == it);
+                let is_gone = is_moved || !is_there || self.now.gone.contains(it);
+                (!is_gone).then(|| Shown::Fixed(it.clone()))
+            }
         }
     }
 
@@ -193,6 +262,8 @@ impl<C: Clone + PartialEq> Own<C> {
                 }
                 Fixed::Info => ("Item count", Some(icon::PROPERTIES)),
                 Fixed::Filter => ("Filter", Some(icon::FILTER)),
+                Fixed::Search => ("Search this page", Some(icon::SEARCH)),
+                Fixed::Main | Fixed::Menu => return None,
                 Fixed::Tabs => ("Number of tabs", Some(icon::TILES)),
             };
             let command = Command::new(Pick::Back(it.clone()), name);
@@ -203,12 +274,21 @@ impl<C: Clone + PartialEq> Own<C> {
         // (a bar that is hidden has nothing that people could use)
         let shown = || BARS.into_iter().filter(|bar| self.is_shown(*bar));
         let is_free = |command: &Command<C>| {
-            let has = |list: &[Vec<C>; 3]| shown().any(|n| list[n as usize].contains(&command.id));
-            let is_gone = self.now.gone.contains(&Fixed::Command(command.id.clone()));
-            !is_gone && !has(&self.now.buttons) && !has(&self.fixed)
+            let it = Fixed::Command(command.id.clone());
+            let has = |bar: Bar| {
+                let fixed = self.fixed[bar as usize].iter().flatten();
+                let mut own = self.now.bars[bar as usize].iter();
+                own.any(|slot| is_own(slot, &command.id)) || fixed.into_iter().any(|now| *now == it)
+            };
+            !self.now.gone.contains(&it) && !shown().any(has)
         };
         let new = free(all, &is_free);
-        if !free_now.is_empty() && !new.is_empty() {
+        if !free_now.is_empty() {
+            free_now.push(Item::Line);
+        }
+        let space = Command::new(Pick::Space, "Space").icon(STRETCH);
+        free_now.push(space.says("stretches").into());
+        if !new.is_empty() {
             free_now.push(Item::Line);
         }
         free_now.extend(new);
@@ -219,26 +299,33 @@ impl<C: Clone + PartialEq> Own<C> {
         match pick {
             Pick::New(id) => {
                 // (it may still be in the bottom bar while that is hidden)
-                for list in &mut self.now.buttons {
-                    list.retain(|it| *it != id);
+                for list in &mut self.now.bars {
+                    list.retain(|slot| !is_own(slot, &id));
                 }
-                let list = &mut self.now.buttons[bar as usize];
-                list.insert(n.min(list.len()), id);
+                self.insert(bar, n, Slot::Own(id));
             }
+            Pick::Space => self.insert(bar, n, Slot::Space),
             Pick::Back(it) => {
-                let is_below = match &it {
-                    Fixed::Command(id) => self.fixed[Bar::Bottom as usize].contains(id),
-                    Fixed::Info | Fixed::Filter => true,
-                    Fixed::Tabs => false,
-                };
+                let below = self.fixed[Bar::Bottom as usize].iter().flatten();
+                let is_below = below.into_iter().any(|fixed| *fixed == it);
                 self.now.has_bottom |= is_below;
                 self.now.gone.retain(|gone| *gone != it);
             }
         }
     }
+
+    fn insert(&mut self, bar: Bar, n: usize, slot: Slot<C>) {
+        let list = &mut self.now.bars[bar as usize];
+        list.insert(n.min(list.len()), slot);
+    }
+}
+
+fn is_own<C: PartialEq>(slot: &Slot<C>, id: &C) -> bool {
+    matches!(slot, Slot::Own(own) if own == id)
 }
 
 const DOT: Icon = Icon(regular::DOT_OUTLINE);
+const STRETCH: Icon = Icon(regular::ARROWS_HORIZONTAL);
 
 fn find<'a, C: PartialEq>(all: &'a [Item<C>], id: &C) -> Option<&'a Command<C>> {
     all.iter().find_map(|item| match item {
@@ -277,14 +364,127 @@ fn free<C: Clone>(all: &[Item<C>], is_free: &impl Fn(&Command<C>) -> bool) -> Ve
     left
 }
 
+/// What every bar has beside the things of the app.
+pub(crate) trait FromShown {
+    fn own(n: usize) -> Self;
+    fn space() -> Self;
+}
+
+/// Something that can be seen in a bar.
+#[derive(Clone)]
+pub(crate) enum Shown<C> {
+    Own(Command<C>),
+    Fixed(Fixed<C>),
+    Space,
+}
+
 pub(crate) struct Row<'a, C> {
     own: &'a mut Own<C>,
     bar: Bar,
-    buttons: Vec<(usize, Command<C>)>,
+    /// With its place in the list of everything.
+    pub(crate) shown: Vec<(usize, Shown<C>)>,
     free: Vec<Item<Pick<C>>>,
 }
 
-fn width<C>(ui: &Ui, command: &Command<C>) -> f32 {
+/// How much room something needs, at least.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Size {
+    Is(f32),
+    /// The title, the tabs or the path, which take what is left.
+    Fill(f32),
+    Space(f32),
+}
+
+impl Size {
+    pub(crate) fn least(self) -> f32 {
+        match self {
+            Size::Is(width) | Size::Fill(width) | Size::Space(width) => width,
+        }
+    }
+}
+
+/// How wide everything in a bar is, from left to right. `middle` is that of the window, seen from
+/// the first one. What is between two spaces is there, no matter what is beside them.
+pub(crate) fn share(sizes: &[Size], gap: f32, width: f32, middle: f32) -> Vec<f32> {
+    let mut widths: Vec<f32> = sizes.iter().map(|size| size.least()).collect();
+    let gaps = gap * sizes.len().saturating_sub(1) as f32;
+    let free = (width - gaps - widths.iter().sum::<f32>()).max(0.0);
+    let of = |is: fn(&Size) -> bool| (0..sizes.len()).filter(|n| is(&sizes[*n])).collect();
+    let fills: Vec<usize> = of(|size| matches!(size, Size::Fill(_)));
+    let spaces: Vec<usize> = of(|size| matches!(size, Size::Space(_)));
+    let part = free / (fills.len() + spaces.len()).max(1) as f32;
+    for n in fills.iter().chain(&spaces) {
+        widths[*n] += part;
+    }
+    if let [a, b] = spaces[..] {
+        let of_fill = fills.first().copied();
+        let least = [a, b].map(|n| sizes[n].least());
+        let both = widths[a] + widths[b];
+        let before = |widths: &[f32]| widths[..a].iter().sum::<f32>() + gap * a as f32;
+        let between = widths[a + 1..b].iter().sum::<f32>() + gap * (b - a) as f32;
+        let wanted = |widths: &[f32]| middle - between / 2.0 - before(widths);
+        // The title or the path gives some of its room if the middle can't be reached without it.
+        let mut left = wanted(&widths);
+        let mut both = both;
+        if let Some(fill) = of_fill.filter(|fill| *fill < a || *fill > b) {
+            let missing = match fill < a {
+                true => least[0] - left,
+                false => left - (both - least[1]),
+            };
+            let given = missing.clamp(0.0, part);
+            widths[fill] -= given;
+            both += given;
+            left = wanted(&widths);
+        }
+        widths[a] = left.clamp(least[0], (both - least[1]).max(least[0]));
+        widths[b] = both - widths[a];
+    }
+    widths
+}
+
+/// The order on the screen, and where in the list something new goes in each gap, from the left.
+/// `all` has the place in the list, and whether it is an arrow. A mirrored bar begins at the right,
+/// but the arrows stay from left to right. (H18, H19)
+pub(crate) fn arrange(
+    all: &[(usize, bool)],
+    end: usize,
+    is_mirrored: bool,
+) -> (Vec<usize>, Vec<usize>) {
+    if !is_mirrored {
+        let gaps = all.iter().map(|it| it.0).chain([end]);
+        return ((0..all.len()).collect(), gaps.collect());
+    }
+    let first = all.iter().position(|it| it.1);
+    let last = all.iter().rposition(|it| it.1);
+    let (mut order, mut gaps, mut left) = (Vec::new(), vec![end], all.len());
+    while let Some(high) = left.checked_sub(1) {
+        let low = match last == Some(high) {
+            true => first.unwrap_or(high),
+            false => high,
+        };
+        order.extend(low..=high);
+        gaps.extend(all[low + 1..=high].iter().map(|it| it.0));
+        gaps.push(all[low].0);
+        left = low;
+    }
+    (order, gaps)
+}
+
+/// How far things are apart in a bar.
+pub(crate) fn gap(is_on: bool, width: f32) -> f32 {
+    match is_on {
+        true if width < 640.0 => NARROW,
+        true => WIDE,
+        false => GAP,
+    }
+}
+
+pub(crate) fn space(is_on: bool) -> Size {
+    Size::Space(if is_on { SPACE } else { 0.0 })
+}
+
+/// How wide a button with a word is.
+pub(crate) fn width<C>(ui: &Ui, command: &Command<C>) -> f32 {
     let font = TextStyle::Button.resolve(ui.style());
     let name = (ui.painter()).layout_no_wrap(command.name.clone(), font, Color32::WHITE);
     let icon = command.icon.map_or(0.0, |_| 24.0);
@@ -305,32 +505,119 @@ impl<C: Clone + PartialEq> Row<'_, C> {
         self.own.is_on
     }
 
-    /// Whether this is where it always is. It isn't if people removed it, or if it is one of their
-    /// own buttons now.
-    pub(crate) fn has(&self, it: &Fixed<C>) -> bool {
-        let is_own = |id: &C| self.own.now.buttons.iter().flatten().any(|own| own == id);
-        let is_moved = matches!(it, Fixed::Command(id) if is_own(id));
-        !is_moved && !self.own.now.gone.contains(it)
+    /// What is in the bar, with its place in the list, as the parts that the bar knows.
+    pub(crate) fn parts<P: FromShown>(
+        &self,
+        fixed: impl Fn(&Fixed<C>) -> Option<P>,
+    ) -> Vec<(usize, P)> {
+        let mut count = 0..;
+        let parts = self.shown.iter().filter_map(|(at, it)| {
+            let part = match it {
+                Shown::Own(_) => P::own(count.next()?),
+                Shown::Fixed(it) => fixed(it)?,
+                Shown::Space => P::space(),
+            };
+            Some((*at, part))
+        });
+        parts.collect()
     }
 
     pub(crate) fn has_command(&self, command: &Command<C>) -> bool {
-        self.has(&Fixed::Command(command.id.clone()))
+        let is_it =
+            |it: &Shown<C>| matches!(it, Shown::Fixed(Fixed::Command(id)) if *id == command.id);
+        self.shown.iter().any(|(_, it)| is_it(it))
     }
 
+    /// The buttons of people's own, in the order of [`FromShown::own`].
     pub(crate) fn commands(&self) -> Vec<Command<C>> {
-        self.buttons.iter().map(|(_, it)| it.clone()).collect()
+        let own = self.shown.iter().filter_map(|(_, it)| match it {
+            Shown::Own(command) => Some(command.clone()),
+            _ => None,
+        });
+        own.collect()
     }
 
-    /// The menu of something with a fixed place while people change the bars.
-    pub(crate) fn fixed(&mut self, item: Response, name: &str, it: Fixed<C>) {
-        let remove = Command::new((), "Remove").icon(icon::CLOSE);
-        if menu::button(&item, false, &[remove.into()]).is_some() {
-            self.own.now.gone.push(it);
-            item.ctx.request_repaint();
+    /// Where something goes in the list that comes before what is at this place of `shown`.
+    pub(crate) fn place_in_list(&self, n: usize) -> usize {
+        let end = self.own.now.bars[self.bar as usize].len();
+        self.shown.get(n).map_or(end, |it| it.0)
+    }
+
+    /// The menu of something in the edit mode, and pulling it. `n` is its place in the list.
+    pub(crate) fn change(&mut self, ui: &Ui, item: Response, n: usize, name: &str) {
+        let bar = self.bar;
+        let Some(slot) = self.own.now.bars[bar as usize].get(n).cloned() else {
+            return;
+        };
+        let acts = match slot {
+            Slot::Fixed(_) => vec![Command::new(Act::Remove, "Remove").icon(icon::CLOSE).into()],
+            _ => self.acts(ui, n),
+        };
+        if let Some(act) = menu::button(&item, false, &acts) {
+            self.act(ui, n, act);
+            ui.ctx().request_repaint();
+            return;
         }
-        if !Popup::is_any_open(&item.ctx) {
+        if !matches!(slot, Slot::Fixed(_)) {
+            // (a quick pull can begin and end in the same frame)
+            if item.drag_started() {
+                self.own.held = Some((bar, n));
+            }
+            if self.is_held(n) {
+                let target = self.target(ui);
+                let icon = self.shown.iter().find(|it| it.0 == n);
+                let icon = icon.and_then(|(_, it)| match it {
+                    Shown::Own(command) => command.icon,
+                    _ => Some(STRETCH),
+                });
+                self.carry(ui, icon, name, target);
+                if item.drag_stopped() {
+                    self.drop(n, target);
+                    self.own.held = None;
+                }
+                return;
+            }
+        }
+        if !Popup::is_any_open(ui.ctx()) {
             item.tip(name);
         }
+    }
+
+    pub(crate) fn is_held(&self, n: usize) -> bool {
+        self.own.held == Some((self.bar, n))
+    }
+
+    /// A right click on a button of people's own.
+    pub(crate) fn context(&mut self, ui: &Ui, item: &Response, n: usize) {
+        let is_own = matches!(
+            self.own.now.bars[self.bar as usize].get(n),
+            Some(Slot::Own(_))
+        );
+        let more = [
+            Command::new(Act::Remove, "Remove this button")
+                .icon(icon::CLOSE)
+                .into(),
+            Command::new(Act::Change, "Edit mode")
+                .icon(icon::CHANGE)
+                .into(),
+        ];
+        if is_own && let Some(act) = menu::context(item, &more) {
+            self.act(ui, n, act);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// A space can only be seen in the edit mode.
+    pub(crate) fn space(&mut self, ui: &Ui, place: Rect, shape: Rect, n: usize) {
+        if !self.own.is_on {
+            return;
+        }
+        mark(ui, shape, self.is_held(n));
+        let id = ("own space", self.bar as usize, n);
+        let item = header::button(ui, place, shape, id, None, "", true);
+        item.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Space"));
+        STRETCH.paint(ui.painter(), shape, 16.0, dim(ui.visuals()));
+        self.change(ui, item, n, "Space");
     }
 
     /// Whether the bottom bar is there. If people hide it, it still comes for its filter.
@@ -346,97 +633,20 @@ impl<C: Clone + PartialEq> Row<'_, C> {
         self.own.is_peek
     }
 
-    /// How much room it takes, if it gets at most `most`.
-    pub(crate) fn width(&self, ui: &Ui, most: f32) -> f32 {
-        let plus = if self.own.is_on { PLUS + GAP } else { 0.0 };
-        let count = self.fits(ui, most);
-        let widths = self.buttons[..count]
-            .iter()
-            .map(|(_, it)| width(ui, it) + GAP + plus);
-        widths.sum::<f32>() + plus
-    }
-
-    /// The last ones leave first. They are in the main menu, too. (H14)
-    fn fits(&self, ui: &Ui, most: f32) -> usize {
-        let plus = if self.own.is_on { PLUS + GAP } else { 0.0 };
-        let mut left = most - plus;
-        let fits = |(_, it): &&(usize, Command<C>)| {
-            left -= width(ui, it) + GAP + plus;
-            left >= 0.0
-        };
-        self.buttons.iter().take_while(fits).count()
-    }
-
-    /// Draw them from the left edge of `place`. Returns what was clicked.
-    pub(crate) fn show(&mut self, ui: &mut Ui, place: Rect) -> Option<C> {
-        let (bar, is_on) = (self.bar, self.own.is_on);
-        self.own.gaps.retain(|gap| gap.0 != bar);
-        // (a place ends without the last gap)
-        let count = self.fits(ui, place.width() + GAP + 1.0);
-        let (mut x, mut chosen) = (place.left(), None);
-        let at = |x: &mut f32, width: f32| {
-            let rect = Rect::from_min_size(pos2(*x, place.top()), vec2(width, place.height()));
-            *x += width + GAP;
-            rect
-        };
+    /// The dots in the gaps, each with its middle and its place in the list. Call it after everything
+    /// else in the bar, as a dot near the pointer covers a bit of what is beside it.
+    pub(crate) fn dots(&mut self, ui: &Ui, bar: Rect, gap: f32, all: &[(f32, usize)]) {
+        self.own.gaps.retain(|it| it.0 != self.bar);
+        if !self.own.is_on {
+            return;
+        }
         let target = self.target(ui);
-        let high = if bar == Bar::Header { BUTTON } else { SHAPE };
-        let mut did = None;
-        if is_on {
-            self.plus(ui, at(&mut x, PLUS), 0, target);
+        for (n, (x, at)) in all.iter().enumerate() {
+            let size = vec2(gap + 8.0, bar.height());
+            let place = Rect::from_center_size(pos2(*x, bar.center().y), size);
+            self.own.gaps.push((self.bar, *at, place.center()));
+            self.dot(ui, place, n, *at, target);
         }
-        let shown = self.buttons[..count].to_vec();
-        for (n, command) in shown {
-            let rect = at(&mut x, width(ui, &command));
-            let shape = Rect::from_center_size(rect.center(), vec2(rect.width(), high));
-            let can_run = command.can_run() || is_on;
-            let is_held = self.own.held == Some((bar, n));
-            if is_on {
-                mark(ui, shape, is_held);
-            } else {
-                header::on(ui, shape, &command);
-            }
-            let id = ("own button", bar as usize, n);
-            let item = header::button(ui, rect, shape, id, command.icon, &command.name, can_run);
-            item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &command.name));
-            if is_on {
-                let acts = self.acts(n);
-                did = did.or(menu::button(&item, false, &acts).map(|act| (n, act)));
-                // (a quick pull can begin and end in the same frame)
-                let (mut is_held, mut target) = (is_held, target);
-                if item.drag_started() {
-                    self.own.held = Some((bar, n));
-                    (is_held, target) = (true, self.target(ui));
-                }
-                if is_held {
-                    self.carry(ui, &command, target);
-                }
-                if is_held && item.drag_stopped() {
-                    self.drop(n, target);
-                    self.own.held = None;
-                }
-                self.plus(ui, at(&mut x, PLUS), n + 1, target);
-                continue;
-            }
-            let more = [
-                Command::new(Act::Remove, "Remove this button")
-                    .icon(icon::CLOSE)
-                    .into(),
-                Command::new(Act::Change, "Change the buttons")
-                    .icon(icon::CHANGE)
-                    .into(),
-            ];
-            did = did.or(menu::context(&item, &more).map(|act| (n, act)));
-            if item.clicked() && can_run {
-                chosen = Some(command.id.clone());
-            }
-            item.tip(command.about(ui.ctx()));
-        }
-        if let Some((n, act)) = did {
-            self.act(n, act);
-            ui.ctx().request_repaint();
-        }
-        chosen
     }
 
     /// A right click on the free part of a bar. Call it before anything else in there.
@@ -446,33 +656,56 @@ impl<C: Clone + PartialEq> Row<'_, C> {
         if self.own.is_on {
             return;
         }
-        let change = Command::new(Act::Change, "Change the buttons").icon(icon::CHANGE);
+        let change = Command::new(Act::Change, "Edit mode").icon(icon::CHANGE);
         let mut acts = vec![change.into()];
         if self.bar == Bar::Bottom && self.own.now.has_bottom {
             let hide = Command::new(Act::HideBottom, "Hide the bottom bar");
             acts.push(hide.icon(icon::CLOSE).into());
         }
         if let Some(act) = menu::context(&item, &acts) {
-            self.act(0, act);
+            self.act(ui, 0, act);
         }
     }
 
-    fn act(&mut self, n: usize, act: Act) {
-        let (bar, now) = (self.bar as usize, &mut self.own.now.buttons);
+    fn act(&mut self, ui: &Ui, n: usize, act: Act) {
+        let bar = self.bar as usize;
+        let list = &mut self.own.now.bars[bar];
         match act {
-            Act::Left => now[bar].swap(n, n - 1),
-            Act::Right => now[bar].swap(n, n + 1),
-            Act::To(other) => {
-                let it = now[bar].remove(n);
-                now[other as usize].push(it);
+            Act::Left | Act::Right => {
+                if let Some(to) = self.beside(ui, n, matches!(act, Act::Left)) {
+                    let it = self.own.now.bars[bar].remove(n);
+                    self.own.insert(self.bar, to, it);
+                }
             }
-            Act::Remove => drop(now[bar].remove(n)),
+            Act::To(other) => {
+                let it = list.remove(n);
+                // (where the buttons of the app are at first)
+                let has_room = |it: &Slot<C>| matches!(it, Slot::Space | Slot::Fixed(Fixed::Main));
+                let to = self.own.now.bars[other as usize].iter().position(has_room);
+                self.own
+                    .insert(other, to.map_or(usize::MAX, |to| to + 1), it);
+            }
+            Act::Remove => match &list[n] {
+                Slot::Fixed(it) => self.own.now.gone.push(it.clone()),
+                _ => drop(list.remove(n)),
+            },
             Act::Change => self.own.is_on = true,
             Act::HideBottom => self.own.now.has_bottom = false,
         }
     }
 
-    /// The plus sign that a button that is pulled would go to.
+    /// The place in the list of what is on the left or the right of this one.
+    fn beside(&self, ui: &Ui, n: usize, is_left: bool) -> Option<usize> {
+        let at = self.shown.iter().position(|it| it.0 == n)?;
+        let is_before = is_left != (look(ui.ctx()).side == Side::Left);
+        let to = match is_before {
+            true => at.checked_sub(1)?,
+            false => at + 1,
+        };
+        self.shown.get(to).map(|it| it.0)
+    }
+
+    /// The dot that a button that is pulled would go to.
     fn target(&self, ui: &Ui) -> Option<(Bar, usize)> {
         self.own.held?;
         let at = ui.input(|i| i.pointer.latest_pos())?;
@@ -486,16 +719,15 @@ impl<C: Clone + PartialEq> Row<'_, C> {
     /// Away from all bars, it is removed.
     fn drop(&mut self, n: usize, target: Option<(Bar, usize)>) {
         let from = self.bar;
-        let it = self.own.now.buttons[from as usize].remove(n);
+        let it = self.own.now.bars[from as usize].remove(n);
         if let Some((bar, at)) = target {
             let at = if bar == from && at > n { at - 1 } else { at };
-            let list = &mut self.own.now.buttons[bar as usize];
-            list.insert(at.min(list.len()), it);
+            self.own.insert(bar, at, it);
         }
     }
 
     /// The button that is being pulled, at the pointer.
-    fn carry(&self, ui: &Ui, command: &Command<C>, target: Option<(Bar, usize)>) {
+    fn carry(&self, ui: &Ui, icon: Option<Icon>, name: &str, target: Option<(Bar, usize)>) {
         let Some(at) = ui.input(|i| i.pointer.latest_pos()) else {
             return;
         };
@@ -503,7 +735,7 @@ impl<C: Clone + PartialEq> Row<'_, C> {
         let layer = LayerId::new(Order::Tooltip, Id::unique("kit-own-held"));
         let painter = ui.ctx().layer_painter(layer);
         let (icon, name) = match target {
-            Some(_) => (command.icon, command.name.as_str()),
+            Some(_) => (icon, name),
             None => (Some(icon::CLOSE), "Remove"),
         };
         let font = TextStyle::Button.resolve(ui.style());
@@ -521,38 +753,47 @@ impl<C: Clone + PartialEq> Row<'_, C> {
         ui.ctx().request_repaint();
     }
 
-    fn plus(&mut self, ui: &mut Ui, place: Rect, n: usize, target: Option<(Bar, usize)>) {
+    fn dot(&mut self, ui: &Ui, place: Rect, n: usize, at: usize, target: Option<(Bar, usize)>) {
         let (bar, visuals) = (self.bar, ui.visuals().clone());
-        self.own.gaps.push((bar, n, place.center()));
-        let item = ui.interact(
-            place,
-            button_id(("own plus", bar as usize, n)),
-            Sense::click(),
-        );
-        item.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Add a button here"));
+        let id = button_id(("own dot", bar as usize, n));
+        let item = ui.interact(place, id, Sense::click());
+        item.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Add something here"));
         let is_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&item));
-        let is_active = is_open || target == Some((bar, n));
+        let is_busy = Popup::is_any_open(ui.ctx()) || self.own.held.is_some();
+        let is_active = is_open || target == Some((bar, at));
+        let is_large = is_active || item.hovered() && !is_busy || item.has_focus();
+        // It grows a bit when the pointer comes closer, so that people see what it is.
+        let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|_| !is_busy);
+        let pointer = pointer.filter(|at| (at.y - place.center().y).abs() < place.height() / 2.0);
+        let near = pointer.map_or(0.0, |at| {
+            (1.0 - (at.x - place.center().x).abs() / AWAY).clamp(0.0, 1.0)
+        });
+        let way = ui.ctx().animate_bool(item.id.with("large"), is_large);
+        let size = egui::lerp(SMALL + near * 5.0..=CIRCLE, way);
         let color = accent(&visuals);
-        let part = if item.hovered() { 0.75 } else { 0.45 };
         let (back, sign) = match is_active {
             true => (color, visuals.window_fill),
-            false => (color.gamma_multiply(part), visuals.text_color()),
+            false => (
+                color.lerp_to_gamma(visuals.panel_fill, 0.25),
+                visuals.text_color(),
+            ),
         };
-        let size = if is_active { CIRCLE + 4.0 } else { CIRCLE };
         let painter = ui.painter();
         painter.circle_filled(place.center(), size / 2.0, back);
-        icon::ADD.paint(painter, place, 13.0, sign);
+        if way > 0.5 {
+            icon::ADD.paint(painter, place, 13.0 * way, sign);
+        }
         if style::has_ring(&item) {
             let ring = Stroke::new(2.0, visuals.text_color());
             painter.circle_stroke(place.center(), CIRCLE / 2.0 + 2.0, ring);
         }
         let to_left = place.center().x > ui.ctx().content_rect().center().x;
         if let Some(pick) = menu::button(&item, to_left, &self.free) {
-            self.own.pick(bar, n, pick);
+            self.own.pick(bar, at, pick);
             ui.ctx().request_repaint();
         }
-        if !is_open {
-            item.tip("Add a button here");
+        if !is_busy {
+            item.tip("Add something here");
         }
     }
 
@@ -598,7 +839,7 @@ impl<C: Clone + PartialEq> Row<'_, C> {
             if Check::new("Bottom bar", &mut has_bottom).switch(&mut end) {
                 self.own.now.has_bottom = has_bottom;
             }
-            let words = "Click a plus to add a button. Click a button to remove or move it.";
+            let words = "Point between two things to add something there. Click a button to move or remove it.";
             let room = end.min_rect().left() - inner.left() - 16.0;
             // (a few letters would say nothing)
             if room < WORDS {
@@ -614,16 +855,17 @@ impl<C: Clone + PartialEq> Row<'_, C> {
         }
     }
 
-    fn acts(&self, n: usize) -> Vec<Item<Act>> {
-        let (bar, count) = (self.bar, self.own.now.buttons[self.bar as usize].len());
+    fn acts(&self, ui: &Ui, n: usize) -> Vec<Item<Act>> {
+        let bar = self.bar;
+        let has = |is_left| self.beside(ui, n, is_left).is_some();
         let mut all: Vec<Item<Act>> = vec![
             Command::new(Act::Left, "Move left")
                 .icon(Icon(regular::ARROW_LEFT))
-                .needs(n > 0, "It is the first one")
+                .needs(has(true), "It is the first one")
                 .into(),
             Command::new(Act::Right, "Move right")
                 .icon(Icon(regular::ARROW_RIGHT))
-                .needs(n + 1 < count, "It is the last one")
+                .needs(has(false), "It is the last one")
                 .into(),
         ];
         for (other, name, icon) in [

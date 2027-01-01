@@ -8,7 +8,7 @@ use crate::icon::{self, Icon};
 use crate::look::{MenuPlace, look};
 use crate::menu::{self, Command, Item};
 use crate::middle;
-use crate::own::{self, Bar, Fixed, Own, Row};
+use crate::own::{self, Bar, Fixed, FromShown, Own, Row, Size, Slot};
 use crate::parts::tell_chosen;
 use crate::search::Search;
 use crate::style::{self, dim, off, raised, ring};
@@ -44,15 +44,6 @@ pub struct Header<'a, C> {
     actions: Vec<Command<C>>,
     menu: &'a [Item<C>],
     own: Option<Row<'a, C>>,
-    hides: Hides,
-}
-
-/// The buttons that people removed, although the bar still has to know them.
-#[derive(Clone, Copy, Default)]
-struct Hides {
-    sidebar: bool,
-    search: bool,
-    overview: bool,
 }
 
 /// What had the keyboard before something else took it, and gets it back. (K7)
@@ -117,13 +108,23 @@ enum Part {
     Title,
     Grab,
     Action(usize),
-    /// The buttons of people while they change them.
-    Own,
+    /// What people put between other things.
+    Space,
     NewTab,
     /// The button with the number of tabs.
     Overview,
     Menu,
     Controls,
+}
+
+impl FromShown for Part {
+    fn own(n: usize) -> Self {
+        Part::Action(n)
+    }
+
+    fn space() -> Self {
+        Part::Space
+    }
 }
 
 /// What an app has in its bar.
@@ -135,113 +136,132 @@ struct Has<'a> {
     nav: &'a [bool],
     tabs: bool,
     new_tab: bool,
-    hides_overview: bool,
     actions: &'a [f32],
-    /// How wide the strip is in which people change their buttons.
-    own: f32,
     menu: bool,
+    /// What is in the bar, with its place in the list of everything and the end of that. Without it,
+    /// the order is that of H3, with everything else of this.
+    slots: Option<(&'a [(usize, Part)], usize)>,
+    is_changing: bool,
 }
 
 /// Where everything is in a bar of this width, and which parts went to the main menu.
 struct Plan {
     parts: Vec<(Part, f32, f32)>,
     moved: Vec<Part>,
-}
-
-/// How much room the title or the tabs have before something else leaves.
-fn least(has_tabs: bool) -> f32 {
-    match has_tabs {
-        true => 2.0 * tabs::LEAST + tabs::APART,
-        false => TITLE,
-    }
+    /// The middle of each gap, and where in the list something new goes there.
+    gaps: Vec<(f32, usize)>,
+    gap: f32,
 }
 
 /// `edge` is beside the window buttons.
 fn plan(width: f32, has: Has, side: Side, edge: f32) -> Plan {
     let Has { nav, actions, .. } = has;
-    let sum = |widths: &[f32]| widths.iter().map(|width| width + GAP).sum::<f32>();
-    let of = |part: Part, is_there: bool| is_there.then_some(part);
-    let first = [of(Part::Sidebar, has.sidebar), of(Part::Search, has.search)];
-    let first: Vec<Part> = first.into_iter().flatten().collect();
-    let mut nav_now: Vec<Part> = (0..nav.len()).map(Part::Nav).collect();
-    let mut last: Vec<Part> = [
-        of(Part::NewTab, has.new_tab),
-        of(Part::Overview, has.tabs && !has.hides_overview),
-        of(Part::Menu, has.menu),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    let of_own = if has.own > 0.0 { has.own + GAP } else { 0.0 };
-    let fixed = |buttons: usize| {
-        // (a margin at the one end, the window buttons at the other)
-        MARGIN + of_own + buttons as f32 * (BUTTON + GAP) + GRAB + GAP + 3.0 * CONTROL + GAP + edge
+    let gap = own::gap(has.is_changing, width);
+    let mut slots: Vec<(usize, Part)> = match has.slots {
+        Some((slots, _)) => slots.to_vec(),
+        None => {
+            let of = |part: Part, is_there: bool| is_there.then_some(part);
+            let first = [of(Part::Sidebar, has.sidebar), of(Part::Search, has.search)];
+            let last = [
+                of(Part::NewTab, has.new_tab),
+                of(Part::Overview, has.tabs),
+                Some(Part::Menu),
+            ];
+            (first.into_iter().flatten())
+                .chain((0..nav.len()).map(Part::Nav))
+                .chain([Part::Title])
+                .chain((0..actions.len()).map(Part::Action))
+                .chain(last.into_iter().flatten())
+                .enumerate()
+                .collect()
+        }
     };
-    let room = width - fixed(first.len() + nav.len() + last.len());
+    slots.retain(|it| it.1 != Part::Menu || has.menu);
+    let size = |part: &Part| match part {
+        Part::Title => Size::Fill(0.0),
+        Part::Action(n) => Size::Is(actions[*n]),
+        Part::Space => own::space(has.is_changing),
+        _ => Size::Is(BUTTON),
+    };
+    // (the edit mode has a dot at both ends, too)
+    let lead = if has.is_changing { gap } else { 0.0 };
+    // (a margin at the one end, the window buttons at the other)
+    let inner = width - MARGIN - lead - gap - 3.0 * CONTROL - edge;
+    let room = |slots: &[(usize, Part)]| {
+        let all = slots.iter().map(|(_, part)| size(part).least() + gap);
+        inner - all.sum::<f32>() - GRAB
+    };
     // Actions leave before the title gets even narrower, or before there is only room for one tab.
     // The last one goes first. (H14)
-    let least = least(has.tabs);
-    let fits = |count: &usize| sum(&actions[..*count]) + least <= room;
-    let shown = (0..=actions.len()).rev().find(fits).unwrap_or(0);
-    let mut moved: Vec<Part> = (shown..actions.len()).map(Part::Action).collect();
-    if shown == 0 && room < TITLE {
-        let leaves = |part: &mut Part| match part {
-            Part::Nav(n) => nav[*n],
-            part => *part == Part::NewTab,
-        };
-        moved.extend(last.extract_if(.., leaves));
-        moved.extend(nav_now.extract_if(.., leaves));
+    let least = if has.tabs {
+        2.0 * tabs::LEAST + tabs::APART
+    } else {
+        TITLE
+    };
+    let mut moved = Vec::new();
+    let is_action = |it: &(usize, Part)| matches!(it.1, Part::Action(_));
+    while room(&slots) < least
+        && let Some(last) = slots.iter().rposition(is_action)
+    {
+        moved.insert(0, slots.remove(last).1);
     }
-    let room =
-        |nav: &[Part]| width - fixed(first.len() + nav.len() + last.len()) - sum(&actions[..shown]);
+    if !slots.iter().any(is_action) && room(&slots) < TITLE {
+        let is_forward = |part: Part| matches!(part, Part::Nav(n) if nav[n]);
+        let leaves = |part: Part| part == Part::NewTab || is_forward(part);
+        let left = slots.extract_if(.., |it| leaves(it.1)).map(|it| it.1);
+        let mut left: Vec<Part> = left.collect();
+        left.sort_by_key(|part| *part != Part::NewTab);
+        moved.extend(left);
+    }
     // (the open tab needs its room even if it is pinned, and only the way back is worth more)
-    while has.tabs && nav_now.len() > 1 && room(&nav_now) < tabs::PINNED {
-        moved.extend(nav_now.pop());
+    let is_nav = |it: &(usize, Part)| matches!(it.1, Part::Nav(_));
+    while has.tabs
+        && slots.iter().filter(|it| is_nav(it)).count() > 1
+        && room(&slots) < tabs::PINNED
+        && let Some(last) = slots.iter().rposition(is_nav)
+    {
+        moved.push(slots.remove(last).1);
     }
-    let room = room(&nav_now);
-    let size = |part: &Part| match part {
-        Part::Title => room.max(0.0),
-        Part::Grab => GRAB,
-        Part::Action(n) => actions[*n],
-        Part::Own => has.own,
-        Part::Controls => 3.0 * CONTROL,
-        _ => BUTTON,
+
+    // Mirrored, but what reads from left to right and the arrows stay as they are. (H19)
+    let is_mirrored = side == Side::Left;
+    let of_controls = 3.0 * CONTROL;
+    let (from, controls) = match is_mirrored {
+        false => (MARGIN + lead, width - edge - of_controls),
+        true => (edge + of_controls + gap, edge),
     };
-    let middle = (0..shown).map(Part::Action);
-    let middle = middle.chain(of(Part::Own, has.own > 0.0));
-    let middle: Vec<Part> = middle.collect();
-    let (order, from): (Vec<Part>, f32) = match side {
-        Side::Right => (
-            (first.into_iter().chain(nav_now))
-                .chain([Part::Title, Part::Grab])
-                .chain(middle)
-                .chain(last)
-                .chain([Part::Controls])
-                .collect(),
-            MARGIN,
-        ),
-        // Mirrored, but what reads from left to right and the arrows stay as they are. (H19)
-        Side::Left => (
-            [Part::Controls]
-                .into_iter()
-                .chain(last.into_iter().rev())
-                .chain(middle.into_iter().rev())
-                .chain([Part::Title, Part::Grab])
-                .chain(nav_now)
-                .chain(first.into_iter().rev())
-                .collect(),
-            edge,
-        ),
-    };
-    let mut x = from;
-    let parts = order.into_iter().map(|part| {
-        let (at, width) = (x, size(&part));
-        x += width + GAP;
-        (part, at, width)
-    });
+    let end = has.slots.map_or(slots.len(), |(_, end)| end);
+    let all: Vec<(usize, bool)> = slots.iter().map(|it| (it.0, is_nav(it))).collect();
+    let (order, places) = own::arrange(&all, end, is_mirrored);
+    let of_title = room(&slots).clamp(0.0, least) + gap + GRAB;
+    let sizes: Vec<Size> = (order.iter())
+        .map(|n| match size(&slots[*n].1) {
+            Size::Fill(_) => Size::Fill(of_title),
+            size => size,
+        })
+        .collect();
+    let shares = own::share(&sizes, gap, inner, width / 2.0 - from);
+    let (mut x, mut parts) = (from, Vec::new());
+    let mut gaps = vec![(x - gap / 2.0, places[0])];
+    for ((n, width), place) in order.iter().zip(shares).zip(&places[1..]) {
+        match slots[*n].1 {
+            Part::Title => {
+                let title = width - gap - GRAB;
+                parts.push((Part::Title, x, title));
+                parts.push((Part::Grab, x + title + gap, GRAB));
+            }
+            part => parts.push((part, x, width)),
+        }
+        x += width + gap;
+        gaps.push((x - gap / 2.0, *place));
+    }
+    let at = if is_mirrored { 0 } else { parts.len() };
+    parts.insert(at, (Part::Controls, controls, of_controls));
     Plan {
-        parts: parts.collect(),
+        parts,
         moved,
+        gaps,
+        gap,
     }
 }
 
@@ -260,7 +280,6 @@ impl<'a, C: Clone + PartialEq> Header<'a, C> {
             actions: Vec::new(),
             menu,
             own: None,
-            hides: Hides::default(),
         }
     }
 
@@ -308,22 +327,15 @@ impl<'a, C: Clone + PartialEq> Header<'a, C> {
     /// Buttons that people choose themselves, instead of `actions`. Call it after everything else.
     /// (H20)
     pub fn own(mut self, own: &'a mut Own<C>) -> Self {
+        let fixed = |it: &Command<C>| Slot::Fixed(Fixed::Command(it.id.clone()));
         let search = self.search.as_ref().map(|(button, ..)| button);
-        let fixed = (self.sidebar.iter().chain(search)).chain(self.nav.iter().chain(&self.new_tab));
-        let fixed: Vec<C> = fixed.map(|it| it.id.clone()).collect();
-        let search = search.cloned();
-        let row = own.row(Bar::Header, self.menu, fixed);
-        let is_gone = |it: &Option<Command<C>>| it.as_ref().is_some_and(|it| !row.has_command(it));
-        self.hides = Hides {
-            sidebar: is_gone(&self.sidebar),
-            search: is_gone(&search),
-            overview: !row.has(&Fixed::Tabs),
-        };
-        self.nav.retain(|it| row.has_command(it));
-        self.new_tab = self.new_tab.filter(|it| row.has_command(it));
-        if !row.is_on() {
-            self.actions = row.commands();
-        }
+        let before = (self.sidebar.iter().chain(search)).chain(&self.nav);
+        let before = before.map(fixed).chain([Slot::Fixed(Fixed::Main)]);
+        let tabs = self.tabs.iter().map(|_| Slot::Fixed(Fixed::Tabs));
+        let after = self.new_tab.iter().map(fixed).chain(tabs);
+        let after = after.chain([Slot::Fixed(Fixed::Menu)]).collect();
+        let row = own.row(Bar::Header, self.menu, before.collect(), after);
+        self.actions = row.commands();
         self.own = Some(row);
         self
     }
@@ -446,37 +458,43 @@ impl<'a, C: Clone + PartialEq> Header<'a, C> {
             return self.searching(ui, &free, look.side, edge);
         }
         // (the rest of the bar is drawn from `self` in the meantime)
-        let mut own = self.own.take().filter(Row::is_on);
-        let hides = self.hides;
-        let plan = |menu, own| {
+        let mut own = self.own.take();
+        let is_on = own.as_ref().is_some_and(Row::is_on);
+        let slots = own.as_ref().map(|own| {
+            let slots = own.parts(|it| match it {
+                Fixed::Command(id) => self.part(id),
+                Fixed::Main => Some(Part::Title),
+                Fixed::Tabs => Some(Part::Overview),
+                Fixed::Menu => Some(Part::Menu),
+                _ => None,
+            });
+            (slots, own.place_in_list(usize::MAX))
+        });
+        let plan = |menu| {
             let has = Has {
-                sidebar: self.sidebar.is_some() && !hides.sidebar,
-                search: self.search.is_some() && !hides.search,
-                hides_overview: hides.overview,
-                own,
+                sidebar: self.sidebar.is_some(),
+                search: self.search.is_some(),
                 nav: &nav,
                 tabs: self.tabs.is_some(),
                 new_tab: self.new_tab.is_some(),
                 actions: &widths,
                 menu,
+                slots: slots.as_ref().map(|(slots, end)| (&slots[..], *end)),
+                is_changing: is_on,
             };
             plan(bar.width(), has, look.side, edge)
         };
-        let has_menu = is_button || !rest.is_empty();
-        let mut of_own = 0.0;
-        if let Some(own) = &own {
-            // The title or the tabs keep the same room as beside other buttons. (H14)
-            let mut free = plan(has_menu, 0.0).parts.into_iter();
-            let title = free.find(|(part, ..)| *part == Part::Title);
-            let least = least(self.tabs.is_some());
-            let most = title.map_or(0.0, |(.., width)| width - least - GAP);
-            of_own = own.width(ui, most.max(0.0));
-        }
-        let mut plan_now = plan(has_menu, of_own);
+        let mut plan_now = plan(is_button || !rest.is_empty());
         if !plan_now.moved.is_empty() {
-            plan_now = plan(true, of_own);
+            plan_now = plan(true);
         }
         let plan = plan_now;
+        let place_of = |part: &Part| {
+            let all = slots.iter().flat_map(|(slots, _)| slots);
+            all.into_iter()
+                .find(|it| it.1 == *part)
+                .map_or(0, |it| it.0)
+        };
 
         let (mut chosen, mut items) = (None, Vec::new());
         // The order on the screen is also that of the Tab key. (K5)
@@ -504,23 +522,23 @@ impl<'a, C: Clone + PartialEq> Header<'a, C> {
                     }
                     continue;
                 }
-                Part::Own => {
+                Part::Space => {
                     if let Some(own) = &mut own {
-                        chosen = chosen.or(own.show(ui, place));
+                        own.space(ui, place, shape, place_of(part));
                     }
                     continue;
                 }
                 Part::Overview => {
                     let Some(tabs) = &mut self.tabs else { continue };
-                    if own.is_some() {
+                    if is_on {
                         own::mark(ui, shape, false);
                     }
                     let item = button(ui, place, shape, "overview", None, "", true);
                     count(ui, shape, tabs.len());
                     let name = format!("All tabs ({})", tabs.len());
                     item.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
-                    if let Some(own) = &mut own {
-                        own.fixed(item, "Number of tabs", Fixed::Tabs);
+                    if let Some(own) = own.as_mut().filter(|_| is_on) {
+                        own.change(ui, item, place_of(part), "Number of tabs");
                         continue;
                     }
                     if item.clicked() {
@@ -559,16 +577,16 @@ impl<'a, C: Clone + PartialEq> Header<'a, C> {
                         Part::Search => ("", "search", 0),
                         _ => ("", "new tab", 0),
                     };
-                    let (can_run, id) = (command.can_run() || own.is_some(), (kind, n));
-                    if own.is_some() {
-                        own::mark(ui, shape, false);
+                    let (can_run, id) = (command.can_run() || is_on, (kind, n));
+                    if let Some(own) = own.as_ref().filter(|_| is_on) {
+                        own::mark(ui, shape, own.is_held(place_of(part)));
                     } else if !name.is_empty() {
                         on(ui, shape, command);
                     }
                     let item = button(ui, place, shape, id, command.icon, name, can_run);
                     item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &command.name));
-                    if let Some(own) = &mut own {
-                        own.fixed(item, &command.name, Fixed::Command(command.id.clone()));
+                    if let Some(own) = own.as_mut().filter(|_| is_on) {
+                        own.change(ui, item, place_of(part), &command.name);
                         continue;
                     }
                     if item.clicked() && can_run {
@@ -580,8 +598,21 @@ impl<'a, C: Clone + PartialEq> Header<'a, C> {
             frame::moves_window(&item);
             items.push(item);
         }
+        if let Some(own) = &mut own {
+            let dots = plan.gaps.iter().map(|(x, at)| (bar.left() + x, *at));
+            own.dots(ui, bar, plan.gap, &dots.collect::<Vec<_>>());
+        }
         frame::window_menu(&free, &items);
         chosen
+    }
+
+    /// Which part has this command.
+    fn part(&self, id: &C) -> Option<Part> {
+        let nav = (0..self.nav.len()).map(Part::Nav);
+        let mut all = [Part::Sidebar, Part::Search, Part::NewTab]
+            .into_iter()
+            .chain(nav);
+        all.find(|part| self.command(part).is_some_and(|it| it.id == *id))
     }
 
     fn command(&self, part: &Part) -> Option<&Command<C>> {
@@ -613,8 +644,10 @@ impl<'a, C: Clone + PartialEq> Header<'a, C> {
         if side == Side::Left {
             items = frame::controls(ui, place(end, 3.0 * CONTROL), side);
         }
+        let own = self.own.as_ref();
+        let is_there = |it: &Command<C>| own.is_none_or(|own| own.has_command(it));
         // The button before it stays. The results cover the sidebar, so it ends the search.
-        if let Some(sidebar) = self.sidebar.as_ref().filter(|_| !self.hides.sidebar) {
+        if let Some(sidebar) = self.sidebar.as_ref().filter(|it| is_there(it)) {
             let place = place(from, BUTTON);
             from += BUTTON + GAP;
             let shape = Rect::from_center_size(place.center(), vec2(BUTTON, BUTTON));

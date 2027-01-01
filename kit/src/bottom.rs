@@ -2,11 +2,11 @@
 //! that jump to its top and its bottom. (B1, B2, L4, K4)
 
 use crate::frame::{self, Side};
-use crate::header::{BUTTON, button};
+use crate::header::{self, BUTTON, button};
 use crate::icon;
 use crate::look::look;
 use crate::menu::{Command, Item};
-use crate::own::{self, Bar, Fixed, Own, Row};
+use crate::own::{self, Bar, Fixed, FromShown, Own, Row, Size, Slot};
 use crate::parts::Field;
 use crate::style::{self, dim, raised};
 use crate::tip::Tip;
@@ -20,15 +20,35 @@ use egui::{
 pub const HEIGHT: f32 = 44.0;
 const FIELD: f32 = 28.0;
 const MARGIN: f32 = 8.0;
-const GAP: f32 = 4.0;
-/// What the information keeps if there are many buttons.
-const INFO: f32 = 110.0;
+/// What the information has, so that nothing beside it moves when people choose a file. (H8)
+const INFO: f32 = 130.0;
+const PADDING: f32 = 8.0;
 
 pub struct Bottom<'a, C> {
     info: &'a str,
     filter: Option<&'a mut String>,
     jumps: Vec<Command<C>>,
     own: Option<Row<'a, C>>,
+    is_filtering: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Filter,
+    Info,
+    Jump(usize),
+    Action(usize),
+    Space,
+}
+
+impl FromShown for Part {
+    fn own(n: usize) -> Self {
+        Part::Action(n)
+    }
+
+    fn space() -> Self {
+        Part::Space
+    }
 }
 
 fn field_id() -> Id {
@@ -53,6 +73,7 @@ impl<'a, C: Clone + PartialEq> Bottom<'a, C> {
             filter: None,
             jumps: Vec::new(),
             own: None,
+            is_filtering: false,
         }
     }
 
@@ -65,10 +86,11 @@ impl<'a, C: Clone + PartialEq> Bottom<'a, C> {
     /// Buttons that people choose themselves, and whether the bar is there at all. Call it after
     /// `jumps`. `all` is the main menu. (H20)
     pub fn own(mut self, own: &'a mut Own<C>, all: &[Item<C>]) -> Self {
-        let fixed = self.jumps.iter().map(|it| it.id.clone());
-        let row = own.row(Bar::Bottom, all, fixed);
-        self.jumps.retain(|it| row.has_command(it));
-        self.own = Some(row);
+        let before = [Fixed::Filter, Fixed::Info].map(Slot::Fixed);
+        let before = before.into_iter().chain([Slot::Space]).collect();
+        let fixed = |it: &Command<C>| Slot::Fixed(Fixed::Command(it.id.clone()));
+        let after = self.jumps.iter().map(fixed).collect();
+        self.own = Some(own.row(Bar::Bottom, all, before, after));
         self
     }
 
@@ -88,9 +110,7 @@ impl<'a, C: Clone + PartialEq> Bottom<'a, C> {
             if !own.is_bottom_shown(ui, is_filtering) {
                 return None;
             }
-            if !is_filtering && !own.has(&Fixed::Filter) {
-                self.filter = None;
-            }
+            self.is_filtering = is_filtering;
         }
         let panel = Panel::bottom("kit-bottom")
             .exact_size(HEIGHT)
@@ -114,61 +134,159 @@ impl<'a, C: Clone + PartialEq> Bottom<'a, C> {
         let line = Stroke::new(1.0, style::veil(&visuals, 0.14));
         painter.hline(bar.x_range(), bar.top() + 0.5, line);
 
-        // Everything is at the other end in a mirrored window. (H18)
-        let is_mirrored = look(ui.ctx()).side == Side::Left;
-        let place = |from: f32, width: f32| {
-            let left = match is_mirrored {
-                false => bar.left() + from,
-                true => bar.right() - from - width,
-            };
-            Rect::from_min_size(pos2(left, bar.top()), vec2(width, bar.height()))
-        };
-        let width = self.jumps.len() as f32 * (BUTTON + GAP);
-        let end = place(bar.width() - MARGIN - width + GAP, width - GAP);
         if let Some(own) = &mut self.own {
             own.of_bar(ui, bar);
         }
-        let is_changing = self.own.as_ref().is_some_and(Row::is_on);
-        // The Tab key goes from left to right, also in a mirrored window. (K5)
-        let mut chosen = None;
-        if is_mirrored {
-            chosen = jumps(ui, end, &self.jumps, self.own.as_mut());
-        }
-        let mut from = MARGIN;
-        if let Some(text) = self.filter {
-            let width = filter_width(bar.width());
-            let place = place(from, width);
-            match self.own.as_mut().filter(|_| is_changing) {
-                Some(own) => part(ui, place, Some(icon::FILTER), "Filter", own, Fixed::Filter),
-                None => field(ui, place, text),
+        let is_on = self.own.as_ref().is_some_and(Row::is_on);
+        let gap = own::gap(is_on, bar.width());
+        let jump = |id: &C| self.jumps.iter().position(|it| it.id == *id);
+        let mut slots: Vec<(usize, Part)> = match &self.own {
+            Some(own) => own.parts(|it| match it {
+                Fixed::Filter => Some(Part::Filter),
+                Fixed::Info => Some(Part::Info),
+                Fixed::Command(id) => jump(id).map(Part::Jump),
+                _ => None,
+            }),
+            None => {
+                let jumps = (0..self.jumps.len()).map(Part::Jump);
+                let all = [Part::Filter, Part::Info, Part::Space].into_iter();
+                all.chain(jumps).enumerate().collect()
             }
-            from += width + 12.0;
+        };
+        // (Ctrl+F also works if people removed the filter)
+        if self.is_filtering && !slots.iter().any(|it| it.1 == Part::Filter) {
+            slots.insert(0, (0, Part::Filter));
         }
-        let mut left = (bar.width() - from - width - MARGIN).max(0.0);
-        let mut has_info = true;
-        if let Some(own) = &mut self.own {
-            has_info = own.has(&Fixed::Info);
-            let of_info = if has_info { INFO } else { 0.0 };
-            let of_own = own.width(ui, (left - of_info).max(0.0));
-            left -= of_own + GAP;
-            chosen = chosen.or(own.show(ui, place(from + left, of_own)));
+        slots.retain(|it| it.1 != Part::Filter || self.filter.is_some());
+        let end = (self.own.as_ref()).map_or(0, |own| own.place_in_list(usize::MAX));
+        let own = self.own.as_ref().map_or(Vec::new(), Row::commands);
+        let widths: Vec<f32> = own.iter().map(|it| own::width(ui, it)).collect();
+        let size = |part: &Part| match part {
+            Part::Filter => Size::Is(filter_width(bar.width())),
+            Part::Info => Size::Is(INFO),
+            Part::Jump(_) => Size::Is(BUTTON),
+            Part::Action(n) => Size::Is(widths[*n]),
+            Part::Space => own::space(is_on),
+        };
+        // (the edit mode has a dot at both ends, too)
+        let start = MARGIN + if is_on { gap } else { 0.0 };
+        let room = bar.width() - 2.0 * start;
+        let left = |slots: &[(usize, Part)]| {
+            let all = slots.iter().map(|(_, part)| size(part).least() + gap);
+            room + gap - all.sum::<f32>()
+        };
+        // The own buttons leave, the last one first, and then the information gets shorter. (B4)
+        while left(&slots) < 0.0
+            && let Some(last) = slots.iter().rposition(|it| matches!(it.1, Part::Action(_)))
+        {
+            slots.remove(last);
         }
-        if has_info {
-            let place = place(from, left.max(0.0));
-            match self.own.as_mut().filter(|_| is_changing) {
-                Some(own) => {
-                    let width = text_width(ui, self.info).min(place.width());
-                    let mut slot = Rect::from_min_size(place.min, vec2(width, place.height()));
-                    if is_mirrored {
-                        slot = slot.translate(vec2(place.width() - width, 0.0));
+        let size = |part: &Part| match part {
+            Part::Info => Size::Is((INFO + left(&slots)).clamp(0.0, INFO)),
+            part => size(part),
+        };
+
+        // Everything is at the other end in a mirrored window, but the arrows stay. The Tab key goes
+        // from left to right in any case. (H18, H19, K5)
+        let is_mirrored = look(ui.ctx()).side == Side::Left;
+        let all = slots.iter().map(|it| (it.0, matches!(it.1, Part::Jump(_))));
+        let (order, gaps) = own::arrange(&all.collect::<Vec<_>>(), end, is_mirrored);
+        let sizes: Vec<Size> = order.iter().map(|n| size(&slots[*n].1)).collect();
+        let shares = own::share(&sizes, gap, room, bar.width() / 2.0 - start);
+        let used = shares.iter().map(|width| width + gap).sum::<f32>() - gap;
+        // (without any space, nothing fills the bar)
+        let rest = if is_mirrored {
+            (room - used).max(0.0)
+        } else {
+            0.0
+        };
+        let (mut x, mut chosen) = (bar.left() + start + rest, None);
+        let mut dots = vec![(x - gap / 2.0, gaps[0])];
+        for (i, n) in order.iter().enumerate() {
+            let (at, part) = slots[*n];
+            let width = shares[i];
+            let place = Rect::from_min_size(pos2(x, bar.top()), vec2(width, bar.height()));
+            let shape = Rect::from_center_size(place.center(), vec2(width, FIELD));
+            x += width + gap;
+            dots.push((x - gap / 2.0, gaps[i + 1]));
+            let (command, name, id) = match part {
+                Part::Filter | Part::Info if is_on => {
+                    let (icon, name, words) = match part {
+                        Part::Filter => (Some(icon::FILTER), "Filter", "Filter"),
+                        _ => (None, "Item count", self.info),
+                    };
+                    own::mark(ui, shape, false);
+                    let id = ("bottom part", icon.is_some());
+                    let item = button(ui, hit(ui.ctx(), place), shape, id, icon, "", true);
+                    item.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+                    let from = if icon.is_some() { 32.0 } else { 9.0 };
+                    let words = crate::parts::short(ui, words, (width - from - 6.0).max(0.0));
+                    let y = shape.center().y - words.size().y / 2.0;
+                    let corner = pos2(shape.left() + from, y);
+                    ui.painter()
+                        .galley(corner, words, ui.visuals().text_color());
+                    if let Some(own) = &mut self.own {
+                        own.change(ui, item, at, name);
                     }
-                    part(ui, slot, None, self.info, own, Fixed::Info);
+                    continue;
                 }
-                None => info(ui, place, self.info, is_mirrored),
+                Part::Filter => {
+                    if let Some(text) = self.filter.take() {
+                        field(ui, place, text);
+                    }
+                    continue;
+                }
+                Part::Info => {
+                    // (it may go on into a space behind it)
+                    let behind = if is_mirrored {
+                        i.checked_sub(1)
+                    } else {
+                        Some(i + 1)
+                    };
+                    let behind = behind.filter(|n| {
+                        let it = order.get(*n).map(|n| slots[*n].1);
+                        it == Some(Part::Space)
+                    });
+                    let more = behind.map_or(0.0, |n| shares[n]);
+                    let mut place = place.shrink2(vec2(PADDING, 0.0));
+                    match is_mirrored {
+                        true => place.min.x -= more,
+                        false => place.max.x += more,
+                    }
+                    info(ui, place, self.info, is_mirrored);
+                    continue;
+                }
+                Part::Space => {
+                    if let Some(own) = &mut self.own {
+                        own.space(ui, hit(ui.ctx(), place), shape, at);
+                    }
+                    continue;
+                }
+                Part::Jump(n) => (&self.jumps[n], "", ("bottom", n)),
+                Part::Action(n) => (&own[n], own[n].name.as_str(), ("bottom own", n)),
+            };
+            let can_run = command.can_run() || is_on;
+            match &self.own {
+                Some(own) if is_on => own::mark(ui, shape, own.is_held(at)),
+                _ => header::on(ui, shape, command),
             }
+            let hit = hit(ui.ctx(), place);
+            let item = button(ui, hit, shape, id, command.icon, name, can_run);
+            item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &command.name));
+            if let Some(own) = &mut self.own {
+                if is_on {
+                    own.change(ui, item, at, &command.name);
+                    continue;
+                }
+                own.context(ui, &item, at);
+            }
+            if item.clicked() && can_run {
+                chosen = Some(command.id.clone());
+            }
+            item.tip(command.about(ui.ctx()));
         }
-        if !is_mirrored {
-            chosen = chosen.or(jumps(ui, end, &self.jumps, self.own.as_mut()));
+        if let Some(own) = &mut self.own {
+            own.dots(ui, bar, gap, &dots);
         }
         chosen
     }
@@ -181,73 +299,6 @@ fn hit(ctx: &Context, mut place: Rect) -> Rect {
         place.max.y -= frame::EDGE;
     }
     place
-}
-
-/// From left to right in every window, as arrows are never mirrored. (H19)
-fn jumps<C: Clone + PartialEq>(
-    ui: &Ui,
-    place: Rect,
-    commands: &[Command<C>],
-    mut own: Option<&mut Row<C>>,
-) -> Option<C> {
-    let mut chosen = None;
-    for (n, command) in commands.iter().enumerate() {
-        let corner = place.min + vec2(n as f32 * (BUTTON + GAP), 0.0);
-        let place = Rect::from_min_size(corner, vec2(BUTTON, place.height()));
-        let shape = Rect::from_center_size(place.center(), vec2(BUTTON, FIELD));
-        let changes = own.as_mut().filter(|own| own.is_on());
-        let (can_run, id) = (command.can_run() || changes.is_some(), ("bottom", n));
-        let hit = hit(ui.ctx(), place);
-        if changes.is_some() {
-            own::mark(ui, shape, false);
-        }
-        let item = button(ui, hit, shape, id, command.icon, "", can_run);
-        item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &command.name));
-        if let Some(own) = changes {
-            own.fixed(item, &command.name, Fixed::Command(command.id.clone()));
-            continue;
-        }
-        if item.clicked() && can_run {
-            chosen = Some(command.id.clone());
-        }
-        item.tip(command.about(ui.ctx()));
-    }
-    chosen
-}
-
-fn text_width(ui: &Ui, text: &str) -> f32 {
-    let font = TextStyle::Button.resolve(ui.style());
-    let text = (ui.painter()).layout_no_wrap(text.into(), font, egui::Color32::WHITE);
-    text.size().x + 18.0
-}
-
-/// The filter or the information while people change the bar.
-fn part<C: Clone + PartialEq>(
-    ui: &Ui,
-    place: Rect,
-    icon: Option<icon::Icon>,
-    name: &str,
-    own: &mut Row<C>,
-    it: Fixed<C>,
-) {
-    let shape = Rect::from_center_size(place.center(), vec2(place.width(), FIELD));
-    own::mark(ui, shape, false);
-    let id = ("bottom part", icon.is_some());
-    let painter = ui.painter().with_clip_rect(shape);
-    let item = button(ui, hit(ui.ctx(), place), shape, id, icon, "", true);
-    let (font, color) = (
-        TextStyle::Button.resolve(ui.style()),
-        ui.visuals().text_color(),
-    );
-    let from = shape.left() + if icon.is_some() { 32.0 } else { 9.0 };
-    let at = pos2(from, shape.center().y);
-    painter.text(at, Align2::LEFT_CENTER, name, font, color);
-    let what = match it {
-        Fixed::Info => "Item count",
-        _ => name,
-    };
-    item.widget_info(|| WidgetInfo::labeled(Role::Button, true, what));
-    own.fixed(item, what, it);
 }
 
 fn info(ui: &Ui, place: Rect, text: &str, is_mirrored: bool) {
@@ -385,7 +436,7 @@ mod tests {
         frame(&ctx, &mut text, vec![]);
         // (what reads from left to right is never mirrored)
         assert_eq!(click(&ctx, &mut text, pos2(last, y)), Some("top"));
-        let second = last + BUTTON + GAP;
+        let second = last + BUTTON + 4.0;
         assert_eq!(click(&ctx, &mut text, pos2(second, y)), Some("bottom"));
     }
 }

@@ -1,9 +1,11 @@
 use super::*;
 use crate::bottom::{Bottom, focus_filter};
+use crate::frame::Side;
 use crate::header::Header;
 use crate::icon;
+use crate::look::{Look, look, set_look};
 use crate::menu::{Command, Item};
-use crate::own::Own;
+use crate::own::{Own, Slot};
 use crate::second::Second;
 
 const BACK: u8 = 4;
@@ -73,19 +75,46 @@ impl Bars {
         self.drag(at, at);
     }
 
-    /// The plus signs, from the top.
-    fn plus(&self, n: usize) -> Pos2 {
-        let all = self.window.all("Add a button here");
-        let at = all[n].bounds().unwrap();
-        pos2((at.x0 + at.x1) as f32 / 2.0, (at.y0 + at.y1) as f32 / 2.0)
+    /// The dot that is next to something, on its left or its right.
+    fn dot(&self, name: &str, is_left: bool) -> Pos2 {
+        let rect = self.window.rect(name);
+        let all = self.window.all("Add something here").into_iter();
+        let all = all
+            .filter_map(|node| node.bounds())
+            .map(|at| pos2((at.x0 + at.x1) as f32 / 2.0, (at.y0 + at.y1) as f32 / 2.0));
+        let is_beside = |at: &Pos2| {
+            let is_side = (at.x < rect.center().x) == is_left;
+            is_side && (at.y - rect.center().y).abs() < 8.0
+        };
+        let far = |at: &Pos2| (at.x - rect.center().x).abs();
+        let all = all.filter(is_beside);
+        all.min_by(|a, b| far(a).total_cmp(&far(b))).unwrap()
+    }
+
+    /// Add something next to what is there.
+    fn add(&mut self, name: &str, beside: &str, is_left: bool) {
+        let dot = self.dot(beside, is_left);
+        self.drag(dot, dot);
+        // (and not something of that name that is in a bar already)
+        let all = self.window.all(name).into_iter();
+        let mut all = all.filter_map(|node| node.bounds());
+        let at = all.find(|at| (at.y1 - at.y0 - 32.0).abs() < 1.0).unwrap();
+        let at = pos2((at.x0 + at.x1) as f32 / 2.0, (at.y0 + at.y1) as f32 / 2.0);
+        self.drag(at, at);
     }
 
     fn count(&self, name: &str) -> usize {
         self.window.all(name).len()
     }
 
-    fn buttons(&self) -> [&[u8]; 3] {
-        self.own.now().buttons.each_ref().map(Vec::as_slice)
+    /// People's own buttons in each bar.
+    fn buttons(&self) -> [Vec<u8>; 3] {
+        let own = |slot: &Slot<u8>| match slot {
+            Slot::Own(id) => Some(*id),
+            _ => None,
+        };
+        let of = |bar: &Vec<Slot<u8>>| bar.iter().filter_map(own).collect();
+        self.own.now().bars.each_ref().map(of)
     }
 }
 
@@ -93,26 +122,100 @@ impl Bars {
 fn buttons_can_be_added_moved_and_removed() {
     let mut bars = Bars::new([vec![], vec![0, 1], vec![]]);
     // to the other bars
-    let below = bars.plus(4);
+    let below = bars.dot("Item count", false);
     bars.drag(bars.window.rect("Copy").center(), below);
-    assert_eq!(bars.buttons(), [&[][..], &[1], &[0]]);
-    let above = bars.plus(0);
+    assert_eq!(bars.buttons(), [vec![], vec![1], vec![0]]);
+    let above = bars.dot("Main menu", true);
     bars.drag(bars.window.rect("Copy").center(), above);
-    assert_eq!(bars.buttons(), [&[0][..], &[1], &[]]);
+    assert_eq!(bars.buttons(), [vec![0], vec![1], vec![]]);
     // away from all of them
     bars.drag(bars.window.rect("Reload").center(), pos2(300.0, 300.0));
-    assert_eq!(bars.buttons(), [&[0][..], &[], &[]]);
+    assert_eq!(bars.buttons(), [vec![0], vec![], vec![]]);
     // a new one, which isn't one of those that are there
-    let plus = bars.plus(2);
-    bars.drag(plus, plus);
+    let dot = bars.dot("Back", true);
+    bars.drag(dot, dot);
     assert_eq!(bars.count("Copy"), 1, "only the button");
     assert_eq!(bars.count("Back"), 1, "only the button");
     bars.click("Trash");
-    assert_eq!(bars.buttons(), [&[0][..], &[2], &[]]);
-    // with its menu
+    assert_eq!(bars.buttons(), [vec![0], vec![2], vec![]]);
+    let rect = |bars: &Bars, name: &str| bars.window.rect(name);
+    assert!(rect(&bars, "Trash").right() < rect(&bars, "Back").left());
+    // with its menu, also past what has a fixed place
+    bars.click("Trash");
+    bars.click("Move right");
+    assert!(rect(&bars, "Trash").left() > rect(&bars, "Back").right());
     bars.click("Copy");
     bars.click("Move to the bottom bar");
-    assert_eq!(bars.buttons(), [&[][..], &[2], &[0]]);
+    assert_eq!(bars.buttons(), [vec![], vec![2], vec![0]]);
+}
+
+#[test]
+fn what_is_between_two_spaces_is_in_the_middle_of_the_window() {
+    let mut bars = Bars::new([vec![], vec![], vec![]]);
+    // (in a narrower one, the filter and the information are in the way)
+    bars.window.size.x = 1200.0;
+    bars.wait();
+    let middle = bars.window.ctx.content_rect().center().x;
+    for (beside, is_left) in [("Main menu", true), ("Back", false), ("To the top", true)] {
+        bars.add("Reload", beside, is_left);
+        for side in [true, false] {
+            // (the bottom bar has one already, which is before the button)
+            if beside != "To the top" || !side {
+                bars.add("Space", "Reload", side);
+            }
+        }
+        for is_mirrored in [false, true] {
+            let side = if is_mirrored { Side::Left } else { Side::Right };
+            let now = look(&bars.window.ctx);
+            set_look(&bars.window.ctx, Look { side, ..now });
+            for is_on in [true, false] {
+                assert_eq!(bars.own.is_on(), is_on);
+                bars.wait();
+                let at = bars.window.rect("Reload").center().x;
+                assert!((at - middle).abs() < 1.0, "{at} next to {beside}, {side:?}");
+                bars.own.change();
+            }
+        }
+        set_look(&bars.window.ctx, Look::default());
+        bars.wait();
+        bars.click("Reload");
+        bars.click("Remove");
+    }
+}
+
+#[test]
+fn in_a_mirrored_bar_everything_goes_where_its_dot_is() {
+    let mut bars = Bars::new([vec![], vec![], vec![]]);
+    let side = Side::Left;
+    set_look(
+        &bars.window.ctx,
+        Look {
+            side,
+            ..Look::default()
+        },
+    );
+    bars.wait();
+    for beside in [
+        "Back",
+        "Main menu",
+        "Item count",
+        "Filter",
+        "To the top",
+        "To the bottom",
+    ] {
+        for is_left in [true, false] {
+            bars.add("Reload", beside, is_left);
+            let (new, old) = (bars.window.rect("Reload"), bars.window.rect(beside));
+            let gap = if is_left {
+                old.left() - new.right()
+            } else {
+                new.left() - old.right()
+            };
+            assert!((0.0..20.0).contains(&gap), "{gap} {beside} {is_left}");
+            bars.click("Reload");
+            bars.click("Remove");
+        }
+    }
 }
 
 #[test]
@@ -125,12 +228,10 @@ fn what_has_a_fixed_place_can_leave_and_comes_back_there() {
         assert_eq!(bars.count(name), 0, "{name}");
     }
     assert_eq!(bars.own.now().gone.len(), 4);
-    // at any plus
-    let plus = bars.plus(0);
-    bars.drag(plus, plus);
-    bars.click("Back");
+    // at any dot
+    bars.add("Back", "Main menu", true);
     assert_eq!(bars.window.rect("Back"), place);
-    assert!(bars.buttons().iter().all(|bar| bar.is_empty()));
+    assert!(bars.buttons().iter().all(Vec::is_empty));
     // all of it, and not by accident
     bars.click("Restore standard");
     assert!(bars.own.is_standard());
@@ -147,13 +248,9 @@ fn the_bottom_bar_can_be_hidden_and_comes_for_its_filter() {
     assert!(!bars.own.has_bottom());
     assert_eq!(bars.count("Filter"), 0);
     // what was in there can be a button somewhere else
-    let plus = bars.plus(1);
-    bars.drag(plus, plus);
-    bars.click("To the top");
-    let plus = bars.plus(1);
-    bars.drag(plus, plus);
-    bars.click("Reload");
-    assert_eq!(bars.buttons(), [&[][..], &[1, TOP], &[]]);
+    bars.add("To the top", "Back", false);
+    bars.add("Reload", "Back", false);
+    assert_eq!(bars.buttons(), [vec![], vec![1, TOP], vec![]]);
     bars.own.change();
     bars.wait();
     assert_eq!(bars.count("To the bottom"), 0);
