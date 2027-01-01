@@ -52,6 +52,8 @@ const TYPING: f64 = 1.0;
 #[derive(Clone, Debug)]
 pub struct Picked<K> {
     all: HashSet<K>,
+    /// What was chosen before somebody began to pull a frame around more.
+    before: HashSet<K>,
     /// Where the keyboard is, and which place that was.
     at: Option<(usize, K)>,
     /// Where a choice of several begins.
@@ -75,6 +77,7 @@ impl<K> Default for Picked<K> {
     fn default() -> Self {
         Self {
             all: HashSet::new(),
+            before: HashSet::new(),
             at: None,
             from: None,
             renames: None,
@@ -129,13 +132,14 @@ impl<K: Clone + Eq + Hash> Picked<K> {
 
     /// Choose exactly these, such as for "Select all". The keyboard stays where it is.
     pub fn set(&mut self, keys: impl IntoIterator<Item = K>) {
-        self.all = keys.into_iter().collect();
-        self.give_up_rename();
+        self.clear();
+        self.all.extend(keys);
     }
 
     /// Choose nothing. The keyboard stays where it is, so for another folder take a new [`Picked`].
     pub fn clear(&mut self) {
         self.all.clear();
+        self.before.clear();
         // (nothing chooses it later)
         for place in [&mut self.at, &mut self.from] {
             place.take_if(|(n, _)| *n == LATER);
@@ -151,6 +155,7 @@ impl<K: Clone + Eq + Hash> Picked<K> {
     /// Call it after something is gone or hidden. Nothing should happen to what nobody can see.
     pub fn retain(&mut self, stays: impl Fn(&K) -> bool) {
         self.all.retain(|key| stays(key));
+        self.before.retain(|key| stays(key));
     }
 
     /// Scroll to the top or to the bottom, for the buttons in the bottom bar. (K4) What is chosen
@@ -336,10 +341,24 @@ impl Places {
     }
 }
 
-/// Pulling a frame around things: where it began, as far down the list as that was, and what was
-/// chosen before.
-#[derive(Clone)]
-struct Band<K>(f32, f64, HashSet<K>);
+/// Whether the keyboard is on this thing for a moment. A tooltip for each one on the way would only
+/// flicker.
+fn rests(ui: &Ui, list: Id, n: usize) -> bool {
+    const SOON: f64 = 0.5;
+    let (id, now) = (list.with("rests"), ui.input(|i| i.time));
+    let known = ui.data(|d| d.get_temp::<(usize, f64)>(id));
+    let (_, since) = known.filter(|(at, _)| *at == n).unwrap_or((n, now));
+    ui.data_mut(|d| d.insert_temp(id, (n, since)));
+    let left = since + SOON - now;
+    if left > 0.0 {
+        ui.ctx().request_repaint_after_secs(left as f32 + 0.01);
+    }
+    left <= 0.0
+}
+
+/// Pulling a frame around things: where it began, as far down the list as that was.
+#[derive(Clone, Copy)]
+struct Band(f32, f64);
 
 impl<'a, K, C> List<'a, K, C>
 where
@@ -493,6 +512,7 @@ where
                 let is_renamed =
                     (self.picked.renames.as_ref()).is_some_and(|(it, ..)| *it == known);
                 let thing = thing(n).chosen(self.picked.has(&known)).renamed(is_renamed);
+                let thing = thing.pointed(is_at && uses_keys && rests(ui, id, n));
                 thing.tell(&item, role_of_one, n, count);
                 let name = match self.has_tiles {
                     true => thing.paint_tile(ui, rect, &item, own),
@@ -814,7 +834,7 @@ where
         let id = list.id.with("band");
         if self.is_one || !list.dragged_by(PointerButton::Primary) {
             if !list.dragged() {
-                ui.data_mut(|d| d.remove::<Band<K>>(id));
+                ui.data_mut(|d| d.remove::<Band>(id));
             }
             return None;
         }
@@ -823,23 +843,23 @@ where
         let depth = |y: f32| places.down + f64::from(y - view.top());
         let begin = || {
             let from = ui.input(|i| i.pointer.press_origin()).unwrap_or(now);
-            let before = match how.command || how.shift {
+            self.picked.before = match how.command || how.shift {
                 true => self.picked.all.clone(),
                 false => HashSet::new(),
             };
-            Band(from.x, depth(from.y), before)
+            Band(from.x, depth(from.y))
         };
-        let known = ui.data(|d| d.get_temp::<Band<K>>(id));
+        let known = ui.data(|d| d.get_temp::<Band>(id));
         let band = known.unwrap_or_else(begin);
-        ui.data_mut(|d| d.insert_temp(id, band.clone()));
+        ui.data_mut(|d| d.insert_temp(id, band));
         list.request_focus();
-        let Band(x, y, before) = band;
+        let Band(x, y) = band;
         let from = pos2(x, view.top() + (y - places.down) as f32);
         let frame = Rect::from_two_pos(from, now);
         let to = depth(now.y);
         let lines = places.lines(y.min(to), y.max(to), count);
         let touched = lines.filter(|n| places.rect(*n).intersects(frame));
-        self.picked.all = before;
+        self.picked.all = self.picked.before.clone();
         self.picked.all.extend(touched.map(key));
         // (at the edge, the list goes on)
         let over = (now.y - view.bottom()).max(0.0) - (view.top() - now.y).max(0.0);
@@ -902,10 +922,12 @@ where
         let columns = self.columns;
         // (a width that an app has saved can be anything)
         let widths = columns.iter().skip(1).map(|column| column.width);
-        let saved = order.widths.iter().copied().filter(|it| it.is_finite());
-        let mut saved = saved.collect::<Vec<_>>().into_iter();
         let widths: Vec<f32> = widths
-            .map(|usual| saved.next().unwrap_or(usual).clamp(LEAST, 600.0))
+            .enumerate()
+            .map(|(n, usual)| {
+                let saved = order.widths.get(n).copied().filter(|it| it.is_finite());
+                saved.unwrap_or(usual).clamp(LEAST, 600.0)
+            })
             .collect();
         let fits = |count: &usize| width - widths[..*count].iter().sum::<f32>() >= LEAST_NAME;
         let shown = (0..=widths.len()).rev().find(fits).unwrap_or(0);

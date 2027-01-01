@@ -229,17 +229,20 @@ fn path<C: Clone>(ui: &mut Ui, place: Rect, parts: &[Command<C>]) -> Option<C> {
         let at = Rect::from_min_size(pos2(x, place.top()), vec2(room - arrow, place.height()));
         x += room;
         let item = ui.interact(at, id.with(n), Sense::click());
-        item.widget_info(|| WidgetInfo::labeled(Role::Link, true, &part.name));
+        let can_run = part.can_run();
+        item.widget_info(|| WidgetInfo::labeled(Role::Link, can_run, &part.name));
         if is_last {
             ui.ctx().accesskit_node_builder(item.id, |node| {
                 node.set_aria_current(AriaCurrent::Page);
             });
         }
-        back(ui, &item, at);
-        let color = if is_last {
-            visuals.text_color()
-        } else {
-            dim(&visuals)
+        if can_run || item.has_focus() {
+            back(ui, &item, at);
+        }
+        let color = match (can_run, is_last) {
+            (false, _) => style::off(&visuals),
+            (_, true) => visuals.text_color(),
+            _ => dim(&visuals),
         };
         let mut left = at.left() + PADDING;
         if let Some(icon) = part.icon {
@@ -255,10 +258,12 @@ fn path<C: Clone>(ui: &mut Ui, place: Rect, parts: &[Command<C>]) -> Option<C> {
             let slot = Rect::from_min_size(at.right_top(), vec2(ARROW, at.height()));
             icon::MORE.paint(ui.painter(), slot, 11.0, dim(&visuals));
         }
-        if item.clicked() && !is_last {
+        if item.clicked() && !is_last && can_run {
             chosen = Some(part.id.clone());
         }
-        if is_cut {
+        if !can_run {
+            item.tip(part.about(ui.ctx()));
+        } else if is_cut {
             item.tip(&part.name);
         }
     }

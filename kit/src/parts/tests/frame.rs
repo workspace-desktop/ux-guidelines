@@ -89,6 +89,11 @@ impl All {
                 vec![save.clone().into()],
             )];
             menu.push(Item::Menu(icon::TILES, "Tabs".into(), tabs.menu(Do::Tab)));
+            menu.push(
+                Command::new(Do::Sidebar, "Places")
+                    .icon(icon::SIDEBAR)
+                    .into(),
+            );
             let name = tabs.name().to_owned();
             what = Header::new(&name, &menu)
                 .sidebar(
@@ -1140,4 +1145,84 @@ fn the_sidebar_and_the_search_leave_the_overview_alone() {
         app.key(Key::Escape);
         assert!(app.tabs.is_overview() && !app.search.is_open(), "{by_keys}");
     }
+    // the same command in the menu does the same
+    let mut app = All::new(900.0, &["a", "b"]);
+    app.ctrl_shift(Key::O);
+    app.click("Main menu");
+    app.settle();
+    app.did.clear();
+    app.click("Places");
+    assert_eq!(app.did, [Do::Sidebar]);
+    assert!(app.tabs.is_overview());
+}
+
+#[test]
+fn a_click_opens_what_was_pressed_and_not_what_came_there() {
+    let mut app = All::new(900.0, &["a"]);
+    app.click("Search everything");
+    app.frame(vec![Event::Text("r".into())]);
+    app.settle();
+    app.did.clear();
+    let at = app.window.rect("Saturn").center();
+    let button = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    app.frame(vec![Event::PointerMoved(at)]);
+    app.frame(vec![button(true)]);
+    app.more = vec!["Mercury"];
+    app.frame(vec![]);
+    app.frame(vec![button(false)]);
+    app.frame(vec![]);
+    assert_eq!(app.did, [Do::Go("Saturn")]);
+}
+
+#[test]
+fn what_cannot_run_does_nothing_in_the_path_and_next_to_the_search() {
+    let (mut window, mut did) = (Window::new(), Vec::new());
+    let mut add = |ui: &mut Ui| {
+        let root = Command::new("Root", "Root").needs(false, "You can't open it");
+        let path = [root, Command::new("Mid", "Mid"), Command::new("End", "End")];
+        did.extend(Second::new().path(path).show(ui));
+    };
+    window.click("Root", &mut add);
+    window.click("Mid", &mut add);
+    assert_eq!(did, ["Mid"]);
+
+    let (mut window, mut did, mut search) = (Window::new(), Vec::new(), Search::default());
+    search.open();
+    let menu = [Item::Command(Command::new("x", "X"))];
+    let mut add = |ui: &mut Ui| {
+        let sidebar = Command::new("Sidebar", "Sidebar").icon(icon::SIDEBAR);
+        let find = Command::new("Search", "Search").icon(icon::SEARCH);
+        let header = Header::new("Music", &menu)
+            .sidebar(sidebar.needs(false, "There are no places"))
+            .search(find, "Search all of it", &mut search);
+        did.extend(header.show(ui));
+    };
+    window.frame(vec![], &mut add);
+    window.click("Sidebar", &mut add);
+    assert_eq!(did, [""; 0]);
+}
+
+#[test]
+fn an_answer_is_for_the_tab_that_was_asked_about() {
+    let mut app = All::new(1200.0, &["a", "b"]);
+    app.tabs.set_changed(true);
+    app.click("a");
+    app.tabs.set_changed(true);
+    app.tabs.run(Act::Close);
+    assert!(app.tabs.asks());
+    app.click("b, not saved");
+    app.tabs.run(Act::Close);
+    assert_eq!(
+        *app.tabs.page(),
+        "a",
+        "people see what the question is about"
+    );
+    app.tabs.answer(true);
+    app.settle();
+    assert_eq!(app.names(), "b");
 }

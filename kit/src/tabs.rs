@@ -176,6 +176,9 @@ impl Strip {
             return;
         }
         if self.all[n].is_changed && !is_sure {
+            // (an answer is for the first question, so that one has to be over before the next)
+            let first = self.asks.and_then(|id| self.place(id));
+            let n = first.unwrap_or(n);
             self.choose(self.all[n].id);
             self.asks = Some(self.all[n].id);
             return;

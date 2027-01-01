@@ -426,6 +426,15 @@ fn a_table_sorts_and_its_columns_can_be_changed() {
     assert!(list.window.all("Kind").is_empty());
     let at = list.window.rect("Name");
     assert!(at.width() > 100.0);
+
+    // each width is for its own column, also after one that can't be
+    let mut list = Names::new("a b", How::Table);
+    let usual = list.window.rect("Size").width();
+    list.order.widths = vec![f32::NAN, 200.0];
+    list.frame(vec![]);
+    list.frame(vec![]);
+    assert_eq!(list.window.rect("Size").width(), usual);
+    assert!((list.window.rect("Kind").width() - 200.0).abs() < 20.0);
 }
 
 #[test]
@@ -565,6 +574,53 @@ fn something_can_come_into_the_list_later() {
     list.names.push("z".into());
     list.frame(vec![]);
     assert_eq!(list.chosen(), "");
+    // and who chooses others doesn't either
+    list.picked.only("y".into());
+    list.picked.set(["a".into(), "b".into()]);
+    list.names.push("y".into());
+    list.frame(vec![]);
+    assert_eq!(list.chosen(), "a b");
+}
+
+#[test]
+fn what_is_gone_does_not_come_back_with_the_frame() {
+    let mut list = Names::new("a b c d", How::Rows);
+    list.click("a", NONE);
+    let from = pos2(780.0, 400.0);
+    let to = list.at("c");
+    list.window.modifiers = CTRL;
+    list.pointer(from, PointerButton::Primary, true, CTRL);
+    list.window.modifiers = CTRL;
+    list.frame(vec![Event::PointerMoved(from.lerp(to, 0.5))]);
+    list.frame(vec![Event::PointerMoved(to)]);
+    assert_eq!(list.chosen(), "a c d");
+    list.picked.retain(|name| name != "a");
+    list.frame(vec![Event::PointerMoved(to + vec2(0.0, 1.0))]);
+    list.pointer(to, PointerButton::Primary, false, CTRL);
+    list.frame(vec![]);
+    assert_eq!(list.chosen(), "c d");
+}
+
+#[test]
+fn a_name_that_is_cut_off_is_told_to_the_keyboard_too() {
+    let long = "a_very_long_name_that_has_no_room_in_so_short_a_row.txt";
+    let mut list = Names::new(&format!("a {long}"), How::Rows);
+    list.window.size = vec2(200.0, 300.0);
+    list.click("a", NONE);
+    list.frame(vec![Event::PointerMoved(pos2(190.0, 290.0))]);
+    let told = |list: &Names| {
+        let is_it = |node: &&Node| node.value().is_some_and(|value| value.contains(long));
+        list.window.nodes.iter().filter(is_it).count()
+    };
+    list.key(Key::ArrowDown, NONE);
+    assert_eq!(told(&list), 0, "not on the way");
+    for _ in 0..40 {
+        list.frame(vec![]);
+    }
+    assert_eq!(told(&list), 1);
+    list.key(Key::ArrowUp, NONE);
+    list.frame(vec![]);
+    assert_eq!(told(&list), 0);
 }
 
 #[test]

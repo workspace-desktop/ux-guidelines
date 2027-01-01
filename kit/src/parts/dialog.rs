@@ -42,6 +42,8 @@ struct Open {
     before: Option<Id>,
     /// What has it now.
     focused: Option<Id>,
+    /// The same, but only if that is in here.
+    own: Option<Id>,
     /// Where it was taken, seen from its middle.
     grab: Option<Vec2>,
     /// Enter or the space bar is still down from before. That is no answer.
@@ -93,7 +95,7 @@ impl<'a, C> Dialog<'a, C> {
             // (unless the keyboard is already somewhere else)
             let focused = ctx.memory(|memory| memory.focused());
             if let Some(before) = was.before
-                && focused.is_none_or(|now| was.focused == Some(now) || is_here(now))
+                && focused.is_none_or(|now| was.own == Some(now) || is_here(now))
             {
                 ctx.memory_mut(|memory| memory.request_focus(before));
             }
@@ -113,6 +115,7 @@ impl<'a, C> Dialog<'a, C> {
         let mut now = known.unwrap_or(Open {
             middle: window.center() - vec2(0.0, window.height() * 0.08),
             before: focused,
+            own: None,
             focused: None,
             grab: None,
             is_held: true,
@@ -269,6 +272,7 @@ impl<'a, C> Dialog<'a, C> {
             ctx.request_repaint();
         }
         now.focused = ctx.memory(|memory| memory.focused());
+        now.own = now.focused.filter(|focused| is_here(*focused));
         keep(ctx, id, now);
         None
     }

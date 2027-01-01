@@ -1,4 +1,4 @@
-use super::{known_part, text};
+use super::{known_part, short, text};
 use crate::icon;
 use crate::look::look;
 use crate::style::{self, Kind, accent, dim, mark};
@@ -80,15 +80,9 @@ impl<'a> Progress<'a> {
         });
         let (painter, visuals) = (ui.painter(), ui.visuals());
         let color = style::color(visuals, self.kind);
-        let (what, far) = (
-            text(ui, self.what),
-            text(
-                ui,
-                &self
-                    .part
-                    .map_or(String::new(), |part| format!("{:.0}%", part * 100.0)),
-            ),
-        );
+        let far = self.part.map(|part| format!("{:.0}%", part * 100.0));
+        let far = text(ui, &far.unwrap_or_default());
+        let what = short(ui, self.what, rect.width() - far.size().x - 12.0);
         let far_at = pos2(rect.right() - far.size().x, rect.top());
         painter.galley(rect.min, what, visuals.text_color());
         painter.galley(far_at, far, dim(visuals));

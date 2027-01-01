@@ -91,6 +91,8 @@ pub struct Thing<'a> {
     doing: Option<&'a Doing>,
     is_chosen: bool,
     is_renamed: bool,
+    /// The keyboard is on it, although the list has the focus.
+    is_pointed: bool,
     pub(super) level: usize,
     pub(super) fold: Option<bool>,
 }
@@ -112,6 +114,7 @@ impl<'a> Thing<'a> {
             doing: None,
             is_chosen: false,
             is_renamed: false,
+            is_pointed: false,
             level: 0,
             fold: None,
         }
@@ -144,6 +147,11 @@ impl<'a> Thing<'a> {
     /// A field is in the place of its name.
     pub(super) fn renamed(mut self, is_renamed: bool) -> Self {
         self.is_renamed = is_renamed;
+        self
+    }
+
+    pub(super) fn pointed(mut self, is_pointed: bool) -> Self {
+        self.is_pointed = is_pointed;
         self
     }
 
@@ -358,7 +366,7 @@ impl<'a> Thing<'a> {
 
     /// The tooltip has what didn't fit.
     fn tell_all(&self, item: &Response, is_short: bool) {
-        if !is_short || !item.hovered() && !item.has_focus() {
+        if !is_short || !item.hovered() && !item.has_focus() && !self.is_pointed {
             return;
         }
         let doing = self.doing.map(Doing::text);
@@ -366,7 +374,11 @@ impl<'a> Thing<'a> {
         let more = more.chain(self.cells.iter().map(|cell| cell.as_ref()));
         let all = std::iter::once(self.name.as_ref()).chain(more.filter(|it| !it.is_empty()));
         let all: Vec<_> = all.collect();
-        item.clone().tip(all.join("\n"));
+        let (item, all) = (item.clone(), all.join("\n"));
+        match self.is_pointed {
+            true => crate::tip::tip_now(item, all),
+            false => item.tip(all),
+        };
     }
 }
 

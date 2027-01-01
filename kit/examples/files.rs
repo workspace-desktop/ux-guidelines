@@ -115,6 +115,8 @@ struct Window {
 
 struct Files {
     all: Vec<File>,
+    /// Those in the sidebar.
+    places: [Id; 4],
     /// Goes up with each change of a file.
     version: u64,
     order: Order,
@@ -285,9 +287,9 @@ fn looks(ui: &Ui) -> Vec<Item<Do>> {
 }
 
 impl Files {
-    fn named(&self, name: &str) -> Id {
-        let found = self.all.iter().position(|file| file.name == name);
-        found.unwrap_or(HOME)
+    /// Also if only a folder above it is in the trash.
+    fn is_gone(&self, id: Id) -> bool {
+        self.way(id).iter().any(|id| self.all[*id].is_gone)
     }
 
     /// The folders that lead to this one.
@@ -647,17 +649,20 @@ impl Window {
 
     fn places(&self) -> Vec<Item<Do>> {
         let now = self.tabs.page().folder();
-        let place = |name: &str, icon: &'static str| {
-            let id = self.files.named(name);
+        // (they stay the same ones with another name)
+        let place = |id: Id, icon: &'static str| {
+            let name = self.files.all[id].name.clone();
             let command = Command::new(Do::Go(id), name).icon(Icon(icon));
+            let command = command.needs(!self.files.is_gone(id), "It is in the trash");
             command.one_of(id == now)
         };
-        let drive = place("Backup", regular::HARD_DRIVE);
+        let [documents, music, pictures, drive] = self.files.places;
+        let drive = place(drive, regular::HARD_DRIVE);
         vec![
-            place("Home", regular::HOUSE).into(),
-            place("Documents", regular::FILE_TEXT).into(),
-            place("Music", regular::MUSIC_NOTES).into(),
-            place("Pictures", regular::IMAGE).into(),
+            place(HOME, regular::HOUSE).into(),
+            place(documents, regular::FILE_TEXT).into(),
+            place(music, regular::MUSIC_NOTES).into(),
+            place(pictures, regular::IMAGE).into(),
             Item::Menu(
                 Icon(regular::HARD_DRIVES),
                 "Drives".into(),
@@ -676,8 +681,8 @@ impl Window {
         let here = self.tabs.page().folder();
         let page = self.tabs.page_mut();
         match what {
-            Do::Back => page.step(page.at - 1),
-            Do::Forward => page.step(page.at + 1),
+            Do::Back => self.step(-1),
+            Do::Forward => self.step(1),
             Do::Up => self.go(self.files.all[here].parent),
             Do::Go(to) if to != here => self.go(to),
             Do::Go(_) => {}
@@ -756,6 +761,21 @@ impl Window {
         self.tabs.set_name(name);
     }
 
+    /// Back or forward. A pinned tab keeps its page here too, and the other one opens beside it.
+    fn step(&mut self, by: isize) {
+        let is_pinned = self.tabs.is_pinned();
+        let page = self.tabs.page_mut();
+        // (another tab may have opened in this frame, and that has no such page)
+        let Some(at) = page.at.checked_add_signed(by) else {
+            return;
+        };
+        match page.open.get(at).copied() {
+            Some(to) if is_pinned => self.go(to),
+            Some(_) => page.step(at),
+            None => {}
+        }
+    }
+
     /// A pinned tab keeps its page. (T9)
     fn go(&mut self, to: Id) {
         match self.tabs.is_pinned() {
@@ -800,7 +820,7 @@ impl Window {
         let fits = |id: &Id| {
             let file = &self.files.all[*id];
             let is_shown = self.files.shows_hidden || !file.name.starts_with('.');
-            let is_there = *id != HOME && !file.is_gone && is_shown;
+            let is_there = *id != HOME && !self.files.is_gone(*id) && is_shown;
             is_there && file.name.to_lowercase().contains(&text)
         };
         let mut all: Vec<Id> = (0..self.files.all.len()).filter(fits).collect();
@@ -934,8 +954,12 @@ fn main() -> eframe::Result {
         [width, height] => vec2(width, height),
         _ => vec2(1000.0, 640.0),
     };
+    let all = files();
+    let place = |name| all.iter().position(|file| file.name == name);
     let files = Files {
-        all: files(),
+        places: ["Documents", "Music", "Pictures", "Backup"]
+            .map(|name| place(name).unwrap_or(HOME)),
+        all,
         version: 0,
         order: Order::default(),
         layout: Layout::Table,

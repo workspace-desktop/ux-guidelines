@@ -55,7 +55,8 @@ pub fn banner(ui: &mut Ui, kind: Kind, words: &str, button: Option<Button>) -> b
     let Some(button) = button else {
         return false;
     };
-    let size = vec2(button.width(ui), high);
+    let most = if is_narrow { for_words } else { f32::INFINITY };
+    let size = vec2(button.width(ui).min(most.max(0.0)), high);
     let at = match is_narrow {
         true => pos2(rect.left() + start, rect.bottom() - 6.0 - high),
         false => pos2(rect.right() - PADDING - size.x, middle - high / 2.0),
@@ -92,8 +93,9 @@ pub fn empty(ui: &mut Ui, icon: Icon, title: &str, words: &str, button: Option<B
     } else {
         0.0
     };
-    let (_, rect) = ui.allocate_space(vec2(width, needs + 32.0));
-    let rect = rect.translate(vec2(0.0, 16.0 + (free - 32.0).max(0.0) * 0.4));
+    let lift = (free - 32.0).max(0.0) * 0.4;
+    let (_, rect) = ui.allocate_space(vec2(width, needs + 32.0 + lift));
+    let rect = rect.translate(vec2(0.0, 16.0 + lift));
     let middle = rect.center().x;
     let slot = Rect::from_min_size(pos2(middle - ICON / 2.0, rect.top()), vec2(ICON, ICON));
     icon.paint(&painter, slot, ICON, style::mark(&visuals, 0.4));

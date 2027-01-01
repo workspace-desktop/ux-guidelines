@@ -121,7 +121,11 @@ impl<'a> Field<'a> {
     }
 
     /// Returns what egui says about the text: `changed`, `has_focus` or `lost_focus`.
-    pub fn show(self, ui: &mut Ui) -> Response {
+    pub fn show(mut self, ui: &mut Ui) -> Response {
+        // (several lines would show it)
+        if self.is_secret {
+            self.rows = 1;
+        }
         if !self.is_bare {
             name_above(ui, self.name);
         }

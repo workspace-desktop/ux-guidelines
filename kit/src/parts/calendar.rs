@@ -483,7 +483,7 @@ impl<'a> Calendar<'a> {
                     Cell {
                         is_chosen: self.day.is_some_and(is_it),
                         is_now: is_it(self.today),
-                        missing: self.missing(month, month.plus_months(1).plus_days(-1)),
+                        missing: self.missing(month, month.last_of_month()),
                         ..day_of(month, name, format!("{name} {}", month.year()))
                     }
                 };
@@ -498,7 +498,7 @@ impl<'a> Calendar<'a> {
                     Cell {
                         is_chosen: self.day.is_some_and(is_it),
                         is_now: is_it(self.today),
-                        missing: self.missing(year, year.plus_months(12).plus_days(-1)),
+                        missing: self.missing(year, year.plus_months(11).last_of_month()),
                         ..day_of(year, &name, name.clone())
                     }
                 };

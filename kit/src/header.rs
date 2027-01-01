@@ -41,8 +41,6 @@ pub struct Header<'a, C> {
     pages: Vec<Command<C>>,
     actions: Vec<Command<C>>,
     menu: &'a [Item<C>],
-    /// What was clicked has nothing to do with the page, so the overview of the tabs stays.
-    stays: bool,
 }
 
 /// What had the keyboard before something else took it, and gets it back. (K7)
@@ -216,7 +214,7 @@ fn plan(width: f32, has: Has, side: Side, edge: f32) -> Plan {
     }
 }
 
-impl<'a, C: Clone> Header<'a, C> {
+impl<'a, C: Clone + PartialEq> Header<'a, C> {
     /// `title` is the name of the open page or file, not that of the app (H7). `menu` is the main
     /// menu, with every command of the app. (M1) The keys of all commands in it, and of the buttons, work by themselves.
     pub fn new(title: &'a str, menu: &'a [Item<C>]) -> Self {
@@ -230,7 +228,6 @@ impl<'a, C: Clone> Header<'a, C> {
             pages: Vec::new(),
             actions: Vec::new(),
             menu,
-            stays: false,
         }
     }
 
@@ -322,13 +319,6 @@ impl<'a, C: Clone> Header<'a, C> {
                 return again;
             }
         }
-        let search = self.search.as_ref().map(|(button, ..)| button);
-        let stays = self.stays
-            || self
-                .sidebar
-                .iter()
-                .chain(search)
-                .any(|it| it.is_pressed(ui.ctx()));
         let chosen = chosen.or_else(|| menu::shortcuts(ui.ctx(), self.menu, buttons));
         // Nothing should happen to a page that nobody can see, so the page is there again.
         if chosen.is_some()
@@ -338,8 +328,10 @@ impl<'a, C: Clone> Header<'a, C> {
         {
             search.close(ui.ctx());
         }
-        if chosen.is_some()
-            && !stays
+        // The sidebar and the search have nothing to do with the page, so the overview stays.
+        let search = self.search.as_ref().map(|(button, ..)| button);
+        let stays = |id: &C| self.sidebar.iter().chain(search).any(|it| it.id == *id);
+        if chosen.as_ref().is_some_and(|id| !stays(id))
             && let Some(tabs) = &mut self.tabs
         {
             tabs.end_overview();
@@ -410,7 +402,7 @@ impl<'a, C: Clone> Header<'a, C> {
         }
         let plan = plan_now;
 
-        let (mut chosen, mut items, mut stays) = (None, Vec::new(), false);
+        let (mut chosen, mut items) = (None, Vec::new());
         // The order on the screen is also that of the Tab key. (K5)
         for (part, x, width) in &plan.parts {
             let corner = bar.min + vec2(*x, 0.0);
@@ -485,7 +477,6 @@ impl<'a, C: Clone> Header<'a, C> {
                     let item = button(ui, place, shape, id, command.icon, name, can_run);
                     item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &command.name));
                     if item.clicked() && can_run {
-                        stays = matches!(part, Part::Sidebar | Part::Search);
                         chosen = Some(command.id.clone());
                     }
                     item.tip(command.about(ui.ctx()))
@@ -495,7 +486,6 @@ impl<'a, C: Clone> Header<'a, C> {
             items.push(item);
         }
         frame::window_menu(&free, &items);
-        self.stays = stays;
         chosen
     }
 
@@ -534,9 +524,10 @@ impl<'a, C: Clone> Header<'a, C> {
             from += BUTTON + GAP;
             let shape = Rect::from_center_size(place.center(), vec2(BUTTON, BUTTON));
             let id = ("start", 0usize);
-            let item = button(ui, place, shape, id, sidebar.icon, "", true);
-            item.widget_info(|| WidgetInfo::labeled(Role::Button, true, &sidebar.name));
-            if item.clicked() {
+            let can_run = sidebar.can_run();
+            let item = button(ui, place, shape, id, sidebar.icon, "", can_run);
+            item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &sidebar.name));
+            if item.clicked() && can_run {
                 chosen = Some(sidebar.id.clone());
             }
             frame::moves_window(&item);

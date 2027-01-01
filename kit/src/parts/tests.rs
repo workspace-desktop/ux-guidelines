@@ -359,6 +359,34 @@ fn escape_closes_a_question_and_the_keyboard_goes_back() {
 }
 
 #[test]
+fn the_keyboard_stays_behind_a_dialog_if_somebody_put_it_there() {
+    let (mut window, mut asks) = (Window::new(), Asks::default());
+    let focused = |window: &Window| window.ctx.memory(|memory| memory.focused());
+    window.frame(vec![], |ui| asks.add(ui));
+    window.press(Key::Tab, |ui| asks.add(ui));
+    let opener = focused(&window).unwrap();
+    window.press(Key::Tab, |ui| asks.add(ui));
+    let behind = focused(&window).unwrap();
+    assert_ne!(opener, behind);
+    for (to, after) in [(None, opener), (Some(behind), behind)] {
+        window.ctx.memory_mut(|memory| memory.request_focus(opener));
+        window.frame(vec![], |ui| asks.add(ui));
+        asks.is_open = true;
+        window.frame(vec![], |ui| asks.add(ui));
+        window.frame(vec![], |ui| asks.add(ui));
+        assert!(![Some(opener), Some(behind)].contains(&focused(&window)));
+        if let Some(to) = to {
+            window.ctx.memory_mut(|memory| memory.request_focus(to));
+            window.frame(vec![], |ui| asks.add(ui));
+        }
+        asks.is_open = false;
+        window.frame(vec![], |ui| asks.add(ui));
+        window.frame(vec![], |ui| asks.add(ui));
+        assert_eq!(focused(&window), Some(after));
+    }
+}
+
+#[test]
 fn a_question_moves_by_its_heading_and_locks_nothing() {
     let (mut window, mut asks) = Asks::opened(true);
     let before = window.rect("A question");
@@ -739,6 +767,12 @@ fn a_slider_goes_to_the_next_step_and_changes_only_if_somebody_does_it() {
         (150.0, 0, "100".into())
     );
     assert_eq!(slide(0.5, 9.5, 1.0, 0.5, None), (0.5, 0, "0.5".into()));
+    // somebody who goes to the end gets there, also from outside
+    assert_eq!(
+        slide(0.0, 100.0, 1.0, 150.0, right),
+        (100.0, 1, "100".into())
+    );
+    assert_eq!(slide(0.0, 1.5, 1.0, 1.0, right), (1.5, 1, "1.5".into()));
     // there is nothing to choose
     assert_eq!(slide(0.0, 0.0, 1.0, 0.0, right).1, 0);
     assert_eq!(slide(0.0, -1.0, 1.0, 0.0, right).1, 0);
@@ -1317,8 +1351,21 @@ fn what_is_in_front_is_solid_without_blur() {
             let egui::Shape::Vec(all) = shape else {
                 panic!("it has several layers")
             };
-            let is_blur = |shape: &&egui::Shape| matches!(shape, egui::Shape::Callback(_));
-            assert_eq!(all.iter().filter(is_blur).count(), count);
+            let mut flat = Vec::new();
+            for shape in all {
+                match shape {
+                    egui::Shape::Vec(inner) => flat.extend(inner),
+                    shape => flat.push(shape),
+                }
+            }
+            let is_blur = |shape: &egui::Shape| matches!(shape, egui::Shape::Callback(_));
+            assert_eq!(flat.iter().filter(|it| is_blur(it)).count(), count);
+            // (something solid is below the blur, for a graphics card that can't do it after all)
+            let is_solid = |shape: &egui::Shape| {
+                matches!(shape, egui::Shape::Rect(it) if it.rect == rect && it.fill.a() > 0)
+            };
+            let solid = flat.iter().position(is_solid).unwrap();
+            assert!(flat.iter().rposition(is_blur).is_none_or(|blur| solid < blur));
         })
         .textures_delta
         .clear();
@@ -1444,6 +1491,25 @@ fn a_calendar_keeps_its_size_and_its_limits() {
 }
 
 #[test]
+fn the_last_month_of_all_can_be_chosen() {
+    let (mut window, mut day) = (Window::new(), Day::new(9999, 12, 20));
+    let mut add = |ui: &mut Ui| {
+        let calendar = Calendar::new("Trip", &mut day).now(today());
+        calendar.from(Day::new(9999, 12, 15).unwrap()).show(ui);
+    };
+    for name in [
+        "December 9999, Show all months",
+        "9999, Show years",
+        "9999",
+        "December 9999",
+        "Friday, 9999-12-31",
+    ] {
+        window.click(name, &mut add);
+    }
+    assert_eq!(day, Day::new(9999, 12, 31));
+}
+
+#[test]
 fn a_field_for_a_day_opens_the_calendar() {
     let (mut window, mut day, mut is_changed) = (Window::new(), Some(today()), false);
     let mut add = |ui: &mut Ui| {
@@ -1557,6 +1623,31 @@ fn what_is_folded_can_be_opened() {
 }
 
 #[test]
+fn messages_have_room_for_what_is_around_them() {
+    let mut window = Window::new();
+    window.size = vec2(240.0, 700.0);
+    window.frame(vec![], |ui| {
+        let long = "Try to reach the server of the library again";
+        banner(ui, Kind::Warning, "No connection", Some(Button::new(long)));
+        empty(
+            ui,
+            crate::icon::TRASH,
+            "Nothing here",
+            "",
+            Some(Button::new("Open Home")),
+        );
+        Button::new("Below").show(ui);
+    });
+    assert!(
+        window
+            .rect("Try to reach the server of the library again")
+            .right()
+            <= 240.0
+    );
+    assert!(window.rect("Below").top() >= window.rect("Open Home").bottom());
+}
+
+#[test]
 fn messages_fit_into_every_width() {
     for width in [200.0, 400.0, 800.0] {
         let (mut window, mut count) = (Window::new(), 0);
@@ -1624,6 +1715,23 @@ fn text_with_several_lines_takes_enter() {
     window.frame(vec![Event::Text("Two".into())], &mut add);
     assert!(window.rect("Note").height() > 50.0);
     assert_eq!(note, "One\nTwo");
+}
+
+#[test]
+fn a_secret_stays_one_even_with_several_lines() {
+    let (mut window, mut secret) = (Window::new(), "hunter2".to_owned());
+    window.frame(vec![], |ui| {
+        Field::new("Password", &mut secret)
+            .lines(3)
+            .secret()
+            .show(ui);
+    });
+    assert!(window.rect("Password").height() < 50.0);
+    let shows = |shape: &egui::epaint::ClippedShape| match &shape.shape {
+        egui::Shape::Text(text) => text.galley.text().contains("hunter2"),
+        _ => false,
+    };
+    assert!(!window.shapes.iter().any(shows));
 }
 
 #[test]
@@ -1696,6 +1804,21 @@ fn a_saved_number_can_be_anything() {
     }
     window.click("More", &mut add);
     assert_eq!((value, changes), (3.0, 1));
+
+    // Enter takes the number that is shown, and looking at it changes nothing
+    for (key, result) in [(Key::Enter, (2.0, 1)), (Key::Tab, (0.0, 0))] {
+        let mut window = Window::new();
+        let (mut value, mut changes) = (f64::NAN, 0);
+        let mut add = |ui: &mut Ui| {
+            changes += usize::from(Number::new("Size", &mut value, 2.0..=9.0).show(ui));
+        };
+        window.frame(vec![], &mut add);
+        window.press(Key::Tab, &mut add);
+        window.press(key, &mut add);
+        window.frame(vec![], &mut add);
+        let value = if value.is_nan() { 0.0 } else { value };
+        assert_eq!((value, changes), result, "{key:?}");
+    }
 }
 
 #[test]

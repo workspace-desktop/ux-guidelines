@@ -483,9 +483,11 @@ pub(crate) fn float(
     let light = if visuals.dark_mode { 45 } else { 255 };
     let edge = Stroke::new(1.0, mark(visuals, 0.35));
     let fill = float_fill(visuals);
+    // (the solid one is below the blurred one, for the frame in which the graphics card fails)
+    let solid = RectShape::filled(rect, round, fill).into();
     let (before, back) = match crate::blur::behind(painter, rect, round, fill, OWN) {
-        Some([taken, blurred]) => (taken, blurred),
-        None => (Shape::Noop, RectShape::filled(rect, round, fill).into()),
+        Some([taken, blurred]) => (taken, Shape::Vec(vec![solid, blurred])),
+        None => (Shape::Noop, solid),
     };
     Shape::Vec(vec![
         before,

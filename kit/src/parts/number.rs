@@ -119,8 +119,16 @@ impl<'a> Number<'a> {
         let mut value = before;
         let is_done = edit.lost_focus();
         let is_escape = ui.input(|i| i.key_pressed(Key::Escape));
-        if (is_done || steps != 0) && !is_escape && text != shown {
-            value = read(&text, self.unit).map_or(value, |it| it.clamp(grid.from, grid.to));
+        // (Enter also takes the number that is shown in place of one that can't be)
+        let mut does_something =
+            is_done && text == shown && ui.input(|i| i.key_pressed(Key::Enter));
+        if (is_done || steps != 0)
+            && !is_escape
+            && text != shown
+            && let Some(written) = read(&text, self.unit)
+        {
+            value = written.clamp(grid.from, grid.to);
+            does_something = true;
         }
         for (n, (icon, name, by)) in [
             (Icon(regular::MINUS), "Less", -1),
@@ -177,7 +185,7 @@ impl<'a> Number<'a> {
         if steps != 0 && can_run {
             value = grid.go(value, steps);
         }
-        let is_changed = value != before && can_run;
+        let is_changed = can_run && (does_something || steps != 0) && value != *self.value;
         if is_changed {
             *self.value = value;
         }

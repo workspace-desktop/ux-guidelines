@@ -117,23 +117,6 @@ impl<C> Command<C> {
         }
     }
 
-    /// Whether somebody presses exactly its keys. They still count after that.
-    pub(crate) fn is_pressed(&self, ctx: &Context) -> bool {
-        let Some(keys) = self.shortcut else {
-            return false;
-        };
-        let is_it = |event: &Event| match event {
-            Event::Key {
-                key,
-                pressed: true,
-                modifiers,
-                ..
-            } => *key == keys.logical_key && modifiers.matches_exact(keys.modifiers),
-            _ => false,
-        };
-        ctx.input(|i| i.events.iter().any(is_it))
-    }
-
     pub(crate) fn can_run(&self) -> bool {
         self.missing.is_none()
     }

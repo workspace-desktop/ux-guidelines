@@ -21,17 +21,25 @@ pub trait Tip {
     fn hint(self, hint: &Hint) -> Response;
 }
 
+/// It is there now, without waiting for the pointer.
+pub(crate) fn tip_now(item: Response, text: impl Into<WidgetText>) -> Response {
+    words(item, true, text.into())
+}
+
+fn words(item: Response, is_open: bool, text: WidgetText) -> Response {
+    if text.is_empty() {
+        return item;
+    }
+    show(item, is_open, |ui| {
+        // (as `on_hover_text` does)
+        ui.set_max_width(ui.spacing().tooltip_width);
+        ui.label(text);
+    })
+}
+
 impl Tip for Response {
     fn tip(self, text: impl Into<WidgetText>) -> Response {
-        let text = text.into();
-        if text.is_empty() {
-            return self;
-        }
-        show(self, false, |ui| {
-            // (as `on_hover_text` does)
-            ui.set_max_width(ui.spacing().tooltip_width);
-            ui.label(text);
-        })
+        words(self, false, text.into())
     }
 
     fn hint(self, hint: &Hint) -> Response {

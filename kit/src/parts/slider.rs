@@ -73,24 +73,28 @@ impl<'a> Slider<'a> {
             true => self.value.max(from).min(to),
             false => *self.value,
         };
-        let before = value;
+        let mut does_something = false;
         if can_run {
             let is_held = item.is_pointer_button_down_on() || item.clicked();
             if let Some(at) = item.interact_pointer_pos().filter(|_| is_held) {
+                does_something = true;
                 let part = ((at.x - way.min) / way.span()).clamp(0.0, 1.0);
                 value = grid.nearest(from + f64::from(part) * (to - from));
             }
             if let Some(asked) = asked(ui, &item) {
+                does_something = true;
                 value = grid.nearest(asked);
             }
-            value = grid.go(value, steps(ui, &item));
+            let steps = steps(ui, &item);
+            does_something |= steps != 0;
+            value = grid.go(value, steps);
         }
-        let is_changed = value != before;
+        let is_changed = does_something && value != *self.value;
         if is_changed {
             *self.value = value;
         }
-        // (as many digits as the steps have)
-        let digits = digits(from).max(digits(grid.step));
+        // (as many digits as the steps and the two ends have)
+        let digits = digits(from).max(digits(to)).max(digits(grid.step));
         let shown = format!("{value:.digits$}{}", self.unit);
         item.widget_info(|| WidgetInfo {
             current_text_value: Some(shown.clone()),

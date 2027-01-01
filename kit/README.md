@@ -37,7 +37,7 @@ An app says what it can do. The kit draws it, and the keys of each command in th
 ```rust,no_run
 use workspace_kit::{App, eframe, egui, header::Header, icon, menu::Command};
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 enum Do {
     New,
 }

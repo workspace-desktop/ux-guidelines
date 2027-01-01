@@ -131,6 +131,13 @@ impl Day {
         }
     }
 
+    pub(super) fn last_of_month(self) -> Self {
+        Self {
+            day: days_in(self.year, self.month),
+            ..self
+        }
+    }
+
     pub(super) fn first_of_month(self) -> Self {
         Self { day: 1, ..self }
     }

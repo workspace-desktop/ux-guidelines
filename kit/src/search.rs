@@ -13,6 +13,7 @@ use egui::{
     WidgetInfo, pos2, vec2,
 };
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 const ROW: f32 = 34.0;
 const APART: f32 = 4.0;
@@ -234,7 +235,13 @@ impl Search {
             let width = (room.width() - 24.0).clamp(0.0, WIDEST);
             let left = room.center().x - width / 2.0;
             let mut kind = "";
+            // (a click is for the one that was pressed, also if others come before it)
+            let mut same = HashMap::new();
             for (n, it) in all.iter().enumerate() {
+                let what = (it.kind, it.name.as_ref(), it.place.as_ref());
+                let count = same.entry(what).or_insert(0);
+                let id = Id::unique(("kit-search-result", what, *count));
+                *count += 1;
                 if it.kind != kind || n == 0 {
                     kind = it.kind;
                     let (_, rect) = ui.allocate_space(vec2(room.width(), GROUP));
@@ -251,7 +258,7 @@ impl Search {
                 if n == self.at && by != 0 {
                     ui.scroll_to_rect(rect.expand(GROUP), None);
                 }
-                if ui.is_rect_visible(rect) && self.result(ui, rect, n, it) {
+                if ui.is_rect_visible(rect) && self.result(ui, rect, id, n, it) {
                     chosen = Some(it.id.clone());
                 }
             }
@@ -270,8 +277,7 @@ impl Search {
     }
 
     /// Returns whether it was clicked.
-    fn result<C>(&self, ui: &mut Ui, rect: Rect, n: usize, it: &Found<'_, C>) -> bool {
-        let id = Id::unique(("kit-search-result", n));
+    fn result<C>(&self, ui: &mut Ui, rect: Rect, id: Id, n: usize, it: &Found<'_, C>) -> bool {
         // (the keyboard stays in the text field)
         let item = ui.interact(rect, id, Sense::CLICK);
         let is_at = n == self.at;
