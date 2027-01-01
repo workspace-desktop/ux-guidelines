@@ -316,10 +316,10 @@ pub(crate) fn bar<C: Clone>(ui: &mut Ui, groups: &[Group<C>]) -> Option<C> {
     let font = TextStyle::Button.resolve(ui.style());
     let mut x = row.left() + BAR_MARGIN;
     let mut buttons = Vec::new();
-    for group in groups {
+    for (at, group) in groups.iter().enumerate() {
         let place = Rect::from_min_size(pos2(x, row.top()), vec2(group.width, row.height()));
         x += group.width;
-        let id = Id::unique(("kit-menu-bar", &group.name));
+        let id = Id::unique(("kit-menu-bar", at, &group.name));
         let button = ui.interact(place, id, Sense::click());
         button.widget_info(|| WidgetInfo::labeled(Role::Button, true, &group.name));
         buttons.push((button, group));
@@ -460,10 +460,17 @@ fn show(popup: Popup<'_>, opener: Option<Id>, side: Side, gap: f32, add: impl Fn
             .is_some_and(|shown| !shown.response.should_close());
         if stays {
             ctx.data_mut(|d| d.insert_temp(had_focus, focused));
-        } else if let Some(Some(had)) = ctx.data_mut(|d| d.remove_temp::<Option<Id>>(had_focus))
+            return Some(shown?.inner);
+        }
+        // (an arrow key only moves it after the menu was drawn)
+        let is_in_menu = |now: Id| {
+            ctx.read_response(now)
+                .is_some_and(|it| it.layer_id == layer)
+        };
+        if let Some(Some(had)) = ctx.data_mut(|d| d.remove_temp::<Option<Id>>(had_focus))
             && let Some(opener) = opener
             // (the desktop can close a menu too, and then something else may have it already)
-            && (shown.is_some() || focused.is_none_or(|now| now == had) && !Popup::is_any_open(&ctx))
+            && (shown.is_some() || focused.is_none_or(|now| now == had || is_in_menu(now)) && !Popup::is_any_open(&ctx))
         {
             ctx.memory_mut(|memory| memory.request_focus(opener));
         }

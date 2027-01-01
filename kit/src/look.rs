@@ -9,6 +9,7 @@ use crate::style;
 use crossbeam_channel::{Receiver, Sender};
 use egui::{Color32, Context, Event, Id, RawInput, Theme};
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{OwnedValue, Structure};
@@ -117,23 +118,57 @@ fn read(space: &str, key: &str, value: OwnedValue) -> Option<Setting> {
     }
 }
 
-/// Send all settings.
-fn read_all(portal: &Proxy<'_>, to: &Sender<Option<Setting>>) -> zbus::Result<()> {
-    let all: HashMap<String, HashMap<String, OwnedValue>> =
-        portal.call("ReadAll", &(vec![LOOKS, WINDOWS],))?;
-    for (space, settings) in all {
-        for (key, value) in settings {
-            if let Some(setting) = read(&space, &key, value) {
-                let _ = to.send(Some(setting));
+/// Takes the settings from two threads, one that reads all of them and one that hears of changes.
+struct Out {
+    to: Sender<Option<Setting>>,
+    /// How many changes there were.
+    changes: Mutex<u64>,
+}
+
+impl Out {
+    /// Whether anybody still wants it.
+    fn change(&self, setting: Setting) -> bool {
+        let mut changes = self.changes.lock().unwrap();
+        *changes += 1;
+        self.to.send(Some(setting)).is_ok()
+    }
+
+    /// Send what `read` finds. If something changes while it reads, it has to read again, or an old
+    /// setting could come after a new one.
+    fn all(&self, read: impl Fn() -> zbus::Result<Vec<Setting>>) -> zbus::Result<()> {
+        loop {
+            let before = *self.changes.lock().unwrap();
+            let all = read()?;
+            // (nothing waits for the desktop while this is locked)
+            let changes = self.changes.lock().unwrap();
+            if *changes == before {
+                for setting in all {
+                    let _ = self.to.send(Some(setting));
+                }
+                return Ok(());
             }
         }
     }
-    Ok(())
+}
+
+fn read_all(portal: &Proxy<'_>) -> zbus::Result<Vec<Setting>> {
+    let all: HashMap<String, HashMap<String, OwnedValue>> =
+        portal.call("ReadAll", &(vec![LOOKS, WINDOWS],))?;
+    let mut found = Vec::new();
+    for (space, settings) in all {
+        let settings = settings.into_iter();
+        found.extend(settings.filter_map(|(key, value)| read(&space, &key, value)));
+    }
+    Ok(found)
 }
 
 /// Send the settings, then that these were all (None), then each change.
-fn listen(to: &Sender<Option<Setting>>, ctx: &Context) -> zbus::Result<()> {
+fn listen(to: Sender<Option<Setting>>, ctx: &Context) -> zbus::Result<()> {
     let desktop = Connection::session()?;
+    let out = Arc::new(Out {
+        to,
+        changes: Mutex::new(0),
+    });
     let portal = Proxy::new(
         &desktop,
         "org.freedesktop.portal.Desktop",
@@ -142,18 +177,18 @@ fn listen(to: &Sender<Option<Setting>>, ctx: &Context) -> zbus::Result<()> {
     )?;
     let changes = portal.receive_signal("SettingChanged")?;
     let owners = portal.receive_owner_changed()?;
-    if let Err(error) = read_all(&portal, to) {
+    if let Err(error) = out.all(|| read_all(&portal)) {
         // (the app looks as it does by default until there is a portal)
         eprintln!("The settings of the desktop can't be read yet: {error}");
     }
-    let _ = to.send(None);
+    let _ = out.to.send(None);
     ctx.request_repaint();
     // The portal can start later than the app, or again. What changed in between is only known from
     // reading everything.
-    let (again, on, late) = (portal.clone(), ctx.clone(), to.clone());
+    let (again, on, late) = (portal.clone(), ctx.clone(), out.clone());
     std::thread::spawn(move || {
         for _ in owners.flatten() {
-            if read_all(&again, &late).is_ok() {
+            if late.all(|| read_all(&again)).is_ok() {
                 on.request_repaint();
             }
         }
@@ -164,7 +199,7 @@ fn listen(to: &Sender<Option<Setting>>, ctx: &Context) -> zbus::Result<()> {
             continue;
         };
         if let Some(setting) = read(&space, &key, value) {
-            if to.send(Some(setting)).is_err() {
+            if !out.change(setting) {
                 break;
             }
             ctx.request_repaint();
@@ -220,7 +255,7 @@ impl Follower {
         let (to, settings) = crossbeam_channel::unbounded();
         let on = ctx.clone();
         std::thread::spawn(move || {
-            if let Err(error) = listen(&to, &on) {
+            if let Err(error) = listen(to, &on) {
                 // (there is no session bus, and the app looks as it does by default)
                 eprintln!("The settings of the desktop can't be read: {error}");
             }
@@ -339,6 +374,25 @@ mod tests {
             let found = read(WINDOWS, "button-layout", layout.into());
             assert_eq!(found, Some(Setting::Side(side)), "{layout}");
         }
+    }
+
+    #[test]
+    fn an_old_setting_never_comes_after_a_new_one() {
+        let (to, settings) = crossbeam_channel::unbounded();
+        let changes = Mutex::new(0);
+        let out = Out { to, changes };
+        let is_dark = std::cell::Cell::new(true);
+        let read = || {
+            let found = vec![Setting::Dark(is_dark.get())];
+            // the person changes it just after that
+            if is_dark.replace(false) {
+                out.change(Setting::Dark(false));
+            }
+            Ok(found)
+        };
+        out.all(read).unwrap();
+        let all: Vec<_> = settings.try_iter().flatten().collect();
+        assert_eq!(all, [Setting::Dark(false), Setting::Dark(false)]);
     }
 
     #[test]

@@ -685,7 +685,8 @@ mod tests {
         // the keyboard opens another one while the pointer rests on this one
         test.key(Key::Escape);
         assert!(test.at("EDIT").is_none());
-        let id = Id::unique(("kit-menu-bar", "File"));
+        // (after "Menu" and "More")
+        let id = Id::unique(("kit-menu-bar", 2, "File"));
         test.ctx.memory_mut(|memory| memory.request_focus(id));
         test.frame(vec![]);
         test.key(Key::Enter);
@@ -697,6 +698,16 @@ mod tests {
         test.frame(vec![Event::PointerMoved(edit)]);
         test.frame(vec![]);
         assert!(test.at("EDIT").is_none());
+    }
+
+    #[test]
+    fn a_group_can_have_the_name_of_the_one_for_loose_commands() {
+        let mut test = Test::with_menu_bar(1000.0, &["Menu"]);
+        let named = test.texts.iter().filter(|(shown, _)| shown == "Menu");
+        let both: Vec<Pos2> = named.map(|(_, at)| at.center()).collect();
+        assert_eq!(both.len(), 2);
+        test.click(both[1]);
+        assert!(test.at("MENU").is_some() && test.at("Open").is_none());
     }
 
     #[test]
@@ -810,6 +821,20 @@ mod tests {
         test.key(Key::Enter);
         test.key(Key::ArrowDown);
         assert_ne!(test.ctx.memory(|memory| memory.focused()), on_button);
+        Popup::close_all(&test.ctx);
+        test.frame(vec![]);
+        test.frame(vec![]);
+        assert!(test.at("Open").is_none());
+        assert_eq!(test.ctx.memory(|memory| memory.focused()), on_button);
+        // also in the frame after an arrow key
+        test.key(Key::Enter);
+        test.frame(vec![Event::Key {
+            key: Key::ArrowDown,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }]);
         Popup::close_all(&test.ctx);
         test.frame(vec![]);
         test.frame(vec![]);

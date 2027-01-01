@@ -346,12 +346,6 @@ impl Outside {
         self.menus = menus;
     }
 
-    /// Whether the desktop was asked for a menu and shows none so far.
-    fn is_waiting(&self) -> bool {
-        let asked = |menu: &Menu| menu.state == State::Asked;
-        self.menus.iter().any(asked) && !self.menus.iter().any(Menu::is_open)
-    }
-
     /// The menus that are open now go on in the window, and so do those after them.
     fn give_up(&mut self, why: &str) {
         eprintln!("workspace-kit: menus stay in the window: {why}");
@@ -430,16 +424,17 @@ impl Outside {
             dismissed |= is_on_menu;
             !is_on_menu
         });
+        // (a click elsewhere also ends a menu that was about to open in another one)
+        dismissed |= self.waiting.contains(&Event::Dismissed);
         for event in &self.waiting {
             match event {
-                // (no menu was on the screen yet, so nobody has closed it: the desktop doesn't want
-                // to show it)
-                Event::Dismissed if self.is_waiting() => {
+                Event::Refused(key)
+                    if !dismissed && self.menus.iter().any(|menu| menu.key == *key) =>
+                {
                     self.go_on_in_window();
                     self.let_go(raw);
                     return false;
                 }
-                Event::Dismissed => dismissed = true,
                 Event::Failed(why) => {
                     let why = why.clone();
                     self.give_up(&why);
@@ -550,7 +545,7 @@ impl Outside {
                     }
                     self.touch(raw, finger, phase, at, modifiers);
                 }
-                Event::Dismissed | Event::Failed(_) => {}
+                Event::Dismissed | Event::Refused(_) | Event::Failed(_) => {}
             }
         }
         false
@@ -1364,9 +1359,16 @@ mod tests {
         test.place(pos2(100.0, 0.0));
         test.says([Event::Dismissed]);
         assert!(!test.is_open());
-        // (but it can't close what it never showed, so that goes on in the window)
+        // (also before the window has drawn the menu in its place)
         let mut test = Test::open();
-        test.says([Event::Dismissed]);
+        let (key, _, _) = test.opened();
+        let room = Rect::from_min_size(pos2(100.0, 0.0), vec2(200.0, 200.0));
+        test.says([Event::Placed(key, room), Event::Dismissed]);
+        assert!(!test.is_open());
+        // (what it doesn't want to show goes on in the window)
+        let mut test = Test::open();
+        let (key, _, _) = test.opened();
+        test.says([Event::Refused(key)]);
         test.frame(vec![]);
         assert!(test.is_open() && test.in_window.contains(&"Row 3".into()));
         // in the window, beside the menu
@@ -1731,9 +1733,13 @@ mod tests {
         let room = Rect::from_min_size(pos2(100.0, -50.0), place.size);
         test.says([Event::Placed(key, room)]);
         test.frame(vec![]);
-        let (_, parent, inner) = test.opened();
+        let (inner_key, parent, inner) = test.opened();
         assert_eq!(parent, Some(key));
         assert!(room.contains_rect(inner.beside), "{inner:?}");
+        // without a place for it, both go on in the window
+        test.says([Event::Refused(inner_key)]);
+        test.frame(vec![]);
+        assert!(test.is_open() && test.in_window.contains(&"Row 3".into()));
     }
 
     #[test]
