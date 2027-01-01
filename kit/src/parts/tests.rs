@@ -14,6 +14,8 @@ struct Window {
     nodes: Vec<Node>,
     shapes: Vec<egui::epaint::ClippedShape>,
     modifiers: Modifiers,
+    /// When it wants to draw again without anybody doing anything.
+    wakes: std::time::Duration,
 }
 
 impl Window {
@@ -28,6 +30,7 @@ impl Window {
             nodes: Vec::new(),
             shapes: Vec::new(),
             modifiers: Modifiers::NONE,
+            wakes: std::time::Duration::MAX,
         }
     }
 
@@ -43,6 +46,7 @@ impl Window {
         let mut output = self.ctx.run_ui(raw, |ui| add(ui));
         output.textures_delta.clear();
         self.shapes = std::mem::take(&mut output.shapes);
+        self.wakes = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
         let update = output.platform_output.accesskit_update;
         let nodes = update.map_or(Vec::new(), |update| update.nodes);
         self.nodes = nodes.into_iter().map(|(_, node)| node).collect();
@@ -1275,6 +1279,41 @@ fn a_switch_is_one_for_screen_readers_too() {
 }
 
 #[test]
+fn a_thing_with_only_a_percentage_tells_the_rest() {
+    let doing = Doing::new(
+        How::Arrives,
+        "Copying from a drive with a very long name",
+        Some(0.5),
+    );
+    let icon = Picture::Icon(crate::icon::FILE, egui::Color32::WHITE);
+    for is_tile in [true, false] {
+        let mut window = Window::new();
+        window.size = vec2(200.0, 200.0);
+        let at = std::cell::Cell::new(Pos2::ZERO);
+        let mut add = |ui: &mut Ui| {
+            let thing = Thing::new(icon, "x").doing(Some(&doing));
+            let item = if is_tile {
+                thing.tile(ui)
+            } else {
+                thing.row(ui)
+            };
+            at.set(item.rect.center());
+        };
+        window.frame(vec![], &mut add);
+        window.frame(vec![Event::PointerMoved(at.get())], &mut add);
+        for _ in 0..4 {
+            window.time += 1.0;
+            window.frame(vec![], &mut add);
+        }
+        let is_it = |node: &&Node| {
+            node.value()
+                .is_some_and(|it| it.contains("a very long name"))
+        };
+        assert_eq!(window.nodes.iter().filter(is_it).count(), 1, "{is_tile}");
+    }
+}
+
+#[test]
 fn a_thing_says_what_happens_to_it_and_nothing_moves() {
     use How::*;
     let mut window = Window::new();
@@ -1362,7 +1401,7 @@ fn what_is_in_front_is_solid_without_blur() {
             assert_eq!(flat.iter().filter(|it| is_blur(it)).count(), count);
             // (something solid is below the blur, for a graphics card that can't do it after all)
             let is_solid = |shape: &egui::Shape| {
-                matches!(shape, egui::Shape::Rect(it) if it.rect == rect && it.fill.a() > 0)
+                matches!(shape, egui::Shape::Rect(it) if it.rect == rect && it.fill.a() == 255)
             };
             let solid = flat.iter().position(is_solid).unwrap();
             assert!(flat.iter().rposition(is_blur).is_none_or(|blur| solid < blur));
@@ -1507,6 +1546,16 @@ fn the_last_month_of_all_can_be_chosen() {
         window.click(name, &mut add);
     }
     assert_eq!(day, Day::new(9999, 12, 31));
+    // its weeks are as high as all others, so that their numbers are beside them
+    window.frame(vec![], |ui| {
+        Calendar::new("Trip", &mut day).now(today()).show(ui);
+    });
+    let last = window.rect("Friday, 9999-12-31").height();
+    let mut day = Some(today());
+    window.frame(vec![], |ui| {
+        Calendar::new("Other", &mut day).now(today()).show(ui);
+    });
+    assert_eq!(window.rect("Friday, 2027-01-01, today").height(), last);
 }
 
 #[test]

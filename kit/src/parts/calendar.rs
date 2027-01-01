@@ -325,17 +325,23 @@ impl<'a> Calendar<'a> {
     /// What can be chosen on a page. Returns the day of what was.
     fn page(&self, ui: &mut Ui, rect: Rect, id: Id, view: &mut View, is_new: bool) -> Option<Day> {
         let cells = self.cells(ui, view);
-        let columns = if view.page == Page::Days { 7 } else { 3 };
+        let (columns, free) = match view.page {
+            Page::Days => (7, days_around(view.at, region().first).0),
+            _ => (3, 0),
+        };
         let place = match view.page {
             Page::Days => {
                 let weeks = if self.has_weeks { WEEKS } else { 0.0 };
                 let place = Rect::from_min_max(rect.min + vec2(weeks, NAMES), rect.max);
-                self.names(ui, place, &cells);
+                self.names(ui, place, free, &cells);
                 place
             }
             _ => rect,
         };
-        let rows = cells.len().div_ceil(columns);
+        let rows = match view.page {
+            Page::Days => ROWS as usize,
+            _ => cells.len().div_ceil(columns),
+        };
         let size = place.size() / vec2(columns as f32, rows as f32);
         // (each page has its own, as January 1 is on all three)
         let (grid, id) = (id, id.with(view.page as u8));
@@ -347,6 +353,7 @@ impl<'a> Calendar<'a> {
             .flatten();
         let mut chosen = None;
         for (n, cell) in cells.iter().enumerate() {
+            let n = n + free;
             let corner = vec2((n % columns) as f32, (n / columns) as f32) * size;
             let at = Rect::from_min_size(place.min + corner, size);
             // (only one of them can be reached with the Tab key)
@@ -447,12 +454,7 @@ impl<'a> Calendar<'a> {
         match view.page {
             Page::Days => {
                 let first = view.at.first_of_month();
-                let before = i32::from((first.weekday() + 7 - all.first) % 7);
-                let start = first.plus_days(-before);
-                let days = (0..7 * ROWS).map(|n| start.plus_days(n));
-                // (the first and the last month of all have fewer)
-                let mut days: Vec<_> = days.collect();
-                days.dedup();
+                let (_, days) = days_around(first, all.first);
                 let of = |day: Day| {
                     let count = self.events.as_ref().map_or(0, |events| events(day));
                     let mut label = day.long();
@@ -516,7 +518,7 @@ impl<'a> Calendar<'a> {
     }
 
     /// The names of the days above, and the numbers of the weeks at the left.
-    fn names(&self, ui: &Ui, place: Rect, cells: &[Cell]) {
+    fn names(&self, ui: &Ui, place: Rect, free: usize, cells: &[Cell]) {
         let (all, painter) = (region(), ui.painter());
         let (font, color) = (FontId::proportional(12.0), dim(ui.visuals()));
         for column in 0..7 {
@@ -528,13 +530,11 @@ impl<'a> Calendar<'a> {
         if !self.has_weeks {
             return;
         }
-        for (row, cells) in cells.chunks(7).enumerate() {
-            // (the week is that of its Thursday, whatever day it starts with)
-            let week = cells.iter().find(|cell| cell.day.weekday() == 3);
-            let Some(week) = week.map(|cell| cell.day.week()) else {
-                continue;
-            };
-            let y = place.top() + (row as f32 + 0.5) * CELL.y;
+        // (the week is that of its Thursday, whatever day it starts with)
+        let all = cells.iter().enumerate();
+        for (n, cell) in all.filter(|(_, cell)| cell.day.weekday() == 3) {
+            let week = cell.day.week();
+            let y = place.top() + (((n + free) / 7) as f32 + 0.5) * CELL.y;
             let at = pos2(place.left() - WEEKS / 2.0 - 4.0, y);
             painter.text(at, Align2::CENTER_CENTER, week, font.clone(), color);
         }
@@ -600,4 +600,39 @@ impl<'a> Calendar<'a> {
 /// The first one on the page with that year.
 fn first_year(year: i32) -> i32 {
     (year - 1).div_euclid(12) * 12 + 1
+}
+
+/// The days on the page with this month, and how many places before them stay free. That is only so
+/// in the first month of all, and the last one has fewer days.
+fn days_around(month: Day, first_weekday: u8) -> (usize, Vec<Day>) {
+    let first = month.first_of_month();
+    let before = i32::from((first.weekday() + 7 - first_weekday) % 7);
+    // (at the ends of time, the same day comes again and again)
+    let all = (-before..7 * ROWS - before).map(|n| first.plus_days(n));
+    let mut days: Vec<_> = all.collect();
+    let free = days.iter().filter(|day| **day == days[0]).count() - 1;
+    days.dedup();
+    (free, days)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_day_is_below_its_name() {
+        for first_weekday in 0..7 {
+            for (year, month) in [(1, 1), (1, 2), (2027, 1), (9999, 12)] {
+                let (free, days) = days_around(Day::new(year, month, 9).unwrap(), first_weekday);
+                for (n, day) in days.iter().enumerate() {
+                    let column = (n + free) % 7;
+                    let weekday = (usize::from(first_weekday) + column) % 7;
+                    assert_eq!(usize::from(day.weekday()), weekday, "{}", day.long());
+                }
+                assert!(days.len() + free <= 7 * ROWS as usize);
+            }
+        }
+        // (January 1 of the year 1 is a Monday, and here the weeks start on Sunday)
+        assert_eq!(days_around(Day::new(1, 1, 1).unwrap(), 6).0, 1);
+    }
 }

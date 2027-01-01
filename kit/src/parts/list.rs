@@ -148,7 +148,7 @@ impl<K: Clone + Eq + Hash> Picked<K> {
     }
 
     /// The place of the keyboard, if there is one already.
-    fn place(&self) -> Option<usize> {
+    pub(super) fn place(&self) -> Option<usize> {
         self.at.as_ref().map(|(n, _)| *n).filter(|n| *n != LATER)
     }
 
@@ -450,7 +450,11 @@ where
             self.picked.give_up_rename();
         }
         let now = ui.input(|i| i.time);
-        self.find(count, now, &key);
+        if let Some(next) = self.find(count, now, &key) {
+            // (only once, so a window that nothing happens in sleeps on)
+            ui.ctx()
+                .request_repaint_after_secs((next - now) as f32 + 0.01);
+        }
         let uses_keys = uses_keys(ui.ctx());
         let mut did = None;
         if list.has_focus() && !Popup::is_any_open(ui.ctx()) {
@@ -580,8 +584,9 @@ where
         did.or(menu::context_of(&focused, &rows, &items).map(Did::Menu))
     }
 
-    /// Where the keyboard is now, if the order has changed or something is gone.
-    fn find(&mut self, count: usize, time: f64, key: &impl Fn(usize) -> K) {
+    /// Where the keyboard is now, if the order has changed or something is gone. Returns when to look
+    /// again for what isn't there yet, if this was too soon.
+    fn find(&mut self, count: usize, time: f64, key: &impl Fn(usize) -> K) -> Option<f64> {
         let picked = &mut *self.picked;
         let last = count.checked_sub(1);
         let now = last.map(|last| (count, key(0), key(last)));
@@ -591,12 +596,17 @@ where
             picked.searches = Some((until, time));
         }
         picked.searched = now;
+        let mut next = None;
         for place in [&mut picked.from, &mut picked.at] {
             let Some((n, known)) = place else {
                 continue;
             };
             let is_later = *n == LATER;
-            if *n < count && key(*n) == *known || is_later && is_same {
+            if *n < count && key(*n) == *known {
+                continue;
+            }
+            if is_later && is_same {
+                next = Some(before + RESTS);
                 continue;
             }
             let found = (0..count).find(|n| key(*n) == *known);
@@ -622,6 +632,7 @@ where
             // (what gets a new name stays in view when others come before it)
             picked.shows |= picked.renames.is_some();
         }
+        next
     }
 
     /// Go to this place. Shift chooses all up to there, and Ctrl chooses nothing.

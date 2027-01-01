@@ -218,17 +218,19 @@ impl<'a> Thing<'a> {
     }
 
     /// What happens to it, or else its details. With little room, how far it is matters most, and the
-    /// picture says what it is.
-    fn more(&self, ui: &Ui, room: f32) -> Arc<egui::Galley> {
-        let Some(doing) = self.doing else {
-            return short(ui, &self.details, room);
+    /// picture says what it is. Also returns whether something is left out.
+    fn more(&self, ui: &Ui, room: f32) -> (Arc<egui::Galley>, bool) {
+        let words = match self.doing {
+            Some(doing) => short(ui, &doing.text(), room),
+            None => short(ui, &self.details, room),
         };
-        let more = short(ui, &doing.text(), room);
-        match doing.part {
-            Some(part) if more.elided && doing.runs() => {
-                short(ui, &format!("{:.0}%", part * 100.0), room)
-            }
-            _ => more,
+        let is_short = words.elided;
+        match self
+            .doing
+            .and_then(|doing| doing.part.filter(|_| doing.runs()))
+        {
+            Some(part) if is_short => (short(ui, &format!("{:.0}%", part * 100.0), room), true),
+            _ => (words, is_short),
         }
     }
 
@@ -272,8 +274,8 @@ impl<'a> Thing<'a> {
         }
         let room = wide - 12.0;
         let name = short(ui, &self.name, room);
-        let more = self.more(ui, room);
-        let is_short = name.elided || more.elided;
+        let (more, is_short) = self.more(ui, room);
+        let is_short = name.elided || is_short;
         for (words, color, y) in [
             (name, visuals.text_color(), top + 2.0),
             (more, self.color(ui), top + 20.0),
@@ -328,9 +330,9 @@ impl<'a> Thing<'a> {
             .map_or(rect.right(), |cell| rect.left() + cell.to)
             - 10.0;
         let room = (end - start).max(0.0);
-        let more = self.more(ui, room * 0.6);
+        let (more, mut is_short) = self.more(ui, room * 0.6);
         let name = short(ui, &self.name, room - more.size().x - 12.0);
-        let mut is_short = name.elided || more.elided;
+        is_short |= name.elided;
         let y = |words: &egui::Galley| rect.center().y - words.size().y / 2.0;
         if !self.is_renamed {
             let (name_at, more_at) = (y(&name), y(&more));

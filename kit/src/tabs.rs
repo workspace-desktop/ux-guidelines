@@ -24,7 +24,7 @@ use std::sync::Arc;
 const WIDE: f32 = 210.0;
 pub(crate) const LEAST: f32 = 120.0;
 /// A pinned tab with a short name, and one with only an icon. (T8, T10)
-const PINNED: f32 = 92.0;
+pub(crate) const PINNED: f32 = 92.0;
 const PINNED_ICON: f32 = 40.0;
 pub(crate) const APART: f32 = 4.0;
 /// The button in a tab that closes it.
@@ -1032,6 +1032,15 @@ impl<T> Tabs<T> {
     pub fn set_name(&mut self, name: impl Into<String>) {
         let at = self.strip.at();
         self.strip.all[at].name = name.into();
+    }
+
+    /// The names of all tabs, for after something got a new name that several of them may show.
+    pub fn set_names(&mut self, name: impl Fn(&T) -> String) {
+        for tab in &mut self.strip.all {
+            if let Some(page) = self.pages.get(&tab.id) {
+                tab.name = name(page);
+            }
+        }
     }
 
     pub fn set_icon(&mut self, icon: Icon) {

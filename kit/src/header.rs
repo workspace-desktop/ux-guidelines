@@ -170,7 +170,13 @@ fn plan(width: f32, has: Has, side: Side, edge: f32) -> Plan {
         moved.extend(last.extract_if(.., leaves));
         moved.extend(nav_now.extract_if(.., leaves));
     }
-    let room = width - fixed(first.len() + nav_now.len() + last.len()) - sum(&actions[..shown]);
+    let room =
+        |nav: &[Part]| width - fixed(first.len() + nav.len() + last.len()) - sum(&actions[..shown]);
+    // (the open tab needs its room even if it is pinned, and only the way back is worth more)
+    while has.tabs && nav_now.len() > 1 && room(&nav_now) < tabs::PINNED {
+        moved.extend(nav_now.pop());
+    }
+    let room = room(&nav_now);
     let size = |part: &Part| match part {
         Part::Title => room.max(0.0),
         Part::Grab => GRAB,
@@ -832,6 +838,30 @@ mod tests {
                 assert_eq!(plan.moved.contains(&Part::Nav(1)), plan.moved.len() > 3);
             }
             assert_eq!(shown, actions.len());
+        }
+    }
+
+    #[test]
+    fn the_open_tab_always_has_room() {
+        for side in [Side::Left, Side::Right] {
+            for (width, edge) in (480..1000).flat_map(|width| [(width, 0.0), (width, 5.0)]) {
+                let has = Has {
+                    sidebar: true,
+                    search: true,
+                    nav: &[false, true, false],
+                    tabs: true,
+                    new_tab: true,
+                    menu: true,
+                    ..Default::default()
+                };
+                let plan = plan(width as f32, has, side, edge);
+                let size = |it: Part| plan.parts.iter().find(|part| part.0 == it).map(|it| it.2);
+                let tabs = size(Part::Title).unwrap();
+                assert!(tabs >= tabs::PINNED, "{tabs} at {width}");
+                assert!(size(Part::Nav(0)).is_some(), "the way back at {width}");
+                assert_eq!(size(Part::Grab), Some(GRAB));
+                assert_eq!(plan.parts.len() + plan.moved.len(), 11);
+            }
         }
     }
 

@@ -583,6 +583,28 @@ fn something_can_come_into_the_list_later() {
 }
 
 #[test]
+fn something_late_is_found_without_anybody_doing_anything() {
+    let mut list = Names::new("a b c", How::Rows);
+    list.picked.only("bb".into());
+    for _ in 0..320 {
+        list.frame(vec![]);
+    }
+    let long = std::time::Duration::from_secs(1);
+    // (the middle one is another one now, and nothing else tells that)
+    list.names[1] = "bb".into();
+    for _ in 0..50 {
+        if list.picked.place().is_some() {
+            break;
+        }
+        assert!(list.window.wakes < long, "it wakes up for it");
+        list.window.time += list.window.wakes.as_secs_f64();
+        list.frame(vec![]);
+    }
+    assert_eq!(list.chosen(), "bb");
+    assert!(list.picked.place().is_some());
+}
+
+#[test]
 fn what_is_gone_does_not_come_back_with_the_frame() {
     let mut list = Names::new("a b c d", How::Rows);
     list.click("a", NONE);

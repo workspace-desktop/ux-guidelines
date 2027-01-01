@@ -33,6 +33,7 @@ enum Do {
     Open,
     NewFolder,
     Rename,
+    Renamed,
     All,
     Trash,
     /// Anything that only says that it would run.
@@ -500,7 +501,7 @@ impl Files {
             Did::Rename(id, name) => {
                 self.all[id].name = name;
                 self.version += 1;
-                None
+                Some(Do::Renamed)
             }
             Did::Menu(what) => Some(what),
         }
@@ -745,6 +746,8 @@ impl Window {
                     Side::Right => Side::Left,
                 }
             }
+            // (the names of the tabs follow below)
+            Do::Renamed => {}
             Do::Light => look.is_dark = !look.is_dark,
             Do::MenuBar => {
                 look.menu = match look.menu {
@@ -757,8 +760,9 @@ impl Window {
             Do::Quit => ui.send_viewport_cmd(egui::ViewportCommand::Close),
         }
         set_look(ui.ctx(), look);
-        let name = self.files.all[self.tabs.page().folder()].name.clone();
-        self.tabs.set_name(name);
+        // (a folder can be open in several tabs)
+        let all = &self.files.all;
+        self.tabs.set_names(|page| all[page.folder()].name.clone());
     }
 
     /// Back or forward. A pinned tab keeps its page here too, and the other one opens beside it.
