@@ -401,20 +401,18 @@ pub(crate) fn knob(
     painter.add(lip(rect, round, Color32::from_black_alpha(dark), false));
 }
 
-/// A tab is of the same glass as the window buttons beside it. The open one is brighter and has the
-/// outline of everything that is chosen. (C2)
+/// The open tab is of the same glass as the window buttons beside it, and has the outline of everything
+/// that is chosen. (C2)
 pub(crate) fn tab(
     painter: &Painter,
     visuals: &Visuals,
     rect: Rect,
     round: CornerRadius,
-    (is_open, part): (bool, f32),
+    part: f32,
 ) {
     knob(painter, visuals, rect, round, part);
-    if is_open {
-        let color = accent(visuals);
-        painter.rect_stroke(rect, round, Stroke::new(1.5, color), StrokeKind::Inside);
-    }
+    let line = Stroke::new(1.5, accent(visuals));
+    painter.rect_stroke(rect, round, line, StrokeKind::Inside);
 }
 
 /// How strong the edge of a field is.

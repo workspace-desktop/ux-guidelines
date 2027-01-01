@@ -217,6 +217,8 @@ Since then, Silas had another idea and likes how it looks: the header bar and th
 
 The branch `try/see-through` also has what Silas wants for the tabs: they are of the same glass as the window buttons. In the overview, the background is solid and only the pages are glass. Three of them are in a row in a window of the usual size, and it opens where the open tab is instead of scrolling there. T7 gets that once it moves into the kit.
 
+Silas changed their mind about the other tabs: a row in which every tab has a shape looks cluttered. Only the open tab and the one under the pointer have a shape and a close button now. The others are an icon and a name, with a fine line between them. The name doesn't move when the button appears, because its room is always free. If the window buttons are on the left, the close button is on the left of the tab too, and the name is at its right end. T1 and H19 still say otherwise and change once this moves into the kit. How the open tab looks isn't decided yet.
+
 ## 23. Which font do apps use?
 
 For now, it is Adwaita Sans. Silas likes it better than the font that comes with egui, Ubuntu Light, which is thin and makes small text harder to read. Silas wants to look at more fonts later. The list "Font" on the page `cargo run --example parts` tries the well-known fonts that the computer has.

@@ -3,11 +3,12 @@
 //! The kit keeps the tabs, so they work the same in every app: the order, which are pinned, and the
 //! ones that were closed. An app only says what is in them.
 
+use crate::frame::Side;
 use crate::header::{self, BUTTON, Before};
 use crate::icon::{self, Icon};
 use crate::look::look;
 use crate::menu::{self, Command, Item};
-use crate::parts::{Button, Field, short, tell_chosen, uses_keys};
+use crate::parts::{Button, Field, Folder, Picture, short, tell_chosen, uses_keys};
 use crate::style::{self, dim, raised, veil};
 use crate::tip::Tip;
 use egui::epaint::{ClippedShape, text::TextOptions};
@@ -90,6 +91,8 @@ pub(crate) struct Strip {
     /// The one that somebody wants to close although it isn't saved.
     asks: Option<u64>,
     only_icons: bool,
+    /// What a new one has.
+    icon: Option<Icon>,
     /// The first one in the row that isn't pinned, if not all of them have room.
     first: usize,
     seen: HashMap<u64, Seen>,
@@ -411,6 +414,7 @@ impl Strip {
             }
         }
         let (mut act, mut swap) = (None, None);
+        let mut plain = Vec::new();
         let open = self.open();
         let pointer = ui.input(|i| i.pointer.interact_pos());
         // (the one that is pulled is above the others)
@@ -451,8 +455,13 @@ impl Strip {
                     .clone()
                     .on_hover_and_drag_cursor(egui::CursorIcon::Grabbing);
             }
+            // (the pointer is still on the tab when it is on its button)
+            let is_lit = tab.id == open || item.contains_pointer() || style::has_ring(&item);
+            if !is_lit {
+                plain.push(n);
+            }
             act = self
-                .tab(ui, &item, shape, &tab, tab.id == open)
+                .tab(ui, &item, shape, &tab, (tab.id == open, is_lit))
                 .map(|act| (n, act))
                 .or(act);
             if item.middle_clicked() && !tab.is_pinned {
@@ -462,6 +471,15 @@ impl Strip {
             act = menu::context(&item, &commands).map(|act| (n, act)).or(act);
             if self.pulled.is_none() {
                 item.tip(&tab.name);
+            }
+        }
+        // A tab without a shape needs something between it and the next one.
+        for two in plan.windows(2) {
+            if two.iter().all(|(n, ..)| plain.contains(n)) && self.pulled.is_none() {
+                let x = place.left() + two[1].1 - APART / 2.0;
+                let high = place.center().y - 8.0..=place.center().y + 8.0;
+                let line = Stroke::new(1.0, veil(ui.visuals(), 0.16));
+                ui.painter().vline(x, high, line);
             }
         }
         if let Some((from, to)) = swap {
@@ -474,18 +492,26 @@ impl Strip {
         }
     }
 
-    /// Returns what its button does.
-    fn tab(&self, ui: &Ui, item: &Response, shape: Rect, tab: &Tab, is_open: bool) -> Option<Act> {
+    /// Only the open one and the one under the pointer have a shape and a button. The others are an
+    /// icon and a name, or the bar gets restless. Returns what its button does. (T1)
+    fn tab(
+        &self,
+        ui: &Ui,
+        item: &Response,
+        shape: Rect,
+        tab: &Tab,
+        (is_open, is_lit): (bool, bool),
+    ) -> Option<Act> {
         let (painter, visuals) = (ui.painter(), ui.visuals());
         let round = style::round(ui.ctx(), 8.0);
-        let part = match (is_open, item.hovered()) {
+        if is_open {
             // (the brightest one, which is the one with the least gray on paper)
-            (true, _) if visuals.dark_mode => 0.3,
-            (true, _) => 0.02,
-            (_, true) => 0.2,
-            _ => 0.1,
-        };
-        style::tab(painter, visuals, shape, round, (is_open, part));
+            let part = if visuals.dark_mode { 0.3 } else { 0.02 };
+            style::tab(painter, visuals, shape, round, part);
+        } else if is_lit {
+            painter.add(raised(painter, visuals, shape, round, 0.12));
+            painter.rect_stroke(shape, round, style::rim(visuals), StrokeKind::Inside);
+        }
         if style::has_ring(item) {
             painter.rect_stroke(shape, round, style::ring(visuals), StrokeKind::Inside);
         }
@@ -507,38 +533,48 @@ impl Strip {
             icon.paint(painter, shape, 18.0, color);
             return None;
         }
-        let mut left = shape.left() + 10.0;
-        let icon = if tab.is_pinned {
-            Some(icon::PIN)
-        } else {
-            tab.icon
-        };
-        if let Some(icon) = icon {
-            icon.paint(
-                painter,
-                slot(left, 16.0),
-                16.0,
-                if is_open { color } else { dim(visuals) },
-            );
-            left += 16.0 + 7.0;
-        }
-        let mut right = shape.right() - 10.0;
+        // If the window buttons are on the left, its button is there too, and its name is at the other
+        // end. (H18)
+        let is_mirrored = look(ui.ctx()).side == Side::Left;
+        let (mut left, mut right) = (shape.left() + 10.0, shape.right() - 10.0);
         let mut act = None;
         if !tab.is_pinned {
-            // (always there, and not only under the pointer: T1)
-            let hit = slot(shape.right() - CLOSE - 1.0, CLOSE);
-            act = close(ui, item.id, hit, &tab.name).then_some(Act::Close);
-            right = hit.left() - 2.0;
+            // (its room is there all the time, so the name never moves or gets shorter: N2)
+            let hit = match is_mirrored {
+                true => slot(shape.left() + 1.0, CLOSE),
+                false => slot(shape.right() - CLOSE - 1.0, CLOSE),
+            };
+            if is_lit {
+                act = close(ui, item.id, hit, &tab.name).then_some(Act::Close);
+            }
+            match is_mirrored {
+                true => left = hit.right() + 2.0,
+                false => right = hit.left() - 2.0,
+            }
         }
         if tab.is_changed {
-            painter.circle_filled(
-                pos2(right - 5.0, shape.center().y),
-                4.0,
-                style::accent(visuals),
-            );
-            right -= 14.0;
+            let x = if is_mirrored { left + 5.0 } else { right - 5.0 };
+            let at = pos2(x, shape.center().y);
+            painter.circle_filled(at, 4.0, style::accent(visuals));
+            match is_mirrored {
+                true => left += 14.0,
+                false => right -= 14.0,
+            }
         }
-        let name = short(ui, &tab.name, right - left);
+        let icon = match tab.is_pinned {
+            true => Some(icon::PIN),
+            false => tab.icon,
+        };
+        let of_icon = icon.map_or(0.0, |_| 16.0 + 7.0);
+        let name = short(ui, &tab.name, right - left - of_icon);
+        if is_mirrored {
+            left = (right - name.size().x - of_icon).max(left);
+        }
+        if let Some(icon) = icon {
+            let color = if is_open { color } else { dim(visuals) };
+            paint_icon(ui, slot(left, 16.0), 16.0, icon, color);
+            left += of_icon;
+        }
         let at = Align2::LEFT_CENTER.anchor_size(pos2(left, shape.center().y), name.size());
         painter.galley(at.min, name, color);
         act
@@ -914,7 +950,7 @@ impl Strip {
         let mut left = row.left() + 6.0;
         if let Some(icon) = tab.icon {
             let slot = Rect::from_min_size(pos2(left, row.top()), vec2(18.0, row.height()));
-            icon.paint(painter, slot, 17.0, visuals.text_color());
+            paint_icon(ui, slot, 17.0, icon, visuals.text_color());
             left += 25.0;
         }
         let words = short(ui, &tab.name, hit.left() - 4.0 - left);
@@ -930,6 +966,17 @@ impl Strip {
         }
         act = act.or(menu::context(&item, &self.commands(n, false)).map(Some));
         act.or(item.clicked().then_some(None))
+    }
+}
+
+/// A folder looks the same in a tab as in a list.
+fn paint_icon(ui: &Ui, rect: Rect, size: f32, icon: Icon, color: egui::Color32) {
+    if icon == icon::FOLDER {
+        let rect = Rect::from_center_size(rect.center(), Vec2::splat(size + 2.0));
+        let folder = Picture::Folder(Folder::new(ui));
+        folder.paint(ui, rect, Id::unique("kit-tab-folder"), None);
+    } else {
+        icon.paint(ui.painter(), rect, size, color);
     }
 }
 
@@ -1036,6 +1083,15 @@ impl<T> Tabs<T> {
         self
     }
 
+    /// For an app whose tabs all have the same kind of thing in them, such as folders.
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.strip.icon = Some(icon);
+        for tab in &mut self.strip.all {
+            tab.icon.get_or_insert(icon);
+        }
+        self
+    }
+
     /// Open a new tab at the end and go there.
     pub fn open(&mut self, name: impl Into<String>, page: T) {
         self.fill_copies();
@@ -1045,7 +1101,7 @@ impl<T> Tabs<T> {
         strip.all.push(Tab {
             id,
             name: name.into(),
-            icon: None,
+            icon: strip.icon,
             is_pinned: false,
             is_changed: false,
         });

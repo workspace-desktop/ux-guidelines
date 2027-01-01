@@ -1,8 +1,10 @@
 //! What is around the page: tabs, the sidebar, the search and the second row.
 
 use super::*;
+use crate::frame::Side;
 use crate::header::Header;
 use crate::icon;
+use crate::look::{Look, look, set_look};
 use crate::menu::{Command, Item};
 use crate::search::{Found, Search};
 use crate::second::Second;
@@ -184,6 +186,12 @@ impl All {
         self.click_at(at, PointerButton::Primary);
     }
 
+    fn hover(&mut self, name: &str) {
+        let at = self.window.rect(name).center();
+        self.frame(vec![Event::PointerMoved(at)]);
+        self.settle();
+    }
+
     fn key(&mut self, key: Key) {
         self.frame(vec![event(key, true)]);
         self.frame(vec![event(key, false)]);
@@ -260,16 +268,23 @@ fn a_tab_opens_closes_and_comes_back() {
     assert_eq!((app.names(), app.shown), ("a b c".into(), "c"));
     app.click("b");
     assert_eq!((app.tabs.name(), app.shown), ("b", "b"));
-    // each has its button all the time (T1)
-    for name in ["Close a", "Close b", "Close c"] {
-        assert!(app.has(name), "{name}");
-    }
+    // only the open one and the one under the pointer have their button (T1)
+    let has = |app: &All| ["Close a", "Close b", "Close c"].map(|name| app.has(name));
+    app.frame(vec![Event::PointerGone]);
+    app.settle();
+    assert_eq!(has(&app), [false, true, false]);
+    app.hover("a");
+    assert_eq!(has(&app), [true, true, false]);
+    // (the button is a part of the tab)
+    app.hover("Close a");
+    assert_eq!(has(&app), [true, true, false]);
     app.click("Close b");
     assert_eq!((app.names(), app.shown), ("a c".into(), "c"));
     app.tabs.run(Act::Reopen);
     app.settle();
     assert_eq!((app.names(), app.shown), ("a b c".into(), "b"));
     // one that isn't open closes without a change of the page
+    app.hover("a");
     app.click("Close a");
     assert_eq!((app.names(), app.shown), ("b c".into(), "b"));
     app.click("New tab");
@@ -288,6 +303,20 @@ fn a_tab_opens_closes_and_comes_back() {
     assert_eq!(app.names().split(' ').count(), 4);
     app.tabs.run(Act::Reopen);
     app.settle();
+}
+
+#[test]
+fn the_button_of_a_tab_is_on_the_side_of_the_window_buttons() {
+    let mut app = All::new(1200.0, &["a", "b"]);
+    for side in [Side::Right, Side::Left] {
+        let now = look(&app.window.ctx);
+        set_look(&app.window.ctx, Look { side, ..now });
+        app.settle();
+        let (tab, close) = (app.window.rect("b"), app.window.rect("Close b"));
+        let is_left = close.center().x < tab.center().x;
+        assert_eq!(is_left, side == Side::Left);
+        assert!(tab.contains_rect(close));
+    }
 }
 
 #[test]
@@ -345,6 +374,7 @@ fn what_is_not_saved_does_not_just_close() {
     app.tabs.set_changed(true);
     app.click("a");
     assert!(app.has("b, not saved"));
+    app.hover("b, not saved");
     app.click("Close b");
     assert!(app.tabs.asks());
     assert_eq!((app.names(), app.shown), ("a b".into(), "b"));

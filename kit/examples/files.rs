@@ -1004,13 +1004,15 @@ fn main() -> eframe::Result {
     };
     let window = Window {
         files,
-        tabs: Tabs::new("Home", Page::new(HOME)).copies(Page::clone),
+        tabs: Tabs::new("Home", Page::new(HOME))
+            .icon(icon::FOLDER)
+            .copies(Page::clone),
         own: Own::new([vec![Do::NewFolder], vec![Do::Trash, Do::Preview], vec![]]),
         sidebar: Sidebar::default(),
         search: Search::default(),
     };
     let has = |word: &str| std::env::args().any(|it| it == word);
-    let is_light = has("--light");
+    let (is_light, is_left) = (has("--light"), has("--left"));
     let kind = match (has("--solid"), has("--sidebar")) {
         (true, _) => Glass::Solid,
         (_, true) => Glass::Sidebar,
@@ -1022,6 +1024,10 @@ fn main() -> eframe::Result {
             let now = look(ctx);
             let is_dark = false;
             set_look(ctx, look::Look { is_dark, ..now });
+        }
+        if is_left {
+            let (now, side) = (look(ctx), Side::Left);
+            set_look(ctx, look::Look { side, ..now });
         }
         window
     })
