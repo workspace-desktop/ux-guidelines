@@ -5,7 +5,7 @@ use crate::frame;
 use crate::header::{self, BUTTON};
 use crate::icon;
 use crate::menu::{Command, Item};
-use crate::parts::{Field, Picture, empty, short};
+use crate::parts::{Field, Picture, empty, short, tell_chosen};
 use crate::style::{self, dim, raised};
 use crate::tip::Tip;
 use egui::{
@@ -27,8 +27,13 @@ pub struct Search {
     is_open: bool,
     /// It has just opened, and the keyboard goes there.
     is_new: bool,
+    /// What had the keyboard before, and gets it back. (K7)
+    before: Option<Id>,
     /// Which of the results Enter opens.
     at: usize,
+    /// That one, if the person went to it: its kind, its name and its place. Results that come later
+    /// don't change what it is.
+    known: Option<[String; 3]>,
     /// What the keys in the field do in the results.
     down: isize,
     runs: bool,
@@ -83,11 +88,11 @@ impl Search {
         self.text.trim()
     }
 
-    /// It starts afresh the next time.
+    /// It starts afresh the next time. The keyboard goes back to where it was.
     pub fn close(&mut self, ctx: &Context) {
-        *self = Self::default();
         let button = header::button_id(("search", 0usize));
-        ctx.memory_mut(|memory| memory.request_focus(button));
+        let before = std::mem::take(self).before.unwrap_or(button);
+        ctx.memory_mut(|memory| memory.request_focus(before));
     }
 
     /// The text field in the header bar. `hint` says what it finds, such as "Search all settings".
@@ -110,13 +115,15 @@ impl Search {
             return;
         }
         if std::mem::take(&mut self.is_new) {
+            let before = ctx.memory(|memory| memory.focused());
+            self.before = before.filter(|id| *id != field_id()).or(self.before);
             ctx.memory_mut(|memory| memory.request_focus(field_id()));
         }
         let field = Field::new("Search everything", &mut self.text)
             .hint(hint)
             .id(field_id());
         if field.at(ui, shape, shape.with_min_y(place.top())).changed() {
-            self.at = 0;
+            (self.at, self.known) = (0, None);
         }
         let id = header::button_id("close search");
         let item = ui.interact(close, id, Sense::click());
@@ -178,7 +185,20 @@ impl Search {
             empty(ui, icon::SEARCH, &title, words, None);
             return None;
         }
+        let parts = |it: &Found<'_, C>| [it.kind, &it.name, &it.place].map(str::to_owned);
+        if let Some(known) = &self.known {
+            let is_it = |n: &usize| {
+                let it = all[*n];
+                known[1] == it.name && known[0] == it.kind && known[2] == it.place
+            };
+            let nearest = (0..all.len()).filter(is_it);
+            let nearest = nearest.min_by_key(|n| n.abs_diff(self.at));
+            self.at = nearest.unwrap_or(self.at);
+        }
         self.at = (self.at as isize + by).clamp(0, all.len() as isize - 1) as usize;
+        if by != 0 || self.known.is_some() {
+            self.known = Some(parts(all[self.at]));
+        }
         if runs {
             return Some(all[self.at].id.clone());
         }
@@ -236,6 +256,7 @@ impl Search {
             false => format!("{}, {}", it.name, it.place),
         };
         item.widget_info(|| WidgetInfo::selected(Role::ListItem, true, is_at, &label));
+        tell_chosen(&item, is_at);
         if is_at {
             ui.ctx().accesskit_node_builder(field_id(), |node| {
                 node.set_active_descendant(id.accesskit_id());

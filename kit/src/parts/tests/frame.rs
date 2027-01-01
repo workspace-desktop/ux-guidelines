@@ -27,6 +27,8 @@ struct All {
     search: Search,
     filter: String,
     did: Vec<Do>,
+    /// What the search finds first after a while.
+    more: Vec<&'static str>,
     /// What the page that was drawn last is called.
     shown: &'static str,
 }
@@ -46,6 +48,7 @@ impl All {
             search: Search::default(),
             filter: String::new(),
             did: Vec::new(),
+            more: Vec::new(),
             shown: "",
         };
         for _ in 0..3 {
@@ -62,6 +65,7 @@ impl All {
             search,
             filter,
             did,
+            more,
             shown,
         } = self;
         let mut what = None;
@@ -75,7 +79,11 @@ impl All {
             menu.push(Item::Menu(icon::TILES, "Tabs".into(), tabs.menu(Do::Tab)));
             let name = tabs.name().to_owned();
             what = Header::new(&name, &menu)
-                .sidebar(Command::new(Do::Sidebar, "Sidebar").icon(icon::SIDEBAR))
+                .sidebar(
+                    Command::new(Do::Sidebar, "Sidebar")
+                        .icon(icon::SIDEBAR)
+                        .keys(Modifiers::COMMAND, Key::B),
+                )
                 .search(
                     Command::new(Do::Search, "Search everything")
                         .icon(icon::SEARCH)
@@ -87,7 +95,7 @@ impl All {
                 .actions([save.clone()])
                 .show(ui);
             if search.is_open() {
-                let all = ["Saturn", "Mars"].into_iter();
+                let all = more.iter().copied().chain(["Saturn", "Mars"]);
                 let all = all.filter(|name| name.contains(search.text()));
                 let picture = Picture::Icon(icon::FILE, egui::Color32::GRAY);
                 let all = all.map(|name| Found::new("Planets", picture, name, Do::Go(name)));
@@ -157,6 +165,41 @@ impl All {
         self.frame(vec![event(key, true)]);
         self.frame(vec![event(key, false)]);
         self.settle();
+    }
+
+    fn ctrl(&mut self, key: Key) {
+        self.window.modifiers = Modifiers::COMMAND;
+        let mut press = event(key, true);
+        if let Event::Key { modifiers, .. } = &mut press {
+            *modifiers = Modifiers::COMMAND;
+        }
+        self.frame(vec![press]);
+        self.window.modifiers = Modifiers::NONE;
+        self.settle();
+    }
+
+    fn focused(&self) -> Option<egui::Id> {
+        self.window.ctx.memory(|memory| memory.focused())
+    }
+
+    /// Goes there with the Tab key.
+    #[track_caller]
+    fn tab_to(&mut self, name: &str) {
+        for _ in 0..60 {
+            self.key(Key::Tab);
+            let Some(focused) = self.focused() else {
+                continue;
+            };
+            let at = self.window.ctx.read_response(focused).map(|it| it.rect);
+            let all = self.window.all(name);
+            let mut all = all.iter().filter_map(|node| node.bounds());
+            if all.any(|it| {
+                at.is_some_and(|at| at.contains(pos2(it.x0 as f32 + 1.0, it.y0 as f32 + 1.0)))
+            }) {
+                return;
+            }
+        }
+        panic!("the Tab key doesn't go to {name}");
     }
 
     fn names(&self) -> String {
@@ -573,4 +616,170 @@ fn a_line_between_two_panes_can_be_moved() {
         let at = window.rect("Size of the list");
         assert!(at.left() >= 119.0 && at.right() <= 681.0, "{odd}");
     }
+}
+
+#[test]
+fn a_copy_of_a_copy_has_its_page_at_once() {
+    let mut app = All::new(1200.0, &["a", "b"]);
+    app.tabs.run(Act::Duplicate);
+    app.tabs.run(Act::Duplicate);
+    // (nothing was drawn in between)
+    assert_eq!((app.names(), *app.tabs.page()), ("a b b b".into(), "b"));
+    app.tabs.open("c", "c");
+    app.settle();
+    assert_eq!(app.names(), "a b b b c");
+
+    // without a way to copy a page, nothing happens
+    let mut tabs = Tabs::new("a", 1);
+    tabs.run(Act::Duplicate);
+    assert_eq!((tabs.len(), *tabs.page()), (1, 1));
+}
+
+#[test]
+fn the_overview_is_one_stop_and_scrolls_along() {
+    let names = [
+        "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "b0", "b1", "b2", "b3", "b4",
+        "b5",
+    ];
+    let mut app = All::new(900.0, &names);
+    app.tabs.run(Act::Overview);
+    app.settle();
+    // the open one is last, and the keys go up by a whole row
+    app.tab_to("b5");
+    let last = app.focused();
+    app.key(Key::ArrowUp);
+    app.key(Key::ArrowDown);
+    assert_eq!(app.focused(), last);
+    app.key(Key::Home);
+    app.settle();
+    let first = app.window.rect("Pin a0");
+    assert!(first.bottom() < 500.0 && first.top() > 50.0, "{first}");
+    app.key(Key::ArrowRight);
+    // the next one has the keyboard when this one closes
+    app.key(Key::Delete);
+    assert!(!app.names().contains("a1"));
+    app.key(Key::Enter);
+    assert_eq!(app.shown, "a2");
+}
+
+#[test]
+fn old_pictures_of_tabs_are_not_shown_in_another_size() {
+    let mut app = All::new(900.0, &["a", "b"]);
+    let count = |app: &All| {
+        let words = |shape: &egui::epaint::ClippedShape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "In the page");
+        let all = app.window.shapes.iter().filter(|shape| words(shape));
+        all.count()
+    };
+    app.tabs.run(Act::Overview);
+    app.settle();
+    assert_eq!(count(&app), 2);
+    app.window.ctx.set_pixels_per_point(1.5);
+    app.settle();
+    assert_eq!(count(&app), 0);
+}
+
+#[test]
+fn the_keyboard_goes_back_when_the_sidebar_closes() {
+    let mut app = All::new(500.0, &["a"]);
+    app.tab_to("In the page");
+    let before = app.focused();
+    for closes in ["its keys", "Escape", "a place"] {
+        app.ctrl(Key::B);
+        assert!(app.has("Star") && app.focused() != before, "{closes}");
+        match closes {
+            "its keys" => app.ctrl(Key::B),
+            "Escape" => app.key(Key::Escape),
+            _ => app.key(Key::Enter),
+        }
+        assert!(!app.has("Star"), "{closes}");
+        assert_eq!(app.focused(), before, "{closes}");
+    }
+    // in a wide window, the button has it then
+    app.window.size.x = 1000.0;
+    app.settle();
+    app.tab_to("Sun");
+    app.ctrl(Key::B);
+    assert!(!app.has("Star"));
+    app.did.clear();
+    app.key(Key::Enter);
+    assert_eq!(app.did, [Do::Sidebar]);
+}
+
+#[test]
+fn the_tab_key_only_stops_at_what_can_be_seen() {
+    let mut app = All::new(500.0, &["a"]);
+    app.ctrl(Key::B);
+    let mut stops = std::collections::HashSet::new();
+    for _ in 0..40 {
+        app.key(Key::Tab);
+        let focused = app.focused();
+        let rect = focused.and_then(|id| app.window.ctx.read_response(id));
+        if let Some(rect) = rect.map(|it| it.rect) {
+            assert!(rect.height() < 100.0, "{rect} is the whole sidebar");
+            stops.insert(focused);
+        }
+    }
+    assert!(stops.len() > 4);
+}
+
+#[test]
+fn the_keyboard_goes_back_when_the_search_ends() {
+    let mut app = All::new(900.0, &["a"]);
+    app.tab_to("In the page");
+    let before = app.focused();
+    app.ctrl(Key::K);
+    app.ctrl(Key::K);
+    assert!(app.search.is_open() && app.focused() != before);
+    app.key(Key::Escape);
+    assert_eq!(app.focused(), before);
+}
+
+#[test]
+fn shortcuts_end_the_search() {
+    let mut app = All::new(900.0, &["a", "b"]);
+    app.ctrl(Key::K);
+    app.frame(vec![Event::Text("Sat".into())]);
+    app.settle();
+    // its own keys change nothing
+    app.ctrl(Key::K);
+    assert_eq!(app.search.text(), "Sat");
+    app.ctrl(Key::W);
+    assert!(!app.search.is_open());
+    assert_eq!((app.names(), app.shown), ("a".into(), "a"));
+}
+
+#[test]
+fn late_results_do_not_change_what_enter_opens() {
+    let mut app = All::new(900.0, &["a"]);
+    app.ctrl(Key::K);
+    app.frame(vec![Event::Text("r".into())]);
+    app.settle();
+    app.key(Key::ArrowDown);
+    app.more = vec!["Mercury", "Uranus"];
+    app.settle();
+    app.key(Key::Enter);
+    assert_eq!(app.did.pop(), Some(Do::Go("Mars")));
+}
+
+#[test]
+fn a_page_that_cannot_open_is_left_out() {
+    let mut window = Window::new();
+    let now = std::cell::Cell::new("Songs");
+    let add = |ui: &mut Ui| {
+        let pages = ["Songs", "Albums", "Artists"].map(|name| {
+            let page = Command::new(name, name).one_of(now.get() == name);
+            page.needs(name != "Albums", "There are no albums")
+        });
+        let chosen = Header::new("Music", &[]).pages(pages).show(ui);
+        now.set(chosen.unwrap_or(now.get()));
+    };
+    window.frame(vec![], add);
+    window.click("Albums", add);
+    assert_eq!(now.get(), "Songs");
+    assert!(window.all("Albums")[0].is_disabled());
+    window.press(Key::Tab, add);
+    window.press(Key::ArrowRight, add);
+    assert_eq!(now.get(), "Artists");
+    window.press(Key::ArrowLeft, add);
+    assert_eq!(now.get(), "Songs");
 }

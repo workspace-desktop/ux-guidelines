@@ -7,6 +7,7 @@ use crate::frame::{self, CONTROL, Side};
 use crate::icon::{self, Icon};
 use crate::look::{MenuPlace, look};
 use crate::menu::{self, Command, Item};
+use crate::parts::tell_chosen;
 use crate::search::Search;
 use crate::style::{self, dim, off, raised, ring};
 use crate::tabs::{self, Strip, Tabs};
@@ -230,6 +231,8 @@ impl<'a, C: Clone> Header<'a, C> {
             true => (Vec::new(), self.menu.to_vec()),
             false => menu::groups(ui, self.menu, ui.available_width()),
         };
+        let is_searching = |it: &Self| (it.search.as_ref()).is_some_and(|(.., it)| it.is_open());
+        let was_searching = is_searching(&self);
         let mut chosen = panel.show(ui, |ui| self.bar(ui, is_button, &rest)).inner;
         if !is_button {
             let panel = Panel::top("kit-menu-bar")
@@ -251,7 +254,23 @@ impl<'a, C: Clone> Header<'a, C> {
         );
         let more = (self.sidebar.iter()).chain(search).chain(&self.new_tab);
         let buttons = nav.chain(more).chain(&self.pages).chain(&self.actions);
-        chosen.or_else(|| menu::shortcuts(ui.ctx(), self.menu, buttons))
+        // (the keys of the search go to its field again)
+        if was_searching && chosen.is_none() {
+            let again = menu::shortcuts(ui.ctx(), &[], self.search.iter().map(|(it, ..)| it));
+            if again.is_some() {
+                return again;
+            }
+        }
+        let chosen = chosen.or_else(|| menu::shortcuts(ui.ctx(), self.menu, buttons));
+        // Nothing should happen to a page that nobody can see, so the page is there again.
+        if chosen.is_some()
+            && is_searching(&self)
+            && was_searching
+            && let Some((.., search)) = &mut self.search
+        {
+            search.close(ui.ctx());
+        }
+        chosen
     }
 
     /// `rest` is what isn't in the menu bar: all of the menu if that is a button.
@@ -296,11 +315,7 @@ impl<'a, C: Clone> Header<'a, C> {
         } else {
             EDGE
         };
-        if self
-            .search
-            .as_ref()
-            .is_some_and(|(_, _, search)| search.is_open())
-        {
+        if (self.search.as_ref()).is_some_and(|(.., search)| search.is_open()) {
             return self.searching(ui, &free, look.side, edge);
         }
         let plan = |menu| {
@@ -460,9 +475,6 @@ impl<'a, C: Clone> Header<'a, C> {
         let start = from + BUTTON + GAP;
         let field = place(start, (end - GRAB - GAP - start).max(0.0));
         search.field(ui, field, hint);
-        if chosen.is_some() {
-            search.close(ui.ctx());
-        }
         if side == Side::Right {
             items.extend(frame::controls(ui, place(end, 3.0 * CONTROL), side));
         }
@@ -488,6 +500,10 @@ impl<'a, C: Clone> Header<'a, C> {
         let widths: Vec<f32> = self.pages.iter().map(width).collect();
         let all = widths.iter().map(|width| width + GAP).sum::<f32>() - GAP;
         let paint = |rect: Rect, page: &Command<C>, room: f32| {
+            let color = match page.can_run() {
+                true => color,
+                false => off(&visuals),
+            };
             let mut x = rect.left() + PADDING;
             if let Some(icon) = page.icon {
                 let slot = Rect::from_min_size(pos2(x, rect.top()), vec2(17.0, rect.height()));
@@ -542,12 +558,13 @@ impl<'a, C: Clone> Header<'a, C> {
             };
             ui.memory_mut(|m| m.set_focus_lock_filter(id.with(now), arrows));
             let pressed = |key| ui.input(|i| i.key_pressed(key) && !i.modifiers.any());
+            let can_run = |n: &usize| self.pages[*n].can_run();
             to = match (
                 pressed(egui::Key::ArrowLeft),
                 pressed(egui::Key::ArrowRight),
             ) {
-                (true, false) => now.checked_sub(1),
-                (false, true) => Some(now + 1).filter(|to| *to < self.pages.len()),
+                (true, false) => (0..now).rev().find(can_run),
+                (false, true) => (now + 1..self.pages.len()).find(can_run),
                 _ => None,
             };
             if let Some(to) = to {
@@ -559,24 +576,26 @@ impl<'a, C: Clone> Header<'a, C> {
             let shape = shape(from, widths[n]);
             from += widths[n] + GAP;
             let hit = Rect::from_x_y_ranges(shape.x_range(), place.y_range());
-            let sense = match n == now.or(at).unwrap_or(0) {
+            // (egui takes the keyboard away from what is no stop)
+            let sense = match n == to.or(now).or(at).unwrap_or(0) {
                 true => Sense::click_and_drag(),
                 false => Sense::CLICK | Sense::DRAG,
             };
             let item = ui.interact(hit, id.with(n), sense);
-            let is_open = at == Some(n);
-            item.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, &page.name));
+            let (is_open, can_run) = (at == Some(n), page.can_run());
+            item.widget_info(|| WidgetInfo::selected(Role::Tab, can_run, is_open, &page.name));
+            tell_chosen(&item, is_open);
             let painter = ui.painter();
             if is_open {
                 style::chip(painter, &visuals, shape, round);
-            } else if item.hovered() {
+            } else if can_run && item.hovered() {
                 painter.add(raised(painter, &visuals, shape, round, 0.12));
             }
             if item.has_focus() {
                 painter.rect_stroke(shape, round, ring(&visuals), StrokeKind::Inside);
             }
             paint(shape, page, shape.width());
-            if item.clicked() {
+            if item.clicked() && can_run {
                 to = Some(n);
             }
             frame::moves_window(&item);

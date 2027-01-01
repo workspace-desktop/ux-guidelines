@@ -164,6 +164,7 @@ impl<'a> Thing<'a> {
         let (_, rect) = ui.allocate_space(size);
         let item = ui.interact(rect, id, Sense::click());
         item.widget_info(|| self.info(Role::ListItem));
+        super::tell_chosen(&item, self.is_chosen);
         (rect, item, id)
     }
 
@@ -182,6 +183,7 @@ impl<'a> Thing<'a> {
     /// The same in a list with `count` things.
     pub(super) fn tell(&self, item: &Response, role: Role, n: usize, count: usize) {
         item.widget_info(|| self.info(role));
+        super::tell_chosen(item, self.is_chosen);
         item.ctx.accesskit_node_builder(item.id, |node| {
             node.set_position_in_set(n + 1);
             node.set_size_of_set(count);

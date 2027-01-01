@@ -76,6 +76,15 @@ fn ring_around(ui: &Ui, item: &Response, rect: Rect, round: CornerRadius) {
     focus_ring(ui, item, rect.expand(3.0), outer);
 }
 
+/// Screen readers say "selected" for what is chosen in a list. egui would tell them that it is a
+/// checkbox with a check mark. Call it after [`Response::widget_info`].
+pub(crate) fn tell_chosen(item: &Response, is_chosen: bool) {
+    item.ctx.accesskit_node_builder(item.id, |node| {
+        node.clear_toggled();
+        node.set_selected(is_chosen);
+    });
+}
+
 /// Something with this name keeps its ID when other things come and go before it. If the same name
 /// is there again, such as in a second card, that gets another ID.
 pub(crate) fn own_id(ui: &Ui, name: &str) -> Id {

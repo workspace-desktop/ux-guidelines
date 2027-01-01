@@ -12,6 +12,7 @@ struct Window {
     time: f64,
     size: egui::Vec2,
     nodes: Vec<Node>,
+    shapes: Vec<egui::epaint::ClippedShape>,
     modifiers: Modifiers,
 }
 
@@ -25,6 +26,7 @@ impl Window {
             time: 0.0,
             size: vec2(800.0, 600.0),
             nodes: Vec::new(),
+            shapes: Vec::new(),
             modifiers: Modifiers::NONE,
         }
     }
@@ -40,6 +42,7 @@ impl Window {
         };
         let mut output = self.ctx.run_ui(raw, |ui| add(ui));
         output.textures_delta.clear();
+        self.shapes = std::mem::take(&mut output.shapes);
         let update = output.platform_output.accesskit_update;
         let nodes = update.map_or(Vec::new(), |update| update.nodes);
         self.nodes = nodes.into_iter().map(|(_, node)| node).collect();
@@ -1625,4 +1628,70 @@ fn all_shortcuts_can_be_searched() {
     window.frame(vec![], &mut add);
     assert!(window.all("New window, Ctrl+N").is_empty());
     assert_eq!(window.all("Move the window, Super+drag").len(), 1);
+}
+
+#[test]
+fn the_list_of_shortcuts_scrolls_with_the_keyboard() {
+    use crate::menu::{Command, Item};
+    let command = |n: u32| {
+        let keys = Command::new(n, format!("Command {n}")).keys(Modifiers::COMMAND, Key::N);
+        Item::Command(keys)
+    };
+    let mut menu: Vec<Item<u32>> = (0..60).map(command).collect();
+    // (this isn't a key)
+    menu.push(Command::new(99, "Inbox").says("3 new").into());
+    let mut window = Window::new();
+    let mut add = |ui: &mut Ui| shortcuts(ui, &menu, &[]);
+    window.frame(vec![], &mut add);
+    assert!(window.all("Inbox, 3 new").is_empty());
+    let before = window.rect("Command 0, Ctrl+N").top();
+    window.press(Key::Tab, &mut add);
+    window.press(Key::Tab, &mut add);
+    window.press(Key::ArrowDown, &mut add);
+    window.frame(vec![], &mut add);
+    let now = window.rect("Command 0, Ctrl+N").top();
+    assert!((before - now - 34.0).abs() < 1.0, "{before} {now}");
+    window.press(Key::End, &mut add);
+    window.frame(vec![], &mut add);
+    assert!(window.rect("Command 59, Ctrl+N").bottom() < 600.0);
+}
+
+#[test]
+fn a_saved_number_can_be_anything() {
+    let mut window = Window::new();
+    let (mut value, mut changes) = (f64::NAN, 0);
+    let mut add = |ui: &mut Ui| {
+        changes += usize::from(Number::new("Size", &mut value, 2.0..=9.0).show(ui));
+    };
+    for _ in 0..3 {
+        window.frame(vec![], &mut add);
+    }
+    window.click("More", &mut add);
+    assert_eq!((value, changes), (3.0, 1));
+}
+
+#[test]
+fn the_arrow_keys_go_through_the_colors() {
+    let mut window = Window::new();
+    let mut color = egui::Color32::from_rgb(0xe6, 0x2d, 0x42);
+    let mut add = |ui: &mut Ui| {
+        PickColor::new("Color", &mut color).show(ui);
+    };
+    window.click("Color", &mut add);
+    window.frame(vec![], &mut add);
+    let (red, yellow) = (window.rect("#E62D42"), window.rect("#E5A50A"));
+    let at = |window: &Window| {
+        let focused = window.ctx.memory(|memory| memory.focused());
+        let item = focused.and_then(|id| window.ctx.read_response(id));
+        item.map(|item| item.rect.center())
+    };
+    for _ in 0..20 {
+        if at(&window).is_some_and(|at| red.contains(at)) {
+            break;
+        }
+        window.press(Key::Tab, &mut add);
+    }
+    window.press(Key::ArrowRight, &mut add);
+    window.press(Key::ArrowRight, &mut add);
+    assert!(at(&window).is_some_and(|at| yellow.contains(at)));
 }

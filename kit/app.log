@@ -1,0 +1,1 @@
+workspace-agent: usage: workspace-agent start [--gpu] | list | stop ID | watch ID | windows ID | screenshot ID [--window HANDLE] | launch ID -- PROGRAM [ARGS...] | move ID HANDLE REV X Y | click ID HANDLE REV X Y [left|right|middle|double] | drag ID HANDLE REV X Y TO_X TO_Y | scroll ID HANDLE REV X Y STEPS | type ID HANDLE REV | key ID HANDLE REV KEY

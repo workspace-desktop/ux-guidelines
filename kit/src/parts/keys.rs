@@ -1,8 +1,9 @@
-use super::{Field, keep, kept, room, text};
+use super::{Field, focus_ring, keep, kept, room, text};
 use crate::menu::{Command, Item};
 use crate::style::{self, Kind, Lift, dim, veil};
 use egui::{
-    Align2, Color32, FontId, Id, Rect, Role, ScrollArea, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
+    Align2, Color32, EventFilter, FontId, Id, Key, Rect, Role, ScrollArea, Sense, Stroke, Ui,
+    WidgetInfo, pos2, vec2,
 };
 
 /// How high a row is, and the cap of a key.
@@ -43,7 +44,13 @@ pub fn shortcuts<C>(ui: &mut Ui, menu: &[Item<C>], others: &[(&str, &str)]) {
     let mut is_empty = true;
     let most = ui.available_height().clamp(160.0, 420.0);
     let area = ScrollArea::vertical().max_height(most).id_salt(filter);
-    area.show(ui, |ui| {
+    // The keyboard can scroll it. (K5)
+    let id = filter.with("list");
+    let has_focus = ui.memory(|m| m.has_focus(id));
+    let shown = area.show(ui, |ui| {
+        if has_focus {
+            scroll(ui, id);
+        }
         ui.set_min_height(most.min(240.0));
         ui.spacing_mut().item_spacing.y = 0.0;
         for (name, rows) in groups {
@@ -63,6 +70,35 @@ pub fn shortcuts<C>(ui: &mut Ui, menu: &[Item<C>], others: &[(&str, &str)]) {
             ui.label("Nothing found");
         }
     });
+    let place = shown.inner_rect;
+    let list = ui.interact(place, id, Sense::focusable_noninteractive());
+    list.widget_info(|| WidgetInfo::labeled(Role::List, true, "Shortcuts"));
+    focus_ring(ui, &list, place.expand(3.0), style::round(ui.ctx(), 8.0));
+}
+
+/// As far as the keys say, which belong to the list then.
+fn scroll(ui: &Ui, id: Id) {
+    let arrows = EventFilter {
+        vertical_arrows: true,
+        ..Default::default()
+    };
+    ui.memory_mut(|m| m.set_focus_lock_filter(id, arrows));
+    let page = ui.clip_rect().height() - ROW;
+    let by: f32 = [
+        (Key::ArrowDown, ROW),
+        (Key::ArrowUp, -ROW),
+        (Key::PageDown, page),
+        (Key::PageUp, -page),
+        (Key::End, 1e6),
+        (Key::Home, -1e6),
+    ]
+    .into_iter()
+    .map(|(key, by)| ui.input(|i| i.num_presses(key)) as f32 * by)
+    .sum();
+    if by != 0.0 {
+        let at_once = egui::style::ScrollAnimation::none();
+        ui.scroll_with_delta_animation(vec2(0.0, -by), at_once);
+    }
 }
 
 fn collect<C>(ui: &Ui, items: &[Item<C>], all: &mut Vec<(String, String)>) {
@@ -76,8 +112,8 @@ fn collect<C>(ui: &Ui, items: &[Item<C>], all: &mut Vec<(String, String)>) {
 }
 
 fn row_of<C>(ui: &Ui, command: &Command<C>) -> Option<(String, String)> {
-    let keys = command.keys_text(ui.ctx());
-    (!keys.is_empty()).then(|| (command.name.clone(), keys))
+    let keys = || (command.name.clone(), command.keys_text(ui.ctx()));
+    command.has_keys().then(keys)
 }
 
 fn row(ui: &mut Ui, name: &str, keys: &str) {

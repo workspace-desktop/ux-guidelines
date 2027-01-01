@@ -345,6 +345,7 @@ impl<'a, T: PartialEq> OneOf<'a, T> {
                 let item = ui.interact(hit, id.with(n), Self::sense(n, now));
                 let (on, name) = (now == Some(n), &self.all[n].1);
                 item.widget_info(|| WidgetInfo::selected(Role::Tab, can_run, on, name));
+                super::tell_chosen(&item, on);
                 let (shape, round) = (
                     hit.shrink2(vec2(APART / 2.0, 3.0)),
                     style::round(ui.ctx(), 7.0),

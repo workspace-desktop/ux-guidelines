@@ -9,6 +9,7 @@ use crate::menu::{self, Command, Item};
 use crate::parts::{Field, short};
 use crate::style::{self, dim, veil};
 use crate::tip::Tip;
+use egui::accesskit::AriaCurrent;
 use egui::{
     Frame, Id, Panel, Popup, Rect, Role, Sense, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo,
     pos2, vec2,
@@ -228,7 +229,12 @@ fn path<C: Clone>(ui: &mut Ui, place: Rect, parts: &[Command<C>]) -> Option<C> {
         let at = Rect::from_min_size(pos2(x, place.top()), vec2(room - arrow, place.height()));
         x += room;
         let item = ui.interact(at, id.with(n), Sense::click());
-        item.widget_info(|| WidgetInfo::selected(Role::Link, true, is_last, &part.name));
+        item.widget_info(|| WidgetInfo::labeled(Role::Link, true, &part.name));
+        if is_last {
+            ui.ctx().accesskit_node_builder(item.id, |node| {
+                node.set_aria_current(AriaCurrent::Page);
+            });
+        }
         back(ui, &item, at);
         let color = if is_last {
             visuals.text_color()

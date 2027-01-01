@@ -7,7 +7,7 @@ use crate::header::{self, BUTTON};
 use crate::icon::{self, Icon};
 use crate::look::{Look, look};
 use crate::menu::{self, Command, Item};
-use crate::parts::{Button, Field, short};
+use crate::parts::{Button, Field, short, tell_chosen};
 use crate::style::{self, dim, raised, veil};
 use crate::tip::Tip;
 use egui::epaint::ClippedShape;
@@ -66,8 +66,9 @@ struct Tab {
 struct Seen {
     shapes: Arc<[ClippedShape]>,
     place: Rect,
-    /// With other colors, nobody could read it.
+    /// With other colors or in another size, nobody could read it.
     look: Look,
+    scale: f32,
 }
 
 /// The tabs without what is in them.
@@ -81,8 +82,8 @@ pub(crate) struct Strip {
     last_id: u64,
     /// The closed ones, and where they were.
     closed: Vec<(usize, Tab)>,
-    /// A copy, and what it is of.
-    copied: Option<(u64, u64)>,
+    /// The new copies, and what each is of.
+    copied: Vec<(u64, u64)>,
     can_copy: bool,
     /// The one that somebody wants to close although it isn't saved.
     asks: Option<u64>,
@@ -90,6 +91,9 @@ pub(crate) struct Strip {
     /// The first one in the row that isn't pinned, if not all of them have room.
     first: usize,
     seen: HashMap<u64, Seen>,
+    /// How full the picture with all letters is. (The pictures of the tabs need their letters in
+    /// there.)
+    letters: f32,
     is_overview: bool,
     /// The overview has just opened: it needs a picture of the open tab, and the keyboard goes to
     /// its search.
@@ -186,6 +190,8 @@ impl Strip {
             }
             Act::Left => self.move_to(n, n.saturating_sub(1)),
             Act::Right => self.move_to(n, n + 1),
+            // (only the app knows how)
+            Act::Duplicate if !self.can_copy => {}
             Act::Duplicate => {
                 self.last_id += 1;
                 let copy = Tab {
@@ -193,7 +199,7 @@ impl Strip {
                     is_pinned: false,
                     ..tab.clone()
                 };
-                self.copied = Some((copy.id, id));
+                self.copied.push((copy.id, id));
                 self.all.push(copy);
                 self.choose(self.last_id);
             }
@@ -354,6 +360,9 @@ impl Strip {
             node.set_role(Role::TabList);
             node.set_label("Tabs");
         });
+        if !ui.input(|i| i.pointer.primary_down()) {
+            self.pulled = None;
+        }
         let plan = self.plan(place.width());
         let of = |tab: u64| id.with(tab);
         // One stop for the Tab key, and the left and right keys go to the tabs beside it. (K5)
@@ -418,8 +427,6 @@ impl Strip {
                 let _ = item
                     .clone()
                     .on_hover_and_drag_cursor(egui::CursorIcon::Grabbing);
-            } else if pulled == Some(tab.id) {
-                self.pulled = None;
             }
             act = self
                 .tab(ui, &item, shape, &tab, tab.id == open)
@@ -465,6 +472,7 @@ impl Strip {
             (true, true) => format!("{}, pinned, not saved", tab.name),
         };
         item.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, &label));
+        tell_chosen(item, is_open);
         // (its name can always be read: C3)
         let color = visuals.text_color();
         let slot = |x: f32, width: f32| {
@@ -559,41 +567,91 @@ impl Strip {
             return wants_new;
         }
         let mut act = None;
+        let of = |n: usize| Id::unique(("kit-overview", self.all[n].id));
+        let focused = (shown.iter()).position(|n| ui.memory(|m| m.has_focus(of(*n))));
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             // The pictures grow to fill the width. (T7)
             let room = ui.available_width() - 4.0;
             let across = (((room + GAP) / (PICTURE + GAP)) as usize).max(1);
             let width = ((room + GAP) / across as f32 - GAP).min(1.6 * PICTURE);
             ui.spacing_mut().item_spacing = Vec2::splat(GAP);
+            // One stop for the Tab key, and the arrow keys go through them. (K5)
+            let mut to = None;
+            if let Some(now) = focused {
+                let arrows = EventFilter {
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    ..Default::default()
+                };
+                ui.memory_mut(|m| m.set_focus_lock_filter(of(shown[now]), arrows));
+                let pressed = |key| ui.input(|i| i.key_pressed(key) && !i.modifiers.any());
+                let last = shown.len() - 1;
+                to = match () {
+                    _ if pressed(Key::ArrowLeft) => now.checked_sub(1),
+                    _ if pressed(Key::ArrowRight) => Some(now + 1),
+                    _ if pressed(Key::ArrowUp) => now.checked_sub(across),
+                    _ if pressed(Key::ArrowDown) && now / across < last / across => {
+                        Some((now + across).min(last))
+                    }
+                    _ if pressed(Key::Home) => Some(0),
+                    _ if pressed(Key::End) => Some(last),
+                    _ => None,
+                };
+                to = to.filter(|to| *to <= last);
+            }
+            if let Some(to) = to {
+                ui.memory_mut(|m| m.request_focus(of(shown[to])));
+            }
+            let open = shown.iter().position(|n| self.all[*n].id == self.now);
+            let stop = shown[to.or(focused).or(open).unwrap_or(0)];
             for line in shown.chunks(across) {
                 let size = vec2(room, width * 0.62 + BELOW);
                 let (_, rect) = ui.allocate_space(size);
                 for (n, tab) in line.iter().enumerate() {
                     let corner = rect.min + vec2(2.0 + n as f32 * (width + GAP), 2.0);
                     let at = Rect::from_min_size(corner, vec2(width, size.y));
-                    act = self.picture(ui, at, *tab).map(|act| (*tab, act)).or(act);
+                    let is_stop = *tab == stop;
+                    if is_stop && to.is_some() {
+                        ui.scroll_to_rect(at.expand(GAP), None);
+                    }
+                    let did = self.picture(ui, at, *tab, is_stop);
+                    act = did.map(|act| (*tab, act)).or(act);
                 }
             }
         });
         match act {
             Some((n, None)) => self.choose(self.all[n].id),
-            Some((n, Some(act))) => self.run(n, act),
+            Some((n, Some(act))) => {
+                self.run(n, act);
+                // (the keyboard goes on with the one that is in its place now)
+                let next = n.min(self.all.len() - 1);
+                if act == Act::Close && focused.is_some_and(|at| shown[at] == n) {
+                    let next = Id::unique(("kit-overview", self.all[next].id));
+                    ui.memory_mut(|m| m.request_focus(next));
+                }
+            }
             None => {}
         }
         wants_new
     }
 
     /// A tab in the overview. Returns what to do with it, or nothing to open it.
-    fn picture(&self, ui: &mut Ui, rect: Rect, n: usize) -> Option<Option<Act>> {
+    fn picture(&self, ui: &mut Ui, rect: Rect, n: usize, is_stop: bool) -> Option<Option<Act>> {
         let (tab, is_open) = (&self.all[n], self.all[n].id == self.now);
         let id = Id::unique(("kit-overview", tab.id));
-        let item = ui.interact(rect, id, Sense::click());
+        let sense = if is_stop {
+            Sense::click()
+        } else {
+            Sense::CLICK
+        };
+        let item = ui.interact(rect, id, sense);
         let label = if tab.is_pinned {
             format!("{}, pinned", tab.name)
         } else {
             tab.name.clone()
         };
         item.widget_info(|| WidgetInfo::selected(Role::ListItem, true, is_open, &label));
+        tell_chosen(&item, is_open);
         let (painter, visuals) = (ui.painter(), ui.visuals());
         let round = style::round(ui.ctx(), 12.0);
         if is_open {
@@ -607,8 +665,9 @@ impl Strip {
         view.max.y = rect.bottom() - BELOW;
         let inner = style::round(ui.ctx(), 7.0);
         style::window(painter, visuals, view, inner);
-        let now = look(ui.ctx());
-        match self.seen.get(&tab.id).filter(|seen| seen.look == now) {
+        let (now, scale) = (look(ui.ctx()), ui.pixels_per_point());
+        let fits = |seen: &&Seen| seen.look == now && seen.scale == scale;
+        match self.seen.get(&tab.id).filter(fits) {
             Some(seen) => paint_seen(ui, seen, view.shrink(1.0)),
             None => {
                 let icon = tab.icon.unwrap_or(icon::FILE);
@@ -752,6 +811,7 @@ impl<T> Tabs<T> {
 
     /// Open a new tab at the end and go there.
     pub fn open(&mut self, name: impl Into<String>, page: T) {
+        self.fill_copies();
         let strip = &mut self.strip;
         strip.last_id += 1;
         let id = strip.last_id;
@@ -799,28 +859,30 @@ impl<T> Tabs<T> {
     }
 
     /// Only the tabs know how to copy what is in one, and not the row of them.
-    fn fill_copy(&mut self) {
-        if let Some((new, from)) = self.strip.copied.take()
-            && let (Some(copy), Some(page)) = (self.copy, self.pages.get(&from))
-        {
-            let page = copy(page);
-            self.pages.insert(new, page);
+    fn fill_copies(&mut self) {
+        for (new, from) in std::mem::take(&mut self.strip.copied) {
+            if let (Some(copy), Some(page)) = (self.copy, self.pages.get(&from)) {
+                let page = copy(page);
+                self.pages.insert(new, page);
+            }
         }
+    }
+
+    /// What is in this tab. A new copy isn't there yet, and it may be the copy of another one.
+    fn page_of(&self, mut id: u64) -> &T {
+        while let Some((_, from)) = self.strip.copied.iter().find(|(new, _)| *new == id) {
+            id = *from;
+        }
+        self.pages.get(&id).expect("each tab has a page")
     }
 
     /// What is in the open tab.
     pub fn page(&self) -> &T {
-        let id = self.strip.open();
-        // (a new copy may not be there yet)
-        let of = |id: u64| match self.strip.copied {
-            Some((new, from)) if new == id => from,
-            _ => id,
-        };
-        self.pages.get(&of(id)).expect("each tab has a page")
+        self.page_of(self.strip.open())
     }
 
     pub fn page_mut(&mut self) -> &mut T {
-        self.fill_copy();
+        self.fill_copies();
         self.pages
             .get_mut(&self.strip.open())
             .expect("each tab has a page")
@@ -830,7 +892,7 @@ impl<T> Tabs<T> {
     /// pinned ones, so that they are there after a restart. (T8)
     pub fn iter(&self) -> impl Iterator<Item = (&str, bool, &T)> {
         let all = self.strip.all.iter();
-        all.filter_map(|tab| Some((tab.name.as_str(), tab.is_pinned, self.pages.get(&tab.id)?)))
+        all.map(|tab| (tab.name.as_str(), tab.is_pinned, self.page_of(tab.id)))
     }
 
     pub fn len(&self) -> usize {
@@ -881,7 +943,13 @@ impl<T> Tabs<T> {
         new: Option<C>,
         add: impl FnOnce(&mut Ui, &mut T) -> Option<C>,
     ) -> Option<C> {
-        self.fill_copy();
+        self.fill_copies();
+        // When that picture is full, egui starts it again, and the letters get other places there.
+        let letters = ui.fonts(|fonts| fonts.font_atlas_fill_ratio());
+        if letters < self.strip.letters {
+            self.strip.seen.clear();
+        }
+        self.strip.letters = letters;
         let panel = CentralPanel::default().frame(Frame::NONE);
         let shown = panel.show(ui, |ui| {
             if self.strip.is_overview && !self.strip.needs_picture {
@@ -905,11 +973,11 @@ impl<T> Tabs<T> {
                         .map(|all| all.all_entries().skip(from).cloned());
                     all.map_or_else(|| Arc::from([]), Iterator::collect)
                 });
-                let look = look(ui.ctx());
                 let seen = Seen {
                     shapes,
                     place,
-                    look,
+                    look: look(ui.ctx()),
+                    scale: ui.pixels_per_point(),
                 };
                 self.strip.seen.insert(id, seen);
                 self.strip.now = self.strip.open();

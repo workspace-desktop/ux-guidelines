@@ -53,7 +53,10 @@ impl Names {
                 };
                 vec![Command::new(name, name).icon(icon::FILE).into()]
             };
-            let list = List::new("Names", picked).menu(menu);
+            let empty = |ui: &mut Ui| {
+                crate::parts::empty(ui, icon::FILE, "No names", "", None);
+            };
+            let list = List::new("Names", picked).menu(menu).empty(empty);
             let list = match how {
                 How::Rows => list,
                 How::Table => list.columns(&COLUMNS, order),
@@ -467,4 +470,186 @@ fn a_list_is_one_stop_for_the_tab_key() {
     }
     let all: std::collections::HashSet<_> = stops.into_iter().flatten().collect();
     assert_eq!(all.len(), 2, "the names of the columns, and the list");
+}
+
+fn many(from: usize, to: usize) -> Vec<String> {
+    (from..to).map(|n| format!("n{n}")).collect()
+}
+
+#[test]
+fn a_new_name_stays_if_somebody_scrolls_away() {
+    let mut list = Names::new("a", How::Rows);
+    list.names = many(0, 200);
+    list.picked.rename("n0".into(), "n0");
+    list.frame(vec![]);
+    list.frame(vec![Event::Text("new".into())]);
+    assert_eq!(list.did, []);
+    list.picked.jump(egui::Align::Max);
+    for _ in 0..30 {
+        list.frame(vec![]);
+    }
+    assert!(list.window.all("New name").is_empty());
+    assert_eq!(list.did, [Did::Rename("n0".into(), "new".into())]);
+}
+
+#[test]
+fn something_can_come_into_the_list_later() {
+    let mut list = Names::new("a b", How::Rows);
+    list.picked.rename("n150".into(), "n150");
+    for _ in 0..3 {
+        // (the app leaves out what isn't there)
+        list.picked.retain(|_| false);
+        list.frame(vec![]);
+    }
+    // the keys work in the meantime, and Shift has no place to begin at
+    list.names = many(0, 200);
+    for _ in 0..30 {
+        list.frame(vec![]);
+    }
+    assert_eq!(list.chosen(), "n150");
+    assert_eq!(list.window.all("New name").len(), 1);
+
+    let mut list = Names::new("a b c", How::Rows);
+    list.click("b", NONE);
+    list.picked.only("z".into());
+    list.key(Key::ArrowDown, SHIFT);
+    assert_eq!(list.chosen(), "a");
+    // who chooses nothing doesn't want it any more
+    list.picked.only("z".into());
+    list.picked.clear();
+    list.names.push("z".into());
+    list.frame(vec![]);
+    assert_eq!(list.chosen(), "");
+}
+
+#[test]
+fn the_menu_key_is_for_what_is_chosen() {
+    let mut list = Names::new("a b c", How::Rows);
+    list.click("a", NONE);
+    list.key(Key::ArrowDown, CTRL);
+    assert_eq!(list.chosen(), "a");
+    list.key(Key::Menu, NONE);
+    assert_eq!(list.chosen(), "b");
+    assert!(!list.window.all("Of this").is_empty());
+    list.key(Key::Escape, NONE);
+    list.key(Key::Escape, NONE);
+    assert_eq!(list.chosen(), "");
+    list.key(Key::Menu, NONE);
+    assert!(!list.window.all("Of the list").is_empty());
+    list.key(Key::Escape, NONE);
+
+    // the app has chosen some, and the keyboard was nowhere
+    let mut list = Names::new("a b c", How::Rows);
+    list.key(Key::Tab, NONE);
+    list.picked.set(["b".to_owned(), "c".to_owned()]);
+    list.key(Key::Menu, NONE);
+    assert_eq!(list.chosen(), "b c");
+    assert!(!list.window.all("Of this").is_empty());
+}
+
+#[test]
+fn an_empty_list_has_its_menu_and_keeps_the_keyboard() {
+    let mut list = Names::new("a", How::Table);
+    list.names.clear();
+    list.frame(vec![]);
+    assert!(!list.window.all("No names.").is_empty());
+    list.click_at(pos2(400.0, 300.0), PointerButton::Secondary, NONE);
+    assert!(!list.window.all("Of the list").is_empty());
+    list.key(Key::Escape, NONE);
+    for how in [NONE, SHIFT, CTRL] {
+        for key in [Key::ArrowDown, Key::End, Key::A, Key::Enter] {
+            list.key(key, how);
+        }
+    }
+    assert_eq!(list.did, []);
+}
+
+#[test]
+fn the_keyboard_stays_in_the_list_of_another_folder() {
+    let mut window = Window::new();
+    let mut picked = Picked::default();
+    let mut show = |window: &mut Window, name: &str, events| {
+        window.frame(events, |ui| {
+            let picture = Picture::Icon(icon::FILE, egui::Color32::GRAY);
+            List::new(name, &mut picked).show(ui, 3, |n| n, |_| Thing::new(picture, "x"));
+        });
+        window.ctx.memory(|memory| memory.focused())
+    };
+    show(&mut window, "Files in Home", vec![]);
+    let before = show(&mut window, "Files in Home", vec![event(Key::Tab, true)]);
+    let before = before.or_else(|| show(&mut window, "Files in Home", vec![]));
+    assert!(before.is_some());
+    for _ in 0..3 {
+        show(&mut window, "Files in Music", vec![]);
+    }
+    let now = show(&mut window, "Files in Music", vec![]);
+    assert!(now.is_some() && now != before);
+}
+
+#[test]
+fn screen_readers_hear_what_is_chosen() {
+    let mut list = Names::new("a b", How::Rows);
+    list.click("b", NONE);
+    let is_chosen = |name: &str| {
+        let label = format!("{name}, 5 kB, Text");
+        let node = list.window.all(&label)[0];
+        // (it isn't a checkbox)
+        assert_eq!(node.toggled(), None);
+        node.is_selected()
+    };
+    assert_eq!((is_chosen("a"), is_chosen("b")), (Some(false), Some(true)));
+    assert!(list.window.all("Names")[0].is_multiselectable());
+}
+
+#[test]
+fn the_arrow_keys_go_through_the_names_of_the_columns() {
+    let mut list = Names::new("a b", How::Table);
+    list.key(Key::Tab, NONE);
+    for _ in 0..3 {
+        list.key(Key::ArrowRight, NONE);
+    }
+    list.key(Key::ArrowLeft, NONE);
+    list.key(Key::Enter, NONE);
+    assert_eq!(list.order.by, 1);
+}
+
+#[test]
+fn a_column_does_not_push_the_names_away() {
+    let mut list = Names::new("a b", How::Table);
+    let (size, kind) = (list.window.rect("Size"), list.window.rect("Kind"));
+    for column in [size, kind] {
+        list.click_at(column.center(), PointerButton::Primary, NONE);
+        // (a click doesn't bring the keyboard)
+        list.key(Key::Tab, NONE);
+        for _ in 0..80 {
+            list.key(Key::ArrowRight, SHIFT);
+        }
+        for name in ["Name", "Size", "Kind"] {
+            let is_it = |node: &&Node| node.label().is_some_and(|it| it.starts_with(name));
+            let node = list.window.nodes.iter().find(is_it);
+            let at = node.and_then(|node| node.bounds());
+            assert!(at.is_some_and(|at| at.width() > 50.0), "{name}: {at:?}");
+        }
+    }
+}
+
+#[test]
+fn a_list_without_a_place_has_a_ring_for_the_keyboard() {
+    let mut list = Names::new("a b", How::Rows);
+    let has_ring = |list: &Names| {
+        let ring = style::ring(&list.window.ctx.global_style().visuals);
+        list.window.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Rect(it) if it.stroke == ring && it.rect.height() > 300.0)
+        })
+    };
+    assert!(!has_ring(&list));
+    list.key(Key::Tab, NONE);
+    assert!(has_ring(&list));
+    list.key(Key::ArrowDown, NONE);
+    assert!(!has_ring(&list));
+    // another folder after a click
+    list.click("b", NONE);
+    list.picked = Picked::default();
+    list.frame(vec![]);
+    assert!(!has_ring(&list));
 }

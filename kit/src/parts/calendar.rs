@@ -548,6 +548,7 @@ impl<'a> Calendar<'a> {
         item.widget_info(|| {
             WidgetInfo::selected(Role::GridCell, can_run, cell.is_chosen, &cell.label)
         });
+        super::tell_chosen(item, cell.is_chosen);
         let (painter, visuals) = (ui.painter(), ui.visuals());
         let shape = rect.shrink2(vec2(APART * 1.5, APART));
         let round = style::round(ui.ctx(), 9.0);

@@ -184,13 +184,15 @@ fn palette(ui: &mut Ui, id: Id, now: Color32) -> Option<Color32> {
         .map(|n| palette_color(n / COLUMNS, n % COLUMNS))
         .collect();
     let is = |n: usize| ui.memory(|m| m.has_focus(id.with(n)));
-    let focused = (0..all.len()).find(|n| is(*n));
+    let mut focused = (0..all.len()).find(|n| is(*n));
     if let Some(at) = focused {
         let (right, down) = arrows(ui, id.with(at));
         let (x, y) = ((at % COLUMNS) as i32 + right, (at / COLUMNS) as i32 + down);
         if (0..COLUMNS as i32).contains(&x) && (0..ROWS as i32).contains(&y) {
             let to = y as usize * COLUMNS + x as usize;
             ui.memory_mut(|m| m.request_focus(id.with(to)));
+            // (egui takes the keyboard away from what is no stop)
+            focused = Some(to);
         }
     }
     let start = focused

@@ -123,6 +123,10 @@ impl<C> Command<C> {
         keys.unwrap_or_else(|| self.says.clone())
     }
 
+    pub(crate) fn has_keys(&self) -> bool {
+        self.shortcut.is_some()
+    }
+
     /// The name, the keys and what is missing.
     pub(crate) fn about(&self, ctx: &Context) -> String {
         let keys = self.keys_text(ctx);

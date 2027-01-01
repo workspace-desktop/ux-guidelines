@@ -33,6 +33,7 @@ enum Do {
     Open,
     NewFolder,
     Rename,
+    All,
     Trash,
     /// Anything that only says that it would run.
     Say(&'static str),
@@ -80,6 +81,28 @@ struct Page {
     picked: Picked<Id>,
     filter: String,
     unfolded: HashSet<Id>,
+    /// What the list shows now. It is only made again when something in `of` changes.
+    rows: Rows,
+}
+
+/// The rows of a list, each with how deep it is in the tree.
+#[derive(Clone, Default)]
+struct Rows {
+    of: Option<Of>,
+    all: Vec<(Id, usize)>,
+    /// How many there are without the filter, and with it, without those in folders of a tree.
+    count: [usize; 2],
+}
+
+/// What the rows of a list depend on. Filtering and sorting all files in every frame would be slow.
+#[derive(Clone, PartialEq)]
+struct Of {
+    folder: Id,
+    version: u64,
+    order: (usize, bool),
+    filter: String,
+    is_tree: bool,
+    shows_hidden: bool,
 }
 
 /// The app. What a page needs is apart from the tabs, so that it can be used while one is drawn.
@@ -92,6 +115,8 @@ struct Window {
 
 struct Files {
     all: Vec<File>,
+    /// Goes up with each change of a file.
+    version: u64,
     order: Order,
     layout: Layout,
     has_preview: bool,
@@ -163,6 +188,7 @@ impl Page {
             picked: Picked::default(),
             filter: String::new(),
             unfolded: HashSet::new(),
+            rows: Rows::default(),
         }
     }
 
@@ -178,7 +204,7 @@ impl Page {
 
     fn step(&mut self, at: usize) {
         self.at = at;
-        self.picked.clear();
+        self.picked = Picked::default();
         self.filter.clear();
     }
 }
@@ -187,14 +213,16 @@ fn say(id: &'static str, icon: Icon) -> Command<Do> {
     Command::new(Do::Say(id), id).icon(icon)
 }
 
+/// (A list needs the arrow keys with Ctrl for itself.)
 fn jumps() -> [Command<Do>; 2] {
+    let with = Modifiers::ALT | Modifiers::SHIFT;
     [
         Command::new(Do::Top, "To the top")
             .icon(icon::TO_TOP)
-            .keys(Modifiers::COMMAND, Key::ArrowUp),
+            .keys(with, Key::ArrowUp),
         Command::new(Do::Bottom, "To the bottom")
             .icon(icon::TO_BOTTOM)
-            .keys(Modifiers::COMMAND, Key::ArrowDown),
+            .keys(with, Key::ArrowDown),
     ]
 }
 
@@ -202,6 +230,12 @@ fn new_folder() -> Command<Do> {
     Command::new(Do::NewFolder, "New folder")
         .icon(icon::NEW_FOLDER)
         .keys(Modifiers::COMMAND | Modifiers::SHIFT, Key::N)
+}
+
+fn select_all() -> Command<Do> {
+    Command::new(Do::All, "Select all")
+        .icon(Icon(regular::SELECTION_ALL))
+        .keys(Modifiers::COMMAND, Key::A)
 }
 
 fn new_tab() -> Command<Do> {
@@ -306,6 +340,33 @@ impl Files {
         }
     }
 
+    /// Make the rows of this page again if something has changed.
+    fn fill(&self, page: &mut Page) {
+        let of = Of {
+            folder: page.folder(),
+            version: self.version,
+            order: (self.order.by, self.order.is_down),
+            filter: page.filter.clone(),
+            is_tree: self.layout == Layout::Tree,
+            shows_hidden: self.shows_hidden,
+        };
+        if page.rows.of.as_ref() == Some(&of) {
+            return;
+        }
+        let here = self.inside(of.folder, &of.filter);
+        let count = [self.inside(of.folder, "").len(), here.len()];
+        let mut all = Vec::new();
+        match of.is_tree {
+            true => self.tree(of.folder, page, 0, &mut all),
+            false => all.extend(here.into_iter().map(|id| (id, 0))),
+        }
+        // Nothing happens to a file that nobody can see.
+        let shown: HashSet<Id> = all.iter().map(|(id, _)| *id).collect();
+        page.picked.retain(|id| shown.contains(id));
+        let of = Some(of);
+        page.rows = Rows { of, all, count };
+    }
+
     fn preview(&self) -> Command<Do> {
         Command::new(Do::Preview, "Preview")
             .icon(icon::VIEW)
@@ -333,6 +394,7 @@ impl Files {
                 new_folder().into(),
                 Item::Line,
                 paste.into(),
+                select_all().into(),
                 Item::Line,
                 say("Open terminal here", icon::TERMINAL).into(),
                 say("Properties", icon::PROPERTIES).into(),
@@ -366,33 +428,23 @@ impl Files {
 
     /// The open folder. What happens in it changes the page, so that is taken out of its tab.
     fn list(&mut self, ui: &mut Ui, page: &mut Page) -> Option<Do> {
+        self.fill(page);
         let folder = page.folder();
-        let mut rows = Vec::new();
-        match self.layout {
-            Layout::Tree => self.tree(folder, page, 0, &mut rows),
-            _ => rows.extend(
-                self.inside(folder, &page.filter)
-                    .into_iter()
-                    .map(|id| (id, 0)),
-            ),
-        }
-        // Nothing happens to a file that nobody can see.
-        let shown: HashSet<Id> = rows.iter().map(|(id, _)| *id).collect();
-        page.picked.retain(|id| shown.contains(id));
-        if rows.is_empty() {
-            let (title, words) = match page.filter.is_empty() {
-                true => (
+        let has_filter = !page.filter.is_empty();
+        let nothing = |ui: &mut Ui| {
+            let (title, words) = match has_filter {
+                false => (
                     "This folder is empty",
                     "Copy something here, or make a new folder.",
                 ),
-                false => (
+                true => (
                     "Nothing fits the filter",
                     "The filter is in the bottom bar.",
                 ),
             };
             empty(ui, icon::FOLDER, title, words, None);
-            return None;
-        }
+        };
+        let (rows, unfolded) = (&page.rows.all, &page.unfolded);
         let pictures: [Picture; 2] = {
             let of = |is_folder| self.all.iter().find(|file| file.is_folder == is_folder);
             [true, false].map(|is| {
@@ -415,13 +467,15 @@ impl Files {
                 _ => thing.cells([file.size(), file.kind().0.into(), file.changed()]),
             };
             match file.is_folder {
-                true => thing.folds(page.unfolded.contains(&id)),
+                true => thing.folds(unfolded.contains(&id)),
                 false => thing,
             }
         };
         let name = format!("Files in {}", self.all[folder].name);
         let mut order = self.order.clone();
-        let list = List::new(&name, &mut page.picked).menu(|on, picked| self.menu(on, picked));
+        let list = List::new(&name, &mut page.picked)
+            .menu(|on, picked| self.menu(on, picked))
+            .empty(nothing);
         let list = match self.layout {
             Layout::Tiles => list.tiles(),
             Layout::Table => list.columns(&COLUMNS, &mut order),
@@ -438,10 +492,12 @@ impl Files {
                 if !page.unfolded.remove(&id) {
                     page.unfolded.insert(id);
                 }
+                page.rows.of = None;
                 None
             }
             Did::Rename(id, name) => {
                 self.all[id].name = name;
+                self.version += 1;
                 None
             }
             Did::Menu(what) => Some(what),
@@ -455,13 +511,13 @@ impl Files {
         if !self.has_preview || ui.available_width() < 420.0 {
             return self.list(ui, page);
         }
-        let (mut part, picked) = (self.preview, page.picked.clone());
-        let all = self.all.clone();
+        let (mut part, chosen) = (self.preview, page.picked.len());
+        let file = page.picked.one().map(|id| self.all[*id].clone());
         let split = Split::new("Size of the preview", &mut part);
         let what = split.show(
             ui,
             |ui| self.list(ui, page),
-            |ui| match picked.one().map(|id| &all[*id]) {
+            |ui| match file {
                 Some(file) => {
                     ui.add_space(12.0);
                     let (_, slot) = ui.allocate_space(vec2(ui.available_width(), 130.0));
@@ -474,7 +530,7 @@ impl Files {
                     });
                 }
                 None => {
-                    let title = match picked.len() {
+                    let title = match chosen {
                         0 => "Nothing is chosen".to_owned(),
                         count => format!("{count} files are chosen"),
                     };
@@ -551,6 +607,7 @@ impl Window {
                     for_files(say("Cut", icon::CUT)).keys(ctrl, Key::X).into(),
                     for_files(say("Copy", icon::COPY)).keys(ctrl, Key::C).into(),
                     say("Paste", icon::PASTE).keys(ctrl, Key::V).into(),
+                    select_all().into(),
                     for_files(say("Copy path", icon::PATH)).into(),
                     for_one(self.files.rename()).into(),
                 ],
@@ -639,6 +696,7 @@ impl Window {
                 let id = self.files.all.len();
                 page.filter.clear();
                 page.picked.rename(id, "New folder");
+                self.files.version += 1;
                 self.files.all.push(File {
                     name: "New folder".into(),
                     parent: here,
@@ -653,10 +711,15 @@ impl Window {
                     page.picked.rename(id, &self.files.all[id].name);
                 }
             }
+            Do::All => {
+                let all = page.rows.all.iter().map(|(id, _)| *id);
+                page.picked.set(all);
+            }
             Do::Trash => {
                 for id in page.picked.iter() {
                     self.files.all[*id].is_gone = true;
                 }
+                self.files.version += 1;
             }
             Do::Say(what) => self.files.said = format!("This would run: {what}"),
             Do::Look(layout) => self.files.layout = layout,
@@ -707,16 +770,13 @@ impl Window {
     }
 
     /// For the bottom bar. (B2, L4)
-    fn info(&self) -> String {
-        let folder = self.tabs.page().folder();
-        let (filter, chosen) = (
-            self.tabs.page().filter.clone(),
-            self.tabs.page().picked.len(),
-        );
-        let all = self.files.inside(folder, "").len();
-        let mut info = match filter.is_empty() {
+    fn info(&mut self) -> String {
+        let page = self.tabs.page_mut();
+        self.files.fill(page);
+        let (chosen, [all, here]) = (page.picked.len(), page.rows.count);
+        let mut info = match page.filter.is_empty() {
             true => format!("{all} items"),
-            false => format!("{} of {all}", self.files.inside(folder, &filter).len()),
+            false => format!("{here} of {all}"),
         };
         if chosen > 0 {
             info = format!("{info}, {chosen} chosen");
@@ -727,6 +787,7 @@ impl Window {
         }
     }
 
+    /// (With more files, an app searches on a thread of its own.)
     fn found(&self, ui: &Ui) -> Vec<Found<'static, Do>> {
         let text = self.search.text().to_lowercase();
         if text.is_empty() {
@@ -734,7 +795,9 @@ impl Window {
         }
         let fits = |id: &Id| {
             let file = &self.files.all[*id];
-            *id != HOME && !file.is_gone && file.name.to_lowercase().contains(&text)
+            let is_shown = self.files.shows_hidden || !file.name.starts_with('.');
+            let is_there = *id != HOME && !file.is_gone && is_shown;
+            is_there && file.name.to_lowercase().contains(&text)
         };
         let mut all: Vec<Id> = (0..self.files.all.len()).filter(fits).collect();
         all.sort_by_key(|id| !self.files.all[*id].is_folder);
@@ -869,6 +932,7 @@ fn main() -> eframe::Result {
     };
     let files = Files {
         all: files(),
+        version: 0,
         order: Order::default(),
         layout: Layout::Table,
         has_preview: false,

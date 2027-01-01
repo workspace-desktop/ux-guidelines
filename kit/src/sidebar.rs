@@ -4,11 +4,11 @@ use crate::frame::Side;
 use crate::header;
 use crate::look::look;
 use crate::menu::{self, Command, Item};
-use crate::parts::{LINE, Moved, handle, short};
+use crate::parts::{LINE, Moved, handle, short, tell_chosen};
 use crate::style::{self, dim, off, raised, veil};
 use crate::tip::Tip;
 use egui::{
-    Area, EventFilter, Frame, Galley, Id, Key, Modifiers, Order, Panel, Popup, Rect, Role,
+    Area, Context, EventFilter, Frame, Galley, Id, Key, Modifiers, Order, Panel, Popup, Rect, Role,
     ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
@@ -35,6 +35,10 @@ pub struct Sidebar {
     is_narrow: bool,
     /// It has just opened, and the keyboard goes there.
     is_new: bool,
+    /// What had the keyboard before that.
+    before: Option<Id>,
+    /// The keyboard was in it when it was drawn last.
+    has_focus: bool,
 }
 
 impl Default for Sidebar {
@@ -45,16 +49,20 @@ impl Default for Sidebar {
             is_over: false,
             is_narrow: false,
             is_new: false,
+            before: None,
+            has_focus: false,
         }
     }
 }
 
-/// The button in the header bar, which gets the keyboard back. (K7)
-fn button_id() -> Id {
-    header::button_id(("start", 0usize))
-}
-
 impl Sidebar {
+    /// When it closes, the keyboard goes back to where it was, or else to the button. (K7)
+    fn give_back(&mut self, ctx: &Context) {
+        let button = header::button_id(("start", 0usize));
+        let before = self.before.take().unwrap_or(button);
+        ctx.memory_mut(|memory| memory.request_focus(before));
+    }
+
     /// For the command of its button, which also is in the main menu. (M1)
     pub fn toggle(&mut self) {
         if self.is_narrow {
@@ -90,12 +98,16 @@ impl Sidebar {
         self.width = self.width.clamp(LEAST, MOST);
         let room = ui.available_rect_before_wrap();
         self.is_narrow = room.width() - self.width < PAGE;
+        // (also if its button or its keys have closed it)
+        if std::mem::take(&mut self.has_focus) && !self.is_shown() {
+            self.give_back(ui.ctx());
+        }
         // It is on the side across from the window buttons. (T11, H18)
         let is_left = look(ui.ctx()).side == Side::Right;
         if self.is_narrow {
             return self.over(ui, room, is_left, name, places, &menu);
         }
-        self.is_over = false;
+        (self.is_over, self.before) = (false, None);
         if !self.is_open {
             return None;
         }
@@ -120,7 +132,8 @@ impl Sidebar {
                 rect.min.x += LINE;
                 line.max.x = rect.min.x;
             }
-            let chosen = list(ui, rect, name, places, &menu, false).0;
+            let (chosen, has_focus) = list(ui, rect, name, places, &menu, false);
+            self.has_focus = has_focus;
             let id = Id::unique("kit-sidebar-line");
             (chosen, handle(ui, id, line, false, "Width of the sidebar"))
         });
@@ -160,6 +173,9 @@ impl Sidebar {
         };
         let rect = Rect::from_min_size(pos2(left, room.top()), vec2(width, room.height()));
         let is_new = self.is_new;
+        if is_new && self.before.is_none() {
+            self.before = ctx.memory(|memory| memory.focused());
+        }
         let area = Area::new(id)
             .order(Order::Middle)
             .fixed_pos(rect.min)
@@ -170,7 +186,7 @@ impl Sidebar {
             let (painter, visuals) = (ui.painter(), ui.visuals());
             painter.add(style::float(painter, visuals, rect, 0.0));
             // (nothing below it gets the pointer)
-            ui.allocate_rect(rect, Sense::click_and_drag());
+            ui.allocate_rect(rect, Sense::CLICK | Sense::DRAG);
             list(ui, rect, name, places, menu, is_new)
         });
         let (chosen, has_focus) = shown.inner;
@@ -179,6 +195,7 @@ impl Sidebar {
         if !self.is_over {
             return None;
         }
+        self.has_focus = has_focus;
         if Popup::is_any_open(&ctx) {
             return chosen;
         }
@@ -187,9 +204,9 @@ impl Sidebar {
         let is_outside = pressed.flatten().as_ref().is_some_and(is_outside);
         let is_escape = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         if chosen.is_some() || is_outside || is_escape {
-            self.is_over = false;
+            (self.is_over, self.has_focus) = (false, false);
             if has_focus || is_escape {
-                ctx.memory_mut(|memory| memory.request_focus(button_id()));
+                self.give_back(&ctx);
             }
         }
         chosen
@@ -356,6 +373,7 @@ fn row<C: Clone>(
         };
         WidgetInfo::selected(Role::ListItem, can_run, is_open, label)
     });
+    tell_chosen(&item, is_open);
     if shows {
         ui.scroll_to_rect(rect, None);
     }

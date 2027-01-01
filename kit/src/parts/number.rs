@@ -81,7 +81,11 @@ impl<'a> Number<'a> {
             step: if self.step > 0.0 { self.step } else { 1.0 },
         };
         let can_run = self.missing.is_none();
-        let before = *self.value;
+        // (a number that an app has saved can be anything)
+        let before = match self.value.is_finite() {
+            true => *self.value,
+            false => grid.from,
+        };
         let shown = write(before, grid.step, self.unit);
         let typed = id.with("typed");
         // (only while somebody writes)
