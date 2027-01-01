@@ -752,7 +752,10 @@ where
                             did = Some(Did::Fold(key(now)));
                             continue;
                         }
-                        Some(_) if is_right => down(1),
+                        // (an open folder can be empty, and then the next one isn't in it)
+                        Some(_) if is_right && now < last && thing(now + 1).level > this.level => {
+                            now + 1
+                        }
                         _ if is_right => continue,
                         // to what it is in
                         _ => match (0..now).rev().find(|n| thing(*n).level < this.level) {

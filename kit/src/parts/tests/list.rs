@@ -351,6 +351,14 @@ fn a_tree_opens_and_closes_with_the_arrow_keys() {
     list.click_at(at, PointerButton::Primary, NONE);
     assert_eq!(list.did.pop(), Some(Did::Fold("a+".into())));
     assert_eq!(list.chosen(), ".c");
+
+    // one that is open and empty has nothing to go into, also as the last one
+    let mut list = Names::new("a- b-", How::Tree);
+    for name in ["a-", "b-"] {
+        list.click(name, NONE);
+        list.key(Key::ArrowRight, NONE);
+        assert_eq!((list.chosen().as_str(), list.did.len()), (name, 0));
+    }
 }
 
 #[test]

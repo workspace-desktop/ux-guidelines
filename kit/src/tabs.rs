@@ -1034,9 +1034,12 @@ impl<T> Tabs<T> {
         self.strip.all[at].name = name.into();
     }
 
-    /// The names of all tabs, for after something got a new name that several of them may show.
+    /// The names of all tabs, also of those that can come back, for after something got a new name
+    /// that several of them may show.
     pub fn set_names(&mut self, name: impl Fn(&T) -> String) {
-        for tab in &mut self.strip.all {
+        self.fill_copies();
+        let closed = self.strip.closed.iter_mut().map(|(_, tab)| tab);
+        for tab in self.strip.all.iter_mut().chain(closed) {
             if let Some(page) = self.pages.get(&tab.id) {
                 tab.name = name(page);
             }

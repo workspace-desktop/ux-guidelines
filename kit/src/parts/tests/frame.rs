@@ -664,6 +664,16 @@ fn a_copy_of_a_copy_has_its_page_at_once() {
     app.settle();
     assert_eq!(app.names(), "a b b b c");
 
+    // new names are for all of them, also for one that comes back
+    let mut tabs = Tabs::new("old", 1).copies(|page| *page);
+    tabs.open("old", 2);
+    tabs.run(Act::Close);
+    tabs.run(Act::Duplicate);
+    tabs.set_names(|page| format!("new {page}"));
+    tabs.run(Act::Reopen);
+    let names: Vec<_> = tabs.iter().map(|(name, ..)| name.to_owned()).collect();
+    assert_eq!(names, ["new 1", "new 2", "new 1"]);
+
     // without a way to copy a page, nothing happens
     let mut tabs = Tabs::new("a", 1);
     tabs.run(Act::Duplicate);
