@@ -162,7 +162,7 @@ pub(crate) fn handle(ui: &Ui, id: Id, rect: Rect, is_below: bool, name: &str) ->
     let round = style::round(ui.ctx(), 2.0);
     let color = style::mark(visuals, if is_used { 0.75 } else { 0.5 });
     painter.rect_filled(grip, round, color);
-    if item.has_focus() {
+    if style::has_ring(&item) {
         let ring = style::ring(visuals);
         let round = style::round(ui.ctx(), 5.0);
         painter.rect_stroke(grip.expand(4.0), round, ring, StrokeKind::Inside);

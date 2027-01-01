@@ -59,7 +59,7 @@ use std::sync::Arc;
 
 /// The ring around what has the keyboard, for what has the background of the window. (K6)
 fn focus_ring(ui: &Ui, item: &Response, rect: Rect, round: CornerRadius) {
-    if item.has_focus() {
+    if style::has_ring(item) {
         let ring = style::ring(ui.visuals());
         ui.painter()
             .rect_stroke(rect, round, ring, StrokeKind::Inside);

@@ -485,7 +485,7 @@ impl Strip {
             let part = if item.hovered() { 0.14 } else { 0.05 };
             painter.add(raised(painter, visuals, shape, round, part));
         }
-        if item.has_focus() {
+        if style::has_ring(item) {
             painter.rect_stroke(shape, round, style::ring(visuals), StrokeKind::Inside);
         }
         let label = match (tab.is_pinned, tab.is_changed) {
@@ -891,7 +891,7 @@ impl Strip {
         let words = short(ui, &tab.name, hit.left() - 4.0 - left);
         let at = Align2::LEFT_CENTER.anchor_size(pos2(left, row.center().y), words.size());
         painter.galley(at.min, words, visuals.text_color());
-        if item.has_focus() {
+        if style::has_ring(&item) {
             let round = style::round(ui.ctx(), 14.0);
             let ring = style::ring(visuals);
             painter.rect_stroke(rect.expand(2.0), round, ring, StrokeKind::Inside);

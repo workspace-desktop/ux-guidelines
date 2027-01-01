@@ -501,6 +501,63 @@ pub(crate) fn float(
     ])
 }
 
+/// Whether people see that the keyboard is at `item`. Someone who clicks knows where they are, so the
+/// ring only comes with the keys that move it or use what has it. (K6)
+pub fn has_ring(item: &egui::Response) -> bool {
+    item.has_focus() && item.ctx.data(|d| d.get_temp(keys_id())).unwrap_or(true)
+}
+
+fn keys_id() -> Id {
+    Id::unique("kit-uses-keys")
+}
+
+/// Finds out whether the keyboard or the pointer was used last.
+struct Keys;
+
+impl egui::Plugin for Keys {
+    fn debug_name(&self) -> &'static str {
+        "keys"
+    }
+
+    fn on_begin_pass(&mut self, ui: &mut egui::Ui) {
+        use egui::{Event, Key};
+        let moves = |key: &Key| {
+            use Key::*;
+            matches!(
+                key,
+                Tab | ArrowUp
+                    | ArrowDown
+                    | ArrowLeft
+                    | ArrowRight
+                    | Home
+                    | End
+                    | PageUp
+                    | PageDown
+                    | Enter
+                    | Space
+                    | Escape
+                    | F2
+                    | F6
+                    | F10
+            )
+        };
+        let uses_keys = |event: &Event| match event {
+            Event::Key {
+                key, pressed: true, ..
+            } if moves(key) => Some(true),
+            // (a screen reader moves it, too)
+            Event::AccessKitActionRequest(_) => Some(true),
+            Event::PointerButton { pressed: true, .. } | Event::Touch { .. } => Some(false),
+            _ => None,
+        };
+        let last = ui.input(|i| i.events.iter().rev().find_map(uses_keys));
+        ui.ctx().data_mut(|d| {
+            let now = d.get_temp_mut_or(keys_id(), false);
+            *now = last.unwrap_or(*now);
+        });
+    }
+}
+
 /// A little of the text color, for lines and surfaces on any background.
 pub(crate) fn veil(visuals: &Visuals, part: f32) -> Color32 {
     visuals.text_color().gamma_multiply(part)
@@ -537,6 +594,7 @@ pub(crate) fn window_shape(
 
 pub(crate) fn install(ctx: &Context) {
     crate::icon::install(ctx);
+    ctx.add_plugin(Keys);
     const STEPS: usize = 64;
     let step = |n: usize| Color32::from_white_alpha((255.0 - 170.0 * n as f32 / 63.0) as u8);
     let light = ColorImage::new([1, STEPS], (0..STEPS).map(step).collect());

@@ -400,7 +400,7 @@ pub(crate) fn bar<C: Clone>(ui: &mut Ui, groups: &[Group<C>]) -> Option<C> {
             let part = if is_open(&at) { 0.2 } else { 0.13 };
             painter.add(raised(painter, visuals, shape, radius, part));
         }
-        if at.has_focus() {
+        if style::has_ring(&at) {
             painter.rect_stroke(shape, radius, ring(visuals), StrokeKind::Inside);
         }
         let (middle, color) = (shape.center(), visuals.text_color());
@@ -673,7 +673,7 @@ impl Row {
             };
             painter.add(raised(&painter, &visuals, shape, radius, part));
         }
-        if item.has_focus() {
+        if style::has_ring(&item) {
             painter.rect_stroke(shape, radius, ring(&visuals), StrokeKind::Inside);
             if item.gained_focus() {
                 item.scroll_to_me(None);

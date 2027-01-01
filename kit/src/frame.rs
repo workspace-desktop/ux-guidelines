@@ -238,7 +238,7 @@ pub(crate) fn knob(ui: &Ui, item: &Response, hit: Rect, icon: Icon, size: f32) {
     let (shape, radius) = round(12.0);
     style::knob(painter, visuals, shape, radius, part);
     icon.paint(painter, hit, size, visuals.text_color());
-    if item.has_focus() {
+    if style::has_ring(item) {
         let (shape, radius) = round(15.0);
         painter.rect_stroke(shape, radius, ring(visuals), StrokeKind::Inside);
     }

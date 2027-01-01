@@ -7,6 +7,7 @@ use crate::frame::{self, CONTROL, Side};
 use crate::icon::{self, Icon};
 use crate::look::{MenuPlace, look};
 use crate::menu::{self, Command, Item};
+use crate::middle;
 use crate::parts::tell_chosen;
 use crate::search::Search;
 use crate::style::{self, dim, off, raised, ring};
@@ -665,7 +666,7 @@ impl<'a, C: Clone + PartialEq> Header<'a, C> {
             } else if can_run && item.hovered() {
                 painter.add(raised(painter, &visuals, shape, round, 0.12));
             }
-            if item.has_focus() {
+            if style::has_ring(&item) {
                 painter.rect_stroke(shape, round, ring(&visuals), StrokeKind::Inside);
             }
             paint(shape, page, shape.width());
@@ -714,22 +715,20 @@ impl<'a, C: Clone + PartialEq> Header<'a, C> {
     }
 }
 
-/// The number of tabs, in the shape of one. (T7)
+/// The number of tabs, in the shape of one. Nobody needs the exact number of many, so it ends with
+/// "9+" and always looks the same size. (T7)
 fn count(ui: &Ui, rect: Rect, count: usize) {
     let (painter, visuals) = (ui.painter(), ui.visuals());
-    let shape = Rect::from_center_size(rect.center(), vec2(22.0, 19.0));
+    // (as many pixels above the number as below it)
+    let corner = (rect.center() - vec2(13.0, 10.5)).round();
+    let shape = Rect::from_min_size(corner, vec2(26.0, 21.0));
     let edge = egui::Stroke::new(1.5, visuals.text_color());
     painter.rect_stroke(shape, style::round(ui.ctx(), 5.0), edge, StrokeKind::Inside);
-    let (text, size) = match count {
-        0..=9 => (count.to_string(), 12.0),
-        10..=99 => (count.to_string(), 11.0),
-        _ => ("∞".to_owned(), 12.0),
+    let words = match count {
+        0..=9 => count.to_string(),
+        _ => "9+".to_owned(),
     };
-    let font = egui::FontId::proportional(size);
-    // (by what can be seen of it: a "1" has more free space at its left)
-    let text = painter.layout_no_wrap(text, font, visuals.text_color());
-    let corner = shape.center() - text.mesh_bounds.center().to_vec2();
-    painter.galley(corner, text, visuals.text_color());
+    middle::number(painter, shape, &words, 12.5, visuals.text_color());
 }
 
 /// A button for something that is on now has a surface. (C1)
@@ -766,7 +765,7 @@ pub(crate) fn button(
         painter.add(raised(painter, visuals, rect, radius, part));
         painter.rect_stroke(rect, radius, style::rim(visuals), StrokeKind::Inside);
     }
-    if item.has_focus() {
+    if style::has_ring(&item) {
         painter.rect_stroke(rect, radius, ring(visuals), StrokeKind::Inside);
     }
     let color = match can_run {

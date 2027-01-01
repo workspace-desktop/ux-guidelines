@@ -347,7 +347,7 @@ fn row<C: Clone>(
         };
         painter.add(raised(painter, visuals, shape, round, part));
     }
-    if item.has_focus() {
+    if style::has_ring(&item) {
         painter.rect_stroke(shape, round, style::ring(visuals), StrokeKind::Inside);
     }
     let color = if can_run {
