@@ -238,6 +238,8 @@ H20 has a dialog for it. Silas would like an edit mode as in the bars of Workspa
 Silas also wants to change the header bar, which H20 and H7 don't allow yet, and to remove buttons that are always there. The try works like this:
 
 - People can add, move and remove buttons in the header bar, the second row and the bottom bar.
+- There is a small dot in every gap, also at both ends of a bar. It grows into a plus sign near the pointer, and something new goes right there.
+- A space can go there too. It stretches with the window, and what is between two spaces is in the middle of the window.
 - Back, up, the search, the filter, the number of items and the like keep their place. People can only remove them, and they come back to the same place.
 - The main menu and the window buttons always stay, so nobody can lock themselves out.
 - The bottom bar can be hidden. Ctrl+F still shows it for as long as somebody filters.
