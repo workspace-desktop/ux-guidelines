@@ -215,6 +215,8 @@ Blur alone doesn't make text easy to read. With the colors of the kit, this much
 
 Since then, Silas had another idea and likes how it looks: the header bar and the bottom bar are solid, the sidebar is like one pane of glass, and the page is like two, so less can be seen through it and it is more blurred. The branch `try/see-through` has it with a pretend desktop behind the window. In a window of 1900 x 1000 on a fast graphics card, both blurs together took 0.3 ms for each frame. That says nothing about slow computers yet. C11 still keeps the page solid until this is decided.
 
+The branch `try/see-through` also has what Silas wants for the tabs: they are of the same glass as the window buttons. In the overview, the background is solid and only the pages are glass. Three of them are in a row in a window of the usual size, and it opens where the open tab is instead of scrolling there. T7 gets that once it moves into the kit.
+
 ## 23. Which font do apps use?
 
 For now, it is Adwaita Sans. Silas likes it better than the font that comes with egui, Ubuntu Light, which is thin and makes small text harder to read. Silas wants to look at more fonts later. The list "Font" on the page `cargo run --example parts` tries the well-known fonts that the computer has.
