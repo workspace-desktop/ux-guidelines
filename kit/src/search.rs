@@ -38,6 +38,8 @@ pub struct Search {
     has_moved: bool,
     /// When the first results for this text were there.
     since: Option<f64>,
+    /// When the marked one was gone, and another one took its place.
+    was_gone: Option<f64>,
     /// What the keys in the field do in the results.
     down: isize,
     runs: bool,
@@ -135,7 +137,7 @@ impl Search {
             .id(field_id());
         if field.at(ui, shape, shape.with_min_y(place.top())).changed() {
             (self.at, self.known) = (0, None);
-            (self.has_moved, self.since) = (false, None);
+            (self.has_moved, self.since, self.was_gone) = (false, None, None);
         }
         let id = header::button_id("close search");
         let item = ui.interact(close, id, Sense::click());
@@ -210,11 +212,18 @@ impl Search {
             };
             let nearest = (0..all.len()).filter(is_it);
             let nearest = nearest.min_by_key(|n| n.abs_diff(self.at));
-            self.at = nearest.unwrap_or(self.at);
+            if nearest.is_none() {
+                self.was_gone = Some(now);
+            } else if by != 0 {
+                self.was_gone = None;
+            }
+            self.at = nearest.unwrap_or(0);
         }
         self.at = (self.at as isize + by).clamp(0, all.len() as isize - 1) as usize;
         self.known = Some(parts(all[self.at]));
-        if runs {
+        // (nobody can have meant one that has only just got the mark)
+        let is_seen = self.was_gone.is_none_or(|gone| now - gone >= SEEN);
+        if runs && is_seen {
             return Some(all[self.at].id.clone());
         }
         let mut chosen = None;

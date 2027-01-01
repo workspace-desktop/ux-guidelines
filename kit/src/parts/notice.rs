@@ -280,6 +280,8 @@ impl<C: Clone> Notices<C> {
         let (mut chosen, mut closed, mut is_any_used) = (None, None, false);
         for notice in &mut self.all {
             let Some(place) = notice.place else {
+                // (its time begins again when people can see it)
+                notice.until = None;
                 continue;
             };
             let moves = place.moves(now) && !is_calm;

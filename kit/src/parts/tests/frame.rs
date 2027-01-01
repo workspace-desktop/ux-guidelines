@@ -906,6 +906,37 @@ fn what_people_have_seen_is_what_enter_opens() {
 }
 
 #[test]
+fn enter_never_opens_what_took_the_place_of_the_marked_one() {
+    let mut app = All::new(900.0, &["a"]);
+    app.more = vec!["Uranus", "Mercury"];
+    app.ctrl(Key::K);
+    app.frame(vec![Event::Text("r".into())]);
+    app.key(Key::ArrowDown);
+    app.did.clear();
+    app.more = vec!["Uranus", "Neptune r"];
+    app.frame(vec![event(Key::Enter, true)]);
+    app.frame(vec![event(Key::Enter, false)]);
+    assert_eq!(app.did, []);
+    // once people have seen what is marked now, it works again
+    app.window.time += 1.0;
+    app.key(Key::Enter);
+    assert_eq!(app.did, [Do::Go("Uranus")]);
+}
+
+#[test]
+fn closed_copies_do_not_stay_forever() {
+    let mut app = All::new(900.0, &["a"]);
+    for _ in 0..50 {
+        app.tabs.run(Act::Duplicate);
+        app.frame(vec![]);
+        app.tabs.run(Act::Close);
+        app.frame(vec![]);
+    }
+    // (the open one, and 20 that can come back)
+    assert_eq!(app.tabs.count_pages(), 21);
+}
+
+#[test]
 fn a_page_becomes_its_picture_and_grows_again() {
     let mut app = All::new(900.0, &["a", "b"]);
     let widest = |app: &All| {

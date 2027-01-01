@@ -1019,11 +1019,6 @@ impl<T> Tabs<T> {
         });
         self.pages.insert(id, page);
         strip.choose(id);
-        // What can't be opened again is gone for good.
-        let old = strip.closed.len().saturating_sub(CLOSED);
-        for (_, tab) in strip.closed.drain(..old) {
-            self.pages.remove(&tab.id);
-        }
     }
 
     /// The name of the open tab.
@@ -1061,6 +1056,16 @@ impl<T> Tabs<T> {
                 self.pages.insert(new, page);
             }
         }
+        // What can't be opened again is gone for good.
+        let old = self.strip.closed.len().saturating_sub(CLOSED);
+        for (_, tab) in self.strip.closed.drain(..old) {
+            self.pages.remove(&tab.id);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn count_pages(&self) -> usize {
+        self.pages.len()
     }
 
     /// What is in this tab. A new copy isn't there yet, and it may be the copy of another one.

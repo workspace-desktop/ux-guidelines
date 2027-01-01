@@ -433,6 +433,34 @@ fn a_fourth_notice_waits_if_the_others_still_matter() {
 }
 
 #[test]
+fn a_notice_without_room_keeps_its_time() {
+    let mut window = Window::new();
+    let mut notices = Notices::<()>::default();
+    for n in 0..3 {
+        notices.offer(Kind::Plain, format!("{n} files are gone"), (), "Undo");
+    }
+    let mut add = |ui: &mut Ui| {
+        notices.show(ui);
+    };
+    let count = |window: &Window| window.all("Undo").len();
+    window.frame(vec![], &mut add);
+    window.frame(vec![], &mut add);
+    assert_eq!(count(&window), 3);
+    let size = std::mem::replace(&mut window.size, vec2(800.0, 80.0));
+    window.frame(vec![], &mut add);
+    window.frame(vec![], &mut add);
+    let small = count(&window);
+    assert!(small < 3, "{small}");
+    window.time += 15.0;
+    window.frame(vec![], &mut add);
+    window.size = size;
+    for _ in 0..3 {
+        window.frame(vec![], &mut add);
+    }
+    assert_eq!(count(&window), 3 - small);
+}
+
+#[test]
 fn a_notice_without_a_button_makes_room_and_is_there_once() {
     let mut notices = Notices::<()>::default();
     notices.tell(Kind::Good, "Saved");
