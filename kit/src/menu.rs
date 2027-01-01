@@ -99,7 +99,7 @@ impl<C> Command<C> {
         self.missing.is_none()
     }
 
-    fn keys_text(&self, ctx: &Context) -> String {
+    pub(crate) fn keys_text(&self, ctx: &Context) -> String {
         let keys = self.shortcut.map(|keys| ctx.format_shortcut(&keys));
         keys.unwrap_or_else(|| self.says.clone())
     }

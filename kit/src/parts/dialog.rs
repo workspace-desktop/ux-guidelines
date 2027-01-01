@@ -157,7 +157,13 @@ impl<'a, C> Dialog<'a, C> {
             let inside = frame.show(ui, |ui| {
                 ui.set_width(width - 36.0);
                 let high = ui.spacing().interact_size.y;
-                let mut buttons = vec![(None, Button::new("Cancel"))];
+                // (without a question, there is nothing to cancel)
+                let name = if self.actions.is_empty() {
+                    "Close"
+                } else {
+                    "Cancel"
+                };
+                let mut buttons = vec![(None, Button::new(name))];
                 let actions = self.actions.into_iter();
                 buttons.extend(actions.map(|(action, button)| (Some(action), button)));
                 let last = buttons.len() - 1;

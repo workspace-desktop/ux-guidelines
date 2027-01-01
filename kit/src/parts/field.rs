@@ -5,11 +5,14 @@ use crate::icon::{self, Icon};
 use crate::style::{self, Kind, accent, color, dim, hollow, off, raised};
 use crate::tip::Tip;
 use egui::{
-    Align2, CursorIcon, Frame, Id, Key, Margin, Modifiers, Rect, Response, RichText, Role, Sense,
-    StrokeKind, TextEdit, Ui, WidgetInfo, pos2, vec2,
+    Align2, CursorIcon, Frame, Id, Key, Margin, Modifiers, Rect, Response, RichText, Role,
+    ScrollArea, Sense, StrokeKind, TextEdit, TextStyle, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
-/// A line that people write.
+/// Above and below several lines of text.
+const ABOVE: f32 = 8.0;
+
+/// A line that people write, or a few of them.
 #[must_use = "it is only there after `show`"]
 pub struct Field<'a> {
     name: &'a str,
@@ -25,6 +28,9 @@ pub struct Field<'a> {
     problem: Option<Option<&'a str>>,
     missing: Option<&'a str>,
     is_bare: bool,
+    rows: usize,
+    /// Room at the end for something else.
+    pub(super) end: f32,
 }
 
 impl<'a> Field<'a> {
@@ -42,6 +48,8 @@ impl<'a> Field<'a> {
             problem: None,
             missing: None,
             is_bare: false,
+            rows: 1,
+            end: 0.0,
         }
     }
 
@@ -71,6 +79,12 @@ impl<'a> Field<'a> {
     /// A password. A button shows it.
     pub fn secret(mut self) -> Self {
         self.is_secret = true;
+        self
+    }
+
+    /// Room for so many lines. Enter starts a new one, and what doesn't fit scrolls.
+    pub fn lines(mut self, rows: usize) -> Self {
+        self.rows = rows.max(1);
         self
     }
 
@@ -113,10 +127,17 @@ impl<'a> Field<'a> {
         }
         let width = self.width.min(room(ui));
         let id = self.id.unwrap_or_else(|| own_id(ui, self.name));
-        let (_, rect) = ui.allocate_space(vec2(width, ui.spacing().interact_size.y));
+        let high = match self.rows {
+            1 => ui.spacing().interact_size.y,
+            rows => rows as f32 * ui.text_style_height(&TextStyle::Body) + 2.0 * ABOVE,
+        };
+        let (_, rect) = ui.allocate_space(vec2(width, high));
         let problem = self.problem;
         let can_run = self.missing.is_none();
-        let edit = self.id(id).at(ui, rect, rect);
+        let edit = match self.rows {
+            2.. if can_run => self.many(ui, id, rect),
+            _ => self.id(id).at(ui, rect, rect),
+        };
         if can_run && super::dialog::takes_keyboard(ui) {
             edit.request_focus();
         }
@@ -143,6 +164,40 @@ impl<'a> Field<'a> {
         edit
     }
 
+    /// Several lines of text, which scroll if there are more.
+    fn many(self, ui: &mut Ui, id: Id, rect: Rect) -> Response {
+        let visuals = ui.visuals().clone();
+        let round = style::round(ui.ctx(), 9.0);
+        let around = ui.interact(rect, id.with("around"), Sense::CLICK);
+        let edge = self.problem.flatten().map(|_| color(&visuals, Kind::Bad));
+        hollow(ui.painter(), &visuals, rect, round, edge);
+        let inner = rect.shrink2(vec2(0.0, 1.0));
+        let mut inside = ui.new_child(UiBuilder::new().max_rect(inner).id_salt(id));
+        inside.set_clip_rect(ui.clip_rect().intersect(inner));
+        let area = ScrollArea::vertical().auto_shrink(false).id_salt(id);
+        let edit = area.show(&mut inside, |ui| {
+            let margin = Margin::symmetric(11, ABOVE as i8 - 1);
+            let edit = TextEdit::multiline(self.text)
+                .id(id)
+                .frame(Frame::NONE.inner_margin(margin))
+                .desired_width(f32::INFINITY)
+                .min_size(vec2(0.0, inner.height()))
+                .hint_text(RichText::new(self.hint).color(dim(&visuals)));
+            ui.add(edit)
+        });
+        let edit = edit.inner;
+        edit.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, self.name));
+        if edit.has_focus() {
+            let ring = style::ring(&visuals);
+            ui.painter()
+                .rect_stroke(rect, round, ring, StrokeKind::Inside);
+        }
+        if around.on_hover_cursor(CursorIcon::Text).clicked() {
+            edit.request_focus();
+        }
+        edit
+    }
+
     /// The field itself in `rect`. A click anywhere in `around` goes to the text.
     pub(crate) fn at(self, ui: &mut Ui, rect: Rect, around: Rect) -> Response {
         let id = self.id.unwrap_or(ui.scope_id().with(self.name));
@@ -152,7 +207,7 @@ impl<'a> Field<'a> {
             ui.memory(|memory| memory.has_focus(id)),
             !self.text.is_empty(),
         );
-        let round = style::round(ui.ctx(), rect.height() * 0.27);
+        let round = style::round(ui.ctx(), (rect.height() * 0.27).min(9.2));
         // (all around the text, which is smaller than what people aim at)
         let room = ui.interact(around, id.with("around"), Sense::CLICK);
         let painter = ui.painter();
@@ -184,7 +239,7 @@ impl<'a> Field<'a> {
             None => inner.min.x += 11.0,
         }
         let has_button = (self.clears && is_on || self.is_secret) && can_run;
-        inner.max.x -= if has_button { side } else { 8.0 };
+        inner.max.x -= self.end + if has_button { side } else { 8.0 };
         if !can_run {
             let words = match (is_on, self.is_secret) {
                 (false, _) => self.hint.to_owned(),

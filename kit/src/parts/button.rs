@@ -1,6 +1,6 @@
 use super::{own_id, ring_around, room, short, text, work};
-use crate::icon::Icon;
-use crate::menu::Command;
+use crate::icon::{self, Icon};
+use crate::menu::{self, Command, Item};
 use crate::style::{self, Kind, Lift, off, raised};
 use crate::tip::{Hint, Tip};
 use egui::{Align2, Rect, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2};
@@ -8,6 +8,7 @@ use egui::{Align2, Rect, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, pos2
 const PADDING: f32 = 14.0;
 const ICON: f32 = 18.0;
 const GAP: f32 = 6.0;
+const CARET: f32 = 14.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Weight {
@@ -28,6 +29,16 @@ pub struct Button {
     room_for: Vec<String>,
     hint: Option<Hint>,
     most: Option<f32>,
+    /// It opens something below it.
+    has_caret: bool,
+    half: Option<Half>,
+}
+
+/// Two buttons that look like one.
+#[derive(Clone, Copy, PartialEq)]
+enum Half {
+    Left,
+    Right,
 }
 
 impl Button {
@@ -43,6 +54,8 @@ impl Button {
             room_for: Vec::new(),
             hint: None,
             most: None,
+            has_caret: false,
+            half: None,
         }
     }
 
@@ -124,6 +137,49 @@ impl Button {
         self
     }
 
+    /// A button that opens a menu. A mark says so. Returns what was chosen.
+    pub fn menu<C: Clone>(mut self, ui: &mut Ui, items: &[Item<C>]) -> Option<C> {
+        self.has_caret = true;
+        let can_run = self.can_run();
+        let item = self.add(ui);
+        if !can_run {
+            return None;
+        }
+        menu::button(&item, false, items)
+    }
+
+    /// A button for what most people want, which is `usual`, and beside it one with a menu for other
+    /// ways to do the same, such as "Save" and "Save as". Returns what was chosen.
+    pub fn split<C: Clone>(mut self, ui: &mut Ui, usual: C, items: &[Item<C>]) -> Option<C> {
+        let can_run = self.can_run();
+        let mut other = Self {
+            icon: Some(icon::DOWN),
+            has_name: false,
+            weight: self.weight,
+            missing: self.missing.clone(),
+            half: Some(Half::Right),
+            ..Self::new(format!("More ways to {}", self.name.to_lowercase()))
+        };
+        // (only one of them says that it is at work)
+        if self.is_busy {
+            other.missing = Some(String::new());
+        }
+        self.half = Some(Half::Left);
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.horizontal(|ui| {
+                let is_pressed = self.add(ui).clicked() && can_run;
+                let other = other.add(ui);
+                let chosen = can_run
+                    .then(|| menu::button(&other, false, items))
+                    .flatten();
+                chosen.or(is_pressed.then_some(usual))
+            })
+            .inner
+        })
+        .inner
+    }
+
     /// Returns whether it was pressed.
     pub fn show(self, ui: &mut Ui) -> bool {
         let can_run = self.can_run();
@@ -148,6 +204,7 @@ impl Button {
             true => (self.around() + widest)
                 .ceil()
                 .min(self.most.unwrap_or_else(|| room(ui))),
+            false if self.half.is_some() => 30.0,
             false => ui.spacing().interact_size.y,
         }
     }
@@ -167,10 +224,11 @@ impl Button {
 
     /// How much of its width isn't for the name.
     fn around(&self) -> f32 {
-        match self.icon.is_some() {
-            true => 2.0 * PADDING - 2.0 + ICON + GAP,
-            false => 2.0 * PADDING,
-        }
+        let icon = match self.icon.is_some() {
+            true => ICON + GAP - 2.0,
+            false => 0.0,
+        };
+        2.0 * PADDING + icon + if self.has_caret { CARET + GAP } else { 0.0 }
     }
 
     pub(super) fn add(self, ui: &mut Ui) -> Response {
@@ -211,7 +269,12 @@ impl Button {
         icon: f32,
     ) {
         let (painter, visuals) = (ui.painter(), ui.visuals());
-        let round = style::round(ui.ctx(), 9.0);
+        let mut round = style::round(ui.ctx(), 9.0);
+        match self.half {
+            Some(Half::Left) => (round.ne, round.se) = (0, 0),
+            Some(Half::Right) => (round.nw, round.sw) = (0, 0),
+            None => {}
+        }
         let lift = Lift::of(item);
         let color = match self.weight {
             _ if self.missing.is_some() => {
@@ -245,13 +308,19 @@ impl Button {
         } else {
             0.0
         };
-        let all = icon + gap + name.size().x;
+        let caret = if self.has_caret { CARET + GAP } else { 0.0 };
+        let all = icon + gap + name.size().x + caret;
         let mut x = rect.center().x - all / 2.0;
         if let Some(of_command) = self.icon {
             let slot = Rect::from_min_size(pos2(x, rect.top()), vec2(ICON, rect.height()));
+            let size = if self.half == Some(Half::Right) {
+                CARET
+            } else {
+                ICON
+            };
             match self.is_busy {
                 true => work::turn(ui, slot.center(), 7.0, color),
-                false => of_command.paint(painter, slot, ICON, color),
+                false => of_command.paint(painter, slot, size, color),
             }
             x += icon + gap;
         } else if self.is_busy {
@@ -261,5 +330,12 @@ impl Button {
         }
         let at = Align2::LEFT_CENTER.anchor_size(pos2(x, rect.center().y), name.size());
         painter.galley(at.min, name, color);
+        if self.has_caret {
+            let slot = Rect::from_center_size(
+                pos2(at.right() + GAP + CARET / 2.0, rect.center().y),
+                vec2(CARET, CARET),
+            );
+            icon::DOWN.paint(painter, slot, CARET, color);
+        }
     }
 }

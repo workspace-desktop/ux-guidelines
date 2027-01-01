@@ -6,7 +6,7 @@ use egui::{EventFilter, Key, Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use std::ops::RangeInclusive;
 
 /// A number between two others that people choose by feel, such as a volume. For an exact one, use a
-/// [`super::Field`].
+/// [`super::Number`].
 #[must_use = "it is only there after `show`"]
 pub struct Slider<'a> {
     name: &'a str,
@@ -156,14 +156,14 @@ impl<'a> Slider<'a> {
 }
 
 /// Where a slider can stop: on each step, and at its end.
-struct Grid {
-    from: f64,
-    to: f64,
-    step: f64,
+pub(super) struct Grid {
+    pub from: f64,
+    pub to: f64,
+    pub step: f64,
 }
 
 impl Grid {
-    fn nearest(&self, value: f64) -> f64 {
+    pub fn nearest(&self, value: f64) -> f64 {
         let value = value.max(self.from).min(self.to);
         let on_step = self.from + ((value - self.from) / self.step).round() * self.step;
         match on_step > self.to || self.to - value < (value - on_step).abs() {
@@ -173,7 +173,7 @@ impl Grid {
     }
 
     /// `count` steps on from `value`, which doesn't have to be on one.
-    fn go(&self, value: f64, count: i32) -> f64 {
+    pub fn go(&self, value: f64, count: i32) -> f64 {
         let at = (value - self.from) / self.step;
         // (a step isn't always exact in binary numbers)
         let at = match count {
@@ -187,7 +187,7 @@ impl Grid {
 }
 
 /// How many digits this has after the point. More than four are too many to read.
-fn digits(number: f64) -> usize {
+pub(super) fn digits(number: f64) -> usize {
     let is_whole = |n: &i32| {
         let number = number * 10f64.powi(*n);
         (number - number.round()).abs() < 1e-6

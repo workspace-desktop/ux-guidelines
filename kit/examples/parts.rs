@@ -11,8 +11,9 @@ use workspace_kit::icon::{self, Icon};
 use workspace_kit::look::{self, Look, MenuPlace, look, set_look};
 use workspace_kit::menu::{Command, Item};
 use workspace_kit::parts::{
-    Button, Calendar, Card, Check, Day, Dialog, Doing, Field, Folder, How, Notices, OneOf, Picture,
-    Progress, Slider, Thing, badge, card, heading, line, spinner,
+    About, Button, Calendar, Card, Check, Day, Dialog, Doing, Field, Folder, How, Notices, Number,
+    OneOf, PickColor, Picture, Progress, Slider, Thing, badge, banner, card, empty, fold, heading,
+    line, person, shortcuts, spinner,
 };
 use workspace_kit::style::{self, Kind};
 use workspace_kit::tip::Hint;
@@ -27,6 +28,8 @@ enum Do {
     Rename,
     Delete,
     Quit,
+    /// (this page only shows it)
+    Nothing,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -80,6 +83,13 @@ struct Parts {
     merges: bool,
     day: Option<Day>,
     born: Option<Day>,
+    wide: f64,
+    line: f64,
+    copies_to_print: f64,
+    color: Color32,
+    note: String,
+    asks_about: bool,
+    asks_keys: bool,
     trip: Option<Day>,
     photo: TextureHandle,
     film: TextureHandle,
@@ -230,6 +240,24 @@ impl Parts {
             let _ = save.needs(false, needs).show(ui);
             let _ = Button::new("Open folder").needs(false, needs).show(ui);
             let _ = Button::new("Not now").quiet().needs(false, needs).show(ui);
+        });
+        ui.label("With a menu, and with other ways to do the same");
+        ui.horizontal_wrapped(|ui| {
+            let sorts = [
+                Command::new(Do::Nothing, "By name").one_of(true).into(),
+                Command::new(Do::Nothing, "By size").one_of(false).into(),
+            ];
+            let _ = Button::new("Sort").menu(ui, &sorts);
+            let others = [
+                Command::new(Do::Nothing, "Save as")
+                    .icon(icon::RENAME)
+                    .into(),
+                Command::new(Do::Nothing, "Save a copy")
+                    .icon(icon::COPY)
+                    .into(),
+            ];
+            let save = Button::new("Save").icon(icon::SAVE);
+            let _ = save.important().split(ui, Do::Nothing, &others);
         });
         ui.label("At work, with two names, and only an icon");
         ui.horizontal_wrapped(|ui| {
@@ -531,6 +559,64 @@ impl Parts {
         });
     }
 
+    fn numbers(&mut self, ui: &mut Ui) {
+        heading(ui, "Numbers, colors and longer text");
+        ui.horizontal_wrapped(|ui| {
+            ui.vertical(|ui| {
+                Number::new("Width", &mut self.wide, 1.0..=9999.0)
+                    .unit(" px")
+                    .show(ui)
+            });
+            ui.vertical(|ui| {
+                Number::new("Line", &mut self.line, 0.0..=20.0)
+                    .step(0.5)
+                    .show(ui)
+            });
+        });
+        PickColor::new("Color", &mut self.color).show(ui);
+        let width = ui.available_width();
+        Field::new("Note", &mut self.note)
+            .lines(4)
+            .width(width)
+            .show(ui);
+        ui.add_space(4.0);
+        fold(ui, "Printing", "A4, 2 copies", false, |ui| {
+            Number::new("Copies", &mut self.copies_to_print, 1.0..=99.0).show(ui);
+        });
+        fold(ui, "People with access", "3", true, |ui| {
+            ui.horizontal(|ui| {
+                for name in ["Ada Lovelace", "Alan Turing", "Grace"] {
+                    person(ui, name, None, 36.0);
+                }
+                person(ui, "Sun", Some(self.photo.id()), 36.0);
+            });
+        });
+    }
+
+    fn pages(&mut self, ui: &mut Ui) {
+        heading(ui, "Pages and windows");
+        let again = Button::new("Try again");
+        banner(
+            ui,
+            Kind::Warning,
+            "No connection. You see what was saved last.",
+            Some(again),
+        );
+        banner(ui, Kind::Plain, "This folder is only for reading.", None);
+        let words = "Files that you delete are here for 30 days.";
+        empty(
+            ui,
+            icon::TRASH,
+            "The trash is empty",
+            words,
+            Some(Button::new("Open Home")),
+        );
+        ui.horizontal_wrapped(|ui| {
+            self.asks_about |= Button::new("About this app").show(ui);
+            self.asks_keys |= Button::new("Shortcuts").show(ui);
+        });
+    }
+
     fn work(&mut self, ui: &mut Ui) {
         heading(ui, "Work and states");
         ui.horizontal_wrapped(|ui| {
@@ -590,6 +676,27 @@ impl Parts {
     }
 
     fn questions(&mut self, ui: &Ui) -> Option<Do> {
+        let links = [
+            (
+                "Source",
+                "https://github.com/workspace-desktop/ux-guidelines",
+            ),
+            (
+                "Report a problem",
+                "https://github.com/workspace-desktop/ux-guidelines/issues",
+            ),
+        ];
+        About::new("Parts of the kit", env!("CARGO_PKG_VERSION"))
+            .picture(Picture::Folder(Folder::new(ui)))
+            .words("Shows every part that apps of Workspace share, in every state.")
+            .license("Apache 2.0")
+            .links(&links)
+            .show(ui.ctx(), &mut self.asks_about);
+        let keys = Dialog::<()>::new("keys", "Shortcuts");
+        keys.show(ui.ctx(), &mut self.asks_keys, |ui| {
+            let others = [("Move the window", "Super+drag")];
+            shortcuts(ui, &Self::main_menu(), &others);
+        });
         let delete = Dialog::new("delete", "Delete 3 files?")
             .action(Do::Delete, Button::new("Delete 3 files").danger());
         let delete = delete.show(ui.ctx(), &mut self.asks_delete, |ui| {
@@ -614,6 +721,7 @@ impl Parts {
 
     fn run(&mut self, ui: &Ui, what: Do) {
         match what {
+            Do::Nothing => {}
             Do::Undo => self.notices.tell(Kind::Plain, "Everything is as before."),
             Do::Retry => self.notices.tell(Kind::Good, "The server answers again."),
             Do::AskDelete => self.asks_delete = true,
@@ -648,6 +756,8 @@ impl Parts {
                         5 => self.tips(ui),
                         6 => self.things(ui),
                         8 => self.dates(ui),
+                        9 => self.numbers(ui),
+                        10 => self.pages(ui),
                         _ => what = what.or(self.messages(ui)),
                     });
                     ui.add_space(GAP - 8.0);
@@ -659,14 +769,14 @@ impl Parts {
             ui.spacing_mut().item_spacing.x = GAP;
             ui.add_space(GAP);
             match count as usize {
-                1 => cards(ui, &[0, 6, 8, 1, 5, 2, 3, 4, 7]),
+                1 => cards(ui, &[0, 6, 8, 1, 5, 2, 9, 3, 4, 10, 7]),
                 2 => {
-                    cards(ui, &[0, 8, 1, 5, 2]);
-                    cards(ui, &[6, 3, 4, 7]);
+                    cards(ui, &[0, 8, 1, 5, 2, 10]);
+                    cards(ui, &[6, 9, 3, 4, 7]);
                 }
                 _ => {
-                    cards(ui, &[0, 8, 1]);
-                    cards(ui, &[6, 5, 7]);
+                    cards(ui, &[0, 8, 1, 10]);
+                    cards(ui, &[6, 9, 5, 7]);
                     cards(ui, &[3, 2, 4]);
                 }
             }
@@ -861,6 +971,13 @@ fn main() -> eframe::Result {
         chosen: 0,
         merges: true,
         day: Some(Day::today().plus_days(12)),
+        wide: 1920.0,
+        line: 1.5,
+        copies_to_print: 2.0,
+        color: Color32::from_rgb(0x35, 0x84, 0xe4),
+        note: "Bring the red folder.\nAsk about the key for the cellar.".into(),
+        asks_about: false,
+        asks_keys: false,
         born: Day::new(1987, 4, 23),
         trip: None,
         photo: picture(ctx, "photo", [144, 96], false),

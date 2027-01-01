@@ -17,7 +17,7 @@ cargo run --example parts
 
 The first example is a file manager that only pretends. It never touches your files. The second command opens it in the smallest size, where the buttons move to the main menu and the menus leave the window. "Appearance" in the main menu lets you try what the desktop sets for all apps: light colors, window buttons on the left, the corners and the accent color. It also has the menu bar, which no desktop can choose yet.
 
-The third command opens a page with every part of the kit in each of its states. It can change the look too, also the font. That is only for trying: the kit uses the font of egui so far.
+The third command opens a page with every part of the kit in each of its states. It can change the look too, also the font. That is only for trying: the kit uses Adwaita Sans.
 
 ![The page with all parts: buttons, choices, text fields, progress, a notice and a question.](parts.png)
 
@@ -86,13 +86,19 @@ fn page(ui: &mut Ui, name: &mut String, sort: &mut u8, hidden: &mut bool) {
 
 | Part | What it is for | Rules |
 | --- | --- | --- |
-| `Button` | Plain, important, dangerous or without a surface, with an icon or only an icon. It can be busy, and `needs` dims it and says what is missing | H5, H6, N2, Q3, Q4, Q6 |
+| `Button` | Plain, important, dangerous or without a surface, with an icon or only an icon. It can be busy, and `needs` dims it and says what is missing. `menu` opens a menu, and `split` has a second half with other ways to do the same | H5, H6, N2, Q3, Q4, Q6 |
 | `Check` | Something that is on or off: `switch` for what happens at once, and `show` draws a checkbox | C1, F9 |
 | `OneOf` | One of several: radio buttons, tabs, or a list that can leave the window, is as high as what is in it, and has a search if it is long | F9, K5, M7, N2 |
-| `Field` | A line of text, a password or a search. It keeps room for what is wrong | N3, Q5 |
+| `Field` | A line of text, a password or a search, or longer text with `lines`. It keeps room for what is wrong | N3, Q5 |
+| `Number` | An exact number, to type or to change with plus and minus, with limits and a unit | K5, N2 |
+| `PickColor` | A color from a palette, from an area for all colors, or typed as a code | K5, N2 |
 | `Slider` | A number that people choose by feel | K5 |
 | `card`, `heading`, `line`, `badge` | Things that belong together, and a word about something | C1 |
 | `Progress`, `spinner` | Something that takes a while | C5, Q6 |
+| `fold` | Something that isn't needed all the time, below its name | F4 |
+| `banner`, `empty`, `link` | A message that stays at the top of a page, a page with nothing in it, and a link to the web | N3, Q5 |
+| `person` | The picture of a person, or the first letters of the name | C1 |
+| `About`, `shortcuts` | The windows that every app has: what it is, and all of its keys with a search | K8 |
 | `Calendar`, `Day` | A month to look at or to choose a day, with dots for events, limits and the numbers of the weeks. `field` is a button that opens it. Names and the start of the week come from the region | C1, K5, N2 |
 | `Thing` | Something that people have, such as a file, as a tile or as a row. Its picture shows what happens to it: it builds up, gets crumpled or gets squeezed. A `Folder` has pictures of what is in it, as in Filespace, and they move along. With `Picture::paint`, an app can do the same in layouts of its own | C5, N2, Q9 |
 | `Notices` | What has just happened, with a button such as "Undo". They slide in from the edge that is closest to the pointer or the focus, and all of them stay together. An error stays until somebody closes it | N3, Q1, Q2, Q8 |
@@ -131,7 +137,8 @@ If the desktop gives a menu no place of its own, or doesn't answer within a seco
 - Submenus that open in place if the screen has no room beside the menu (M13).
 - The main menu at the top of the screen (M9).
 - Drop-down lists of egui itself stay in the window. Use `OneOf::list` instead.
-- Text with more than one line, a field for numbers, and tables and trees with columns and keyboard control.
+- Lists, tables and trees with columns and keyboard control.
+- Changing the keyboard shortcuts (K8). The kit only lists them.
 - Text from right to left. egui can't show it yet.
 
 ## Where the code comes from

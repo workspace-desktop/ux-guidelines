@@ -5,29 +5,43 @@
 //! are (C4), and keep their size in every state (N2). What can't be used now stays in its place, is
 //! dimmed, and its tooltip says what is missing (H6).
 
+mod about;
 mod button;
 mod calendar;
 mod card;
 mod choice;
+mod color;
 mod day;
 mod dialog;
 mod field;
+mod fold;
 mod folder;
+mod keys;
+mod message;
 mod notice;
+mod number;
+mod person;
 mod picture;
 mod slider;
 mod thing;
 mod work;
 
+pub use about::About;
 pub use button::Button;
 pub use calendar::Calendar;
 pub use card::{badge, card, heading, line};
 pub use choice::{Check, OneOf};
+pub use color::PickColor;
 pub use day::Day;
 pub use dialog::Dialog;
 pub use field::Field;
+pub use fold::fold;
 pub use folder::{Card, Folder};
+pub use keys::shortcuts;
+pub use message::{banner, empty, link};
 pub use notice::Notices;
+pub use number::Number;
+pub use person::person;
 pub use picture::Picture;
 pub use slider::Slider;
 pub use thing::{Doing, How, Thing};

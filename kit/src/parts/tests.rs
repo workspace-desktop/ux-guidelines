@@ -1426,3 +1426,197 @@ fn a_field_for_a_day_opens_the_calendar() {
     assert!(is_changed);
     assert_eq!(day, Day::new(2027, 1, 8));
 }
+
+#[test]
+fn a_number_can_be_written_and_pressed() {
+    let (mut window, mut wide) = (Window::new(), 100.0);
+    let mut add = |ui: &mut Ui| {
+        let _ = Button::new("Other").show(ui);
+        Number::new("Width", &mut wide, 1.0..=200.0)
+            .unit(" px")
+            .show(ui);
+    };
+    window.click("More", &mut add);
+    window.click("More", &mut add);
+    window.click("Less", &mut add);
+    window.press(Key::Tab, &mut add);
+    window.press(Key::Tab, &mut add);
+    window.press(Key::ArrowUp, &mut add);
+    let value = |window: &Window| window.all("Width")[0].numeric_value();
+    window.frame(vec![], &mut add);
+    assert_eq!(value(&window), Some(102.0));
+    // what is written takes the place of all of it, and the range counts
+    for (typed, number) in [("37,5", 37.5), ("many", 37.5), ("900", 200.0)] {
+        window.press(Key::Tab, &mut add);
+        window.frame(vec![], &mut add);
+        window.press(Key::Tab, &mut add);
+        window.frame(vec![Event::Text(typed.into())], &mut add);
+        window.press(Key::Enter, &mut add);
+        window.frame(vec![], &mut add);
+        assert_eq!(value(&window), Some(number), "{typed}");
+    }
+    assert_eq!(wide, 200.0);
+}
+
+#[test]
+fn a_button_that_is_held_goes_on() {
+    let (mut window, mut count) = (Window::new(), 0.0);
+    let mut add = |ui: &mut Ui| {
+        Number::new("Copies", &mut count, 0.0..=99.0).show(ui);
+    };
+    window.frame(vec![], &mut add);
+    let at = window.rect("More").center();
+    let button = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    window.frame(vec![Event::PointerMoved(at)], &mut add);
+    window.frame(vec![button(true)], &mut add);
+    for _ in 0..50 {
+        window.frame(vec![], &mut add);
+    }
+    window.frame(vec![button(false)], &mut add);
+    window.frame(vec![], &mut add);
+    // (a second, of which the first 0.4 s are for people who only press it)
+    assert!((7.0..=11.0).contains(&count), "{count}");
+}
+
+#[test]
+fn a_split_button_has_a_usual_and_other_ways() {
+    use crate::menu::Command;
+    let mut window = Window::new();
+    let mut chosen = Vec::new();
+    let mut add = |ui: &mut Ui| {
+        let others = [Command::new("as", "Save as").into()];
+        chosen.extend(Button::new("Save").split(ui, "save", &others));
+        chosen.extend(Button::new("Sort").menu(ui, &others));
+    };
+    window.click("Save", &mut add);
+    for name in ["More ways to save", "Sort"] {
+        window.click(name, &mut add);
+        window.frame(vec![], &mut add);
+        window.click("Save as", &mut add);
+        window.frame(vec![], &mut add);
+    }
+    assert_eq!(chosen, ["save", "as", "as"]);
+}
+
+#[test]
+fn what_is_folded_can_be_opened() {
+    let mut window = Window::new();
+    let mut add = |ui: &mut Ui| {
+        fold(ui, "Printing", "A4", false, |ui| ui.label("Paper"));
+        fold(ui, "People", "", true, |ui| person(ui, "Ada", None, 36.0));
+    };
+    window.frame(vec![], &mut add);
+    assert!(window.all("Ada").len() == 1);
+    assert_eq!(window.all("Printing")[0].is_expanded(), Some(false));
+    window.click("Printing", &mut add);
+    window.time += 1.0;
+    window.frame(vec![], &mut add);
+    assert_eq!(window.all("Printing")[0].is_expanded(), Some(true));
+}
+
+#[test]
+fn messages_fit_into_every_width() {
+    for width in [200.0, 400.0, 800.0] {
+        let (mut window, mut count) = (Window::new(), 0);
+        window.size = vec2(width, 600.0);
+        let mut add = |ui: &mut Ui| {
+            let words = "No connection. You see what was saved last.";
+            let again = Some(Button::new("Try again"));
+            count += i32::from(banner(ui, Kind::Warning, words, again));
+            banner(ui, Kind::Bad, "It can't be saved", None);
+            let words = "Files that you delete are here for 30 days.";
+            let home = Some(Button::new("Open Home"));
+            count += i32::from(empty(ui, crate::icon::TRASH, "Nothing here", words, home));
+            link(ui, "Source", "https://example.org");
+        };
+        window.click("Try again", &mut add);
+        window.click("Open Home", &mut add);
+        let whole = Rect::from_min_size(Pos2::ZERO, window.size);
+        for name in ["Try again", "Open Home", "Source", "It can't be saved"] {
+            assert!(whole.contains_rect(window.rect(name)), "{name} at {width}");
+        }
+        assert_eq!(count, 2);
+    }
+}
+
+#[test]
+fn a_color_can_be_chosen_pulled_and_written() {
+    use egui::Color32;
+    let mut window = Window::new();
+    let mut color = Color32::from_rgb(0x35, 0x84, 0xe4);
+    let mut add = |ui: &mut Ui| PickColor::new("Color", &mut color).show(ui);
+    let mut go = |window: &mut Window, name: &str| {
+        window.click(name, |ui| {
+            add(ui);
+        });
+        window.frame(vec![], |ui| {
+            add(ui);
+        });
+    };
+    go(&mut window, "Color");
+    go(&mut window, "#E62D42");
+    go(&mut window, "Color");
+    // (the middle of the field)
+    go(&mut window, "How strong and how light");
+    let mut add = |ui: &mut Ui| {
+        PickColor::new("Color", &mut color).show(ui);
+    };
+    window.frame(vec![], &mut add);
+    assert!(window.all("#E62D42").len() == 1);
+    window.press(Key::Escape, &mut add);
+    assert!(
+        color.r() > 110 && color.r() < 140 && color.g() < 110,
+        "{color:?}"
+    );
+}
+
+#[test]
+fn text_with_several_lines_takes_enter() {
+    let (mut window, mut note) = (Window::new(), String::new());
+    let mut add = |ui: &mut Ui| {
+        Field::new("Note", &mut note).lines(3).show(ui);
+    };
+    window.press(Key::Tab, &mut add);
+    window.frame(vec![Event::Text("One".into())], &mut add);
+    window.press(Key::Enter, &mut add);
+    window.frame(vec![Event::Text("Two".into())], &mut add);
+    assert!(window.rect("Note").height() > 50.0);
+    assert_eq!(note, "One\nTwo");
+}
+
+#[test]
+fn all_shortcuts_can_be_searched() {
+    use crate::menu::{Command, Item};
+    let menu = [Item::Menu(
+        crate::icon::FILE,
+        "File".into(),
+        vec![
+            Command::new(1, "New window")
+                .keys(Modifiers::COMMAND, Key::N)
+                .into(),
+            Command::new(2, "Without keys").into(),
+        ],
+    )];
+    let (mut window, mut is_open) = (Window::new(), true);
+    let mut add = |ui: &mut Ui| {
+        let dialog = Dialog::<()>::new("keys", "Shortcuts");
+        dialog.show(ui.ctx(), &mut is_open, |ui| {
+            shortcuts(ui, &menu, &[("Move the window", "Super+drag")]);
+        });
+    };
+    for _ in 0..3 {
+        window.frame(vec![], &mut add);
+    }
+    assert_eq!(window.all("New window, Ctrl+N").len(), 1);
+    assert_eq!(window.all("Move the window, Super+drag").len(), 1);
+    // the search has the keyboard at once
+    window.frame(vec![Event::Text("move".into())], &mut add);
+    window.frame(vec![], &mut add);
+    assert!(window.all("New window, Ctrl+N").is_empty());
+    assert_eq!(window.all("Move the window, Super+drag").len(), 1);
+}

@@ -303,7 +303,13 @@ fn shadow(down: i8, blur: u8, color: Color32) -> Shadow {
 pub(crate) fn lip(rect: Rect, round: CornerRadius, color: Color32, is_top: bool) -> Shape {
     const STEPS: usize = 8;
     let inner = rect.shrink(1.5);
-    let radius = (f32::from(round.nw) - 1.5).min(inner.height() / 2.0);
+    let (left, right) = match is_top {
+        true => (round.nw, round.ne),
+        false => (round.sw, round.se),
+    };
+    let radius = |corner: u8| (f32::from(corner) - 1.5).clamp(0.0, inner.height() / 2.0);
+    let (left, right) = (radius(left), radius(right));
+    let radius = left.max(right);
     let edge = if is_top { inner.top() } else { inner.bottom() };
     if radius < 1.0 {
         return Shape::hline(inner.x_range(), edge, Stroke::new(1.0, color));
@@ -311,12 +317,17 @@ pub(crate) fn lip(rect: Rect, round: CornerRadius, color: Color32, is_top: bool)
     // (from the side to the edge)
     let arc = (0..=STEPS).map(|n| {
         let angle = n as f32 / STEPS as f32 * std::f32::consts::FRAC_PI_2;
-        vec2(1.0 - angle.sin(), 1.0 - angle.cos()) * radius
+        vec2(1.0 - angle.cos(), 1.0 - angle.sin())
     });
-    let arc: Vec<_> = arc.map(|by| vec2(by.y, by.x)).collect();
+    let arc: Vec<_> = arc.collect();
     let y = |down: f32| if is_top { edge + down } else { edge - down };
-    let left = arc.iter().map(|by| pos2(inner.left() + by.x, y(by.y)));
-    let right = arc.iter().rev();
+    // (the same point twice has no direction, which egui can't draw)
+    let corner = |radius: f32| {
+        let from = if radius > 0.0 { 0 } else { STEPS };
+        arc[from..].iter().map(move |by| *by * radius)
+    };
+    let left = corner(left).map(|by| pos2(inner.left() + by.x, y(by.y)));
+    let right = corner(right).rev();
     let right = right.map(|by| pos2(inner.right() - by.x, y(by.y)));
     let line = left.chain(right).collect();
     let stroke = PathStroke::new_uv(1.0, move |_, at| {

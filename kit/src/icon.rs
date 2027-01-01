@@ -61,6 +61,8 @@ pub(crate) const CHOSEN: Icon = Icon(regular::RADIO_BUTTON);
 pub(crate) const NOT_CHOSEN: Icon = Icon(regular::CIRCLE);
 pub(crate) const CHECK: Icon = Icon(regular::CHECK_FAT);
 pub(crate) const DOWN: Icon = Icon(regular::CARET_DOWN);
+/// A page outside of the app.
+pub(crate) const OUTSIDE: Icon = Icon(regular::ARROW_UP_RIGHT);
 pub(crate) const WAIT: Icon = Icon(regular::HOURGLASS_MEDIUM);
 pub(crate) const SHOW: Icon = Icon(regular::EYE);
 pub(crate) const HIDE: Icon = Icon(regular::EYE_SLASH);
