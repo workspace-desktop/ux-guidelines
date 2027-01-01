@@ -235,6 +235,16 @@ They are the same in every app, and the glass sets them apart from the commands 
 
 H20 has a dialog for it. Silas would like an edit mode as in the bars of Workspace instead: a plus sign in every gap, and a click on it shows what can go there. The app starts with few buttons. The branch `try/see-through` has a first try of it.
 
+Silas also wants to change the header bar, which H20 and H7 don't allow yet, and to remove buttons that are always there. The try works like this:
+
+- People can add, move and remove buttons in the header bar, the second row and the bottom bar.
+- Back, up, the search, the filter, the number of items and the like keep their place. People can only remove them, and they come back to the same place.
+- The main menu and the window buttons always stay, so nobody can lock themselves out.
+- The bottom bar can be hidden. Ctrl+F still shows it for as long as somebody filters.
+- "Restore standard" brings everything back, in the edit mode and in the main menu. It can be undone.
+
+Still open: the try forgets everything when the app closes. Once apps save it, the settings of Workspace could also have a page that restores the standard of every app. That needs a change in Workspace. A button that has no room also leaves in the edit mode, and nothing says so yet.
+
 Later, there could be profiles that make the file manager look and work like others. That is only an idea so far.
 
 ## Where I would push back
