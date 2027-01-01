@@ -370,7 +370,9 @@ egui is for every new app. GTK 4 is in the table because some of today's apps st
 egui can keep nearly all rules. These are the two gaps that own code in an app doesn't easily close:
 
 - **Text from right to left**, such as Arabic and Hebrew, doesn't work, also not in 0.38.1.
-- **Menus outside the window** need the code from [filespace#141](https://github.com/workspace-desktop/filespace/pull/141), see M7 below.
+- **Menus outside the window** need own code. The [kit](kit) has it, see M7 below.
+
+The [kit](kit) is the part that all apps share. It already does H3 to H12, H14, H15, H18 and H19 for the header bar, M7, S1 to S3, S6, and the tooltips, focus ring and focus of H6, K6 and K7. Its readme lists what is missing.
 
 New apps should start with egui 0.38.1 and not with 0.36.2. It adds arrow keys in menus, the missing roles for screen readers, the fonts of the system and color emoji. It also fixes windows on Wayland that redraw without a pause while a text field is in use. It needs Rust 1.95, the same as 0.36.2. Ubuntu 26.04 has 1.93, which is why the file picker of Workspace uses 0.35. An app that is built on such a system needs a newer Rust than the one of the system.
 
@@ -387,7 +389,7 @@ New apps should start with egui 0.38.1 and not with 0.36.2. It adds arrow keys i
 | H18 and H19, mirrored window | Drawn by hand, so the order is free. Filespace already follows the side of the window buttons | Only moves the window buttons, with the setting `gtk-decoration-layout`. The rest is own code |
 | H20, own buttons | Own code, drawn from a saved list of commands | The same |
 | T7 to T10, overview and pinned tabs | Own code. Filespace can lock a tab already, which is close to T9 | libadwaita has both. Without it, own code |
-| M7, menus past the window | egui draws menus inside the window and squeezes them. Never leave it like that. filespace#141 gives a menu a surface of its own on Wayland and X11. The code is only in Filespace so far, so it has to become a shared part. Its drop-down lists still stay in the window | Built in |
+| M7, menus past the window | egui draws menus inside the window and squeezes them. Never leave it like that. filespace#141 gives a menu a surface of its own on Wayland and X11. The [kit](kit) has that code now. Drop-down lists still stay in the window | Built in |
 | M9 and M10, place of the menu | The app has to hand out its menu with its own code | An app can hand its menu to the desktop. Workspace has to read and draw it |
 | M13, submenus | Beside is built in, in place is own code. In 0.36.2, arrow keys don't work in menus, and Escape closes all levels at once | `Gtk.PopoverMenu` can do both, with the flags `NESTED` and `SLIDING`. The app has to choose |
 | F6 to F8, settings | The width is known in every frame, so this is ordinary code | `Gtk.FlowBox` for the icons. The groups need the same container as H13 |
