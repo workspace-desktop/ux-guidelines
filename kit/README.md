@@ -2,7 +2,7 @@
 
 The parts that all apps of Workspace share, in Rust with [egui](https://github.com/emilk/egui). They follow the [UX guidelines](../guidelines.md), so a new app looks and works right from its first day.
 
-This is the first piece. It has the window with its header bar and bottom bar, and menus that can leave the window.
+It has the window with its header bar and bottom bar, menus that can leave the window, and what goes in between: buttons, text fields, choices, cards, notices and questions.
 
 ![A small window of a file manager. Its right-click menu and a submenu reach past the edge of the window.](menu.png)
 
@@ -12,9 +12,14 @@ This is the first piece. It has the window with its header bar and bottom bar, a
 cd kit
 cargo run --example files
 cargo run --example files -- 480 360
+cargo run --example parts
 ```
 
-The example is a file manager that only pretends. It never touches your files. The second command opens it in the smallest size, where the buttons move to the main menu and the menus leave the window. "Appearance" in the main menu lets you try what the desktop sets for all apps: light colors, a menu bar, window buttons on the left, the corners and the accent color.
+The first example is a file manager that only pretends. It never touches your files. The second command opens it in the smallest size, where the buttons move to the main menu and the menus leave the window. "Appearance" in the main menu lets you try what the desktop sets for all apps: light colors, a menu bar, window buttons on the left, the corners and the accent color.
+
+The third command opens a page with every part of the kit in each of its states. It can change the look too.
+
+![The page with all parts: buttons, choices, text fields, progress, a notice and a question.](parts.png)
 
 You need Rust 1.95 or newer, and Wayland or X11. On Ubuntu, install `build-essential`, `pkg-config`, `libxkbcommon-dev` and `libxkbcommon-x11-dev` first.
 
@@ -57,6 +62,40 @@ fn main() -> eframe::Result {
 
 Use the `egui` and `eframe` that the kit passes on, so that the versions match. [examples/files.rs](examples/files.rs) also shows the bottom bar, right-click menus and submenus. Every command needs an icon. `icon` has those that many apps share, and any other from [Phosphor](https://phosphoricons.com) works too.
 
+## Parts for the content
+
+They are in `parts`, and [examples/parts.rs](examples/parts.rs) uses each of them. They take their colors and corners from the desktop, so an app sets neither.
+
+```rust,no_run
+use workspace_kit::egui::Ui;
+use workspace_kit::parts::{Button, Check, Field, OneOf, card, heading};
+
+fn page(ui: &mut Ui, name: &mut String, sort: &mut u8, hidden: &mut bool) {
+    card(ui, |ui| {
+        heading(ui, "New folder");
+        Field::new("Name", name).hint("Tax 2027").show(ui);
+        OneOf::new("Sort by", sort, [(0, "Name"), (1, "Size")]).radios(ui);
+        Check::new("Hidden files", hidden).show(ui);
+        let create = Button::new("Create").important();
+        if create.needs(!name.is_empty(), "Write a name first").show(ui) {
+            // make the folder
+        }
+    });
+}
+```
+
+| Part | What it is for | Rules |
+| --- | --- | --- |
+| `Button` | Plain, important, dangerous or without a surface, with an icon or only an icon. It can be busy, and `needs` dims it and says what is missing | H5, H6, N2, Q3, Q4, Q6 |
+| `Check` | Something that is on or off. There is no switch, because F9 asks for a checkbox | F9 |
+| `OneOf` | One of several: radio buttons, tabs, or a list that can leave the window and has a search if it is long | F9, K5, M7, N2 |
+| `Field` | A line of text, a password or a search. It keeps room for what is wrong | N3, Q5 |
+| `Slider` | A number that people choose by feel | K5 |
+| `card`, `heading`, `line`, `badge` | Things that belong together, and a word about something | C1 |
+| `Progress`, `spinner` | Something that takes a while | C5, Q6 |
+| `Notices` | What has just happened, with a button such as "Undo". An error stays until somebody closes it | N3, Q1, Q2 |
+| `Dialog` | A question or a small form. People can move it, and it doesn't lock the window | K7, Q3, Q4, Q7 |
+
 ## What it does
 
 | Part | Rules |
@@ -81,14 +120,15 @@ If the desktop gives a menu no place of its own, or doesn't answer within a seco
 ## What is missing
 
 - Themes. The kit has the colors of the theme "Workspace" built in. A library for all themes is planned in a repository of its own.
-- Tabs, the page switcher, the sidebar button, the second row and the search.
+- Tabs for documents, the page switcher, the sidebar button, the second row and the search.
 - Some settings of the desktop: the size of the text, the time for a double click, which window buttons there are and the place of the main menu. Apps can't know that place yet, so it starts as a button.
 - The left and right keys between the groups of the menu bar. Tab and Enter work.
 - Move and Resize in the window menu (H11). egui can only start them while a mouse button is down. The menu shows them dimmed and says how it works with the mouse.
 - Arrow keys between the buttons of the bar (K5). Tab goes through all of them.
 - Submenus that open in place in a narrow window (M13). They leave the window instead.
 - The main menu at the top of the screen (M9).
-- Drop-down lists of egui. They still stay in the window.
+- Drop-down lists of egui itself stay in the window. Use `OneOf::list` instead.
+- Text with more than one line, a field for numbers, tables and trees.
 - Text from right to left. egui can't show it yet.
 
 ## Where the code comes from

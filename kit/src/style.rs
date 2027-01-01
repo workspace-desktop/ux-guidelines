@@ -6,8 +6,8 @@ use crate::look::{Look, ROUND, look};
 use egui::epaint::RectShape;
 use egui::style::ScrollAnimation;
 use egui::{
-    Color32, ColorImage, Context, CornerRadius, Id, Painter, Rangef, Rect, Shape, Stroke,
-    StrokeKind, TextureHandle, TextureOptions, Theme, Visuals, pos2, vec2,
+    Color32, ColorImage, Context, CornerRadius, Id, Painter, Rangef, Rect, Response, Shadow, Shape,
+    Stroke, StrokeKind, TextureHandle, TextureOptions, Theme, Visuals, pos2, vec2,
 };
 
 /// How strong a mark is: a part of the text color over the background.
@@ -137,6 +137,217 @@ pub fn raised(
     fading(painter, rect, round.into(), color, !visuals.dark_mode)
 }
 
+/// What something says with its color. It never says it with the color alone. (C1)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Plain,
+    /// The accent color.
+    Accent,
+    Good,
+    Warning,
+    Bad,
+}
+
+/// A color that can be seen on every background of the window. (C3)
+pub fn color(visuals: &Visuals, kind: Kind) -> Color32 {
+    let rgb = Color32::from_rgb;
+    let color = match kind {
+        Kind::Plain => return dim(visuals),
+        Kind::Accent => return accent(visuals),
+        Kind::Good => rgb(0x3f, 0xb9, 0x50),
+        Kind::Warning => rgb(0xe0, 0xa0, 0x20),
+        Kind::Bad => rgb(0xe5, 0x48, 0x4d),
+    };
+    readable(color, visuals, &backs(visuals))
+}
+
+/// How far something stands out that people can press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lift {
+    Rest,
+    /// The pointer is on it.
+    Over,
+    Down,
+}
+
+impl Lift {
+    pub fn of(item: &Response) -> Self {
+        match (item.is_pointer_button_down_on(), item.hovered()) {
+            (true, _) => Self::Down,
+            (_, true) => Self::Over,
+            _ => Self::Rest,
+        }
+    }
+}
+
+/// The upper and the lower color of a block, and that of the text on it, which has a contrast of
+/// 4.5:1 to both. (C3)
+fn block_colors(visuals: &Visuals, kind: Kind, lift: Lift) -> [Color32; 3] {
+    let text = visuals.text_color();
+    if kind == Kind::Plain {
+        let [top, bottom] = match (visuals.dark_mode, lift) {
+            (true, Lift::Rest) => [0.2, 0.1],
+            (true, Lift::Over) => [0.27, 0.16],
+            (true, Lift::Down) => [0.08, 0.14],
+            // (paper is brighter than what it lies on)
+            (false, Lift::Rest) => [-1.0, 0.04],
+            (false, Lift::Over) => [0.0, 0.09],
+            (false, Lift::Down) => [0.14, 0.09],
+        }
+        .map(|part| match part < 0.0 {
+            true => Color32::WHITE,
+            false => mark(visuals, part),
+        });
+        return [top, bottom, text];
+    }
+    let color = color(visuals, kind);
+    // White looks best, if the color doesn't have to get much darker for it.
+    let (ink, to) = match contrast(Color32::WHITE, color) >= 2.4 {
+        true => (Color32::WHITE, Color32::BLACK),
+        false => (Color32::from_rgb(0x14, 0x14, 0x14), Color32::WHITE),
+    };
+    let (up, down) = match lift {
+        Lift::Rest => (0.1, 0.12),
+        Lift::Over => (0.18, 0.04),
+        Lift::Down => (0.0, 0.0),
+    };
+    let steps = (0..=20).map(|n| {
+        let color = color.lerp_to_gamma(to, n as f32 / 20.0);
+        let top = color.lerp_to_gamma(Color32::WHITE, up);
+        [top, color.lerp_to_gamma(Color32::BLACK, down), ink]
+    });
+    let is_good = |[top, bottom, ink]: &[Color32; 3]| {
+        contrast(*ink, *top) >= 4.5 && contrast(*ink, *bottom) >= 4.5
+    };
+    let mut good = steps.filter(is_good);
+    good.next().unwrap_or([to, to, ink])
+}
+
+/// Something solid that people can press: light from above, a fine edge and a soft shadow. (C10)
+/// Returns the color for what is on it.
+pub fn block(
+    painter: &Painter,
+    visuals: &Visuals,
+    rect: Rect,
+    round: impl Into<CornerRadius>,
+    kind: Kind,
+    lift: Lift,
+) -> Color32 {
+    let round = round.into();
+    let [top, bottom, ink] = block_colors(visuals, kind, lift);
+    if lift != Lift::Down {
+        let dark = if visuals.dark_mode { 110 } else { 45 };
+        painter.add(shadow(2, 6, Color32::from_black_alpha(dark)).as_shape(rect, round));
+        if kind != Kind::Plain {
+            let strength = if lift == Lift::Over { 0.45 } else { 0.25 };
+            let glow = color(visuals, kind).gamma_multiply(strength);
+            painter.add(shadow(0, 10, glow).as_shape(rect, round));
+        }
+    }
+    painter.rect_filled(rect, round, bottom);
+    painter.add(fading(painter, rect, round, top, false));
+    let edge = match kind {
+        Kind::Plain => mark(visuals, if visuals.dark_mode { 0.3 } else { 0.24 }),
+        _ => bottom.lerp_to_gamma(Color32::BLACK, 0.25),
+    };
+    painter.rect_stroke(rect, round, Stroke::new(1.0, edge), StrokeKind::Inside);
+    if lift != Lift::Down {
+        // where the light hits the upper edge
+        let strength = match (kind, visuals.dark_mode) {
+            (Kind::Plain, true) => 40,
+            (Kind::Plain, false) => 255,
+            _ => 90,
+        };
+        let inset = f32::from(round.nw).max(2.0);
+        let light = Stroke::new(1.0, Color32::from_white_alpha(strength));
+        let line = rect.x_range().shrink(inset);
+        painter.hline(line, rect.top() + 1.5, light);
+    }
+    ink
+}
+
+fn shadow(down: i8, blur: u8, color: Color32) -> Shadow {
+    Shadow {
+        offset: [0, down],
+        blur,
+        spread: 0,
+        color,
+    }
+}
+
+/// Something people fill in lies a little deeper than what is around it. Its edge can be seen. (C3)
+pub fn hollow(
+    painter: &Painter,
+    visuals: &Visuals,
+    rect: Rect,
+    round: impl Into<CornerRadius>,
+    edge: Option<Color32>,
+) {
+    let round = round.into();
+    let back = match visuals.dark_mode {
+        true => Color32::from_black_alpha(90),
+        false => Color32::WHITE,
+    };
+    painter.rect_filled(rect, round, back);
+    let dark = Color32::from_black_alpha(if visuals.dark_mode { 60 } else { 9 });
+    painter.add(fading(painter, rect, round, dark, false));
+    let edge = edge.unwrap_or(mark(visuals, 0.5));
+    painter.rect_stroke(rect, round, Stroke::new(1.0, edge), StrokeKind::Inside);
+}
+
+/// A surface for things that belong together.
+pub(crate) fn sheet(
+    painter: &Painter,
+    visuals: &Visuals,
+    rect: Rect,
+    round: impl Into<CornerRadius>,
+) -> Shape {
+    let round = round.into();
+    let (dark, light, edge, top) = match visuals.dark_mode {
+        true => (70, Color32::from_white_alpha(17), 0.15, 26),
+        false => (28, Color32::from_white_alpha(210), 0.14, 255),
+    };
+    let line = Stroke::new(1.0, Color32::from_white_alpha(top));
+    let inset = f32::from(round.nw).max(1.0);
+    let y = rect.top() + 1.5;
+    Shape::Vec(vec![
+        shadow(3, 12, Color32::from_black_alpha(dark))
+            .as_shape(rect, round)
+            .into(),
+        // (or the shadow would be seen through it)
+        RectShape::filled(rect, round, visuals.window_fill).into(),
+        fading(painter, rect, round, light, false),
+        Shape::hline(rect.x_range().shrink(inset), y, line),
+        RectShape::stroke(
+            rect,
+            round,
+            Stroke::new(1.0, veil(visuals, edge)),
+            StrokeKind::Inside,
+        )
+        .into(),
+    ])
+}
+
+/// A surface in front of the window, such as a question.
+pub(crate) fn float(
+    painter: &Painter,
+    visuals: &Visuals,
+    rect: Rect,
+    round: impl Into<CornerRadius>,
+) -> Shape {
+    let round = round.into();
+    let dark = if visuals.dark_mode { 150 } else { 70 };
+    let edge = Stroke::new(1.0, mark(visuals, 0.35));
+    Shape::Vec(vec![
+        shadow(8, 28, Color32::from_black_alpha(dark))
+            .as_shape(rect, round)
+            .into(),
+        RectShape::filled(rect, round, visuals.window_fill).into(),
+        raised(painter, visuals, rect, round, 0.06),
+        RectShape::stroke(rect, round, edge, StrokeKind::Inside).into(),
+    ])
+}
+
 /// A little of the text color, for lines and surfaces on any background.
 pub(crate) fn veil(visuals: &Visuals, part: f32) -> Color32 {
     visuals.text_color().gamma_multiply(part)
@@ -255,6 +466,39 @@ mod tests {
             // (S3)
             let bar = contrast(v.widgets.inactive.fg_stroke.color, v.extreme_bg_color);
             assert!(bar >= 3.0, "{theme:?}: {bar}");
+        }
+    }
+
+    #[test]
+    fn the_text_on_a_block_can_be_read_with_every_color() {
+        let ctx = Context::default();
+        install(&ctx);
+        let rgb = Color32::from_rgb;
+        for accent in [
+            rgb(0x3a, 0x94, 0x4a),
+            rgb(0x35, 0x84, 0xe4),
+            rgb(0xff, 0xff, 0),
+            Color32::BLACK,
+            Color32::WHITE,
+        ] {
+            let look = Look {
+                accent,
+                ..Look::default()
+            };
+            apply(&ctx, &look);
+            for theme in [Theme::Light, Theme::Dark] {
+                let v = &ctx.style_of(theme).visuals;
+                use Kind::*;
+                for kind in [Plain, Accent, Good, Warning, Bad] {
+                    for lift in [Lift::Rest, Lift::Over, Lift::Down] {
+                        let [top, bottom, ink] = block_colors(v, kind, lift);
+                        let least = contrast(ink, top).min(contrast(ink, bottom));
+                        assert!(least >= 4.5, "{kind:?} {lift:?} in {theme:?}: {least}");
+                    }
+                    let is_seen = |back: &Color32| contrast(color(v, kind), *back) >= 3.0;
+                    assert!(backs(v).iter().all(is_seen), "{kind:?} in {theme:?}");
+                }
+            }
         }
     }
 

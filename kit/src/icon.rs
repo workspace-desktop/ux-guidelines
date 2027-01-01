@@ -38,6 +38,14 @@ pub const FOLDER: Icon = Icon(regular::FOLDER);
 pub const NEW_FOLDER: Icon = Icon(regular::FOLDER_PLUS);
 pub const FILE: Icon = Icon(regular::FILE);
 pub const CLOSE: Icon = Icon(regular::X);
+pub const ADD: Icon = Icon(regular::PLUS);
+pub const SAVE: Icon = Icon(regular::FLOPPY_DISK);
+pub const UNDO: Icon = Icon(regular::ARROW_COUNTER_CLOCKWISE);
+pub const SETTINGS: Icon = Icon(regular::GEAR);
+/// What something says: that it worked, that it needs attention, and that it failed.
+pub const GOOD: Icon = Icon(regular::CHECK_CIRCLE);
+pub const WARNING: Icon = Icon(regular::WARNING);
+pub const BAD: Icon = Icon(regular::WARNING_OCTAGON);
 
 pub(crate) const MINIMIZE: Icon = Icon(regular::MINUS);
 pub(crate) const MAXIMIZE: Icon = Icon(regular::SQUARE);
@@ -48,6 +56,11 @@ pub(crate) const ON: Icon = Icon(regular::CHECK_SQUARE);
 pub(crate) const OFF: Icon = Icon(regular::SQUARE);
 pub(crate) const CHOSEN: Icon = Icon(regular::RADIO_BUTTON);
 pub(crate) const NOT_CHOSEN: Icon = Icon(regular::CIRCLE);
+pub(crate) const CHECK: Icon = Icon(regular::CHECK_FAT);
+pub(crate) const DOWN: Icon = Icon(regular::CARET_DOWN);
+pub(crate) const WAIT: Icon = Icon(regular::HOURGLASS_MEDIUM);
+pub(crate) const SHOW: Icon = Icon(regular::EYE);
+pub(crate) const HIDE: Icon = Icon(regular::EYE_SLASH);
 /// The mark of an entry that has a submenu.
 pub(crate) const MORE: Icon = Icon(regular::CARET_RIGHT);
 /// For what had no room, if the main menu isn't in the bar. (M11)

@@ -1,0 +1,212 @@
+use super::{focus_ring, text, work};
+use crate::icon::Icon;
+use crate::menu::Command;
+use crate::style::{self, Kind, Lift, off, raised};
+use crate::tip::Tip;
+use egui::{Align2, Rect, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+
+const PADDING: f32 = 14.0;
+const ICON: f32 = 18.0;
+const GAP: f32 = 6.0;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Weight {
+    Quiet,
+    Solid(Kind),
+}
+
+/// Something that people press. It says what it does, such as "Delete 3 files". (Q3)
+#[must_use = "it is only there after `show`"]
+pub struct Button {
+    name: String,
+    icon: Option<Icon>,
+    has_name: bool,
+    weight: Weight,
+    missing: Option<String>,
+    about: String,
+    is_busy: bool,
+    room_for: Vec<String>,
+}
+
+impl Button {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            icon: None,
+            has_name: true,
+            weight: Weight::Solid(Kind::Plain),
+            missing: None,
+            about: String::new(),
+            is_busy: false,
+            room_for: Vec::new(),
+        }
+    }
+
+    /// Only an icon. Its tooltip has the name. Few icons are known well enough for that, see H5.
+    pub fn only_icon(icon: Icon, name: impl Into<String>) -> Self {
+        Self {
+            icon: Some(icon),
+            has_name: false,
+            ..Self::new(name)
+        }
+    }
+
+    /// A button for something that is also in the main menu, with the same name, icon and keys.
+    pub fn of<C>(command: &Command<C>, ui: &Ui) -> Self {
+        Self {
+            icon: command.icon,
+            about: command.about(ui.ctx()),
+            missing: (!command.can_run()).then(String::new),
+            ..Self::new(&command.name)
+        }
+    }
+
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// The one thing that most people want here. There is at most one of them in a view.
+    pub fn important(mut self) -> Self {
+        self.weight = Weight::Solid(Kind::Accent);
+        self
+    }
+
+    /// It deletes something or can't be undone. Its name says what. (Q4)
+    pub fn danger(mut self) -> Self {
+        self.weight = Weight::Solid(Kind::Bad);
+        self
+    }
+
+    /// It has no surface until the pointer is on it, for rows with many buttons.
+    pub fn quiet(mut self) -> Self {
+        self.weight = Weight::Quiet;
+        self
+    }
+
+    /// If the app doesn't have what it needs, the button is dimmed and its tooltip says what is
+    /// missing, such as "Choose a file first". (H6)
+    pub fn needs(mut self, has: bool, missing: &str) -> Self {
+        if !has {
+            self.missing = Some(missing.into());
+        }
+        self
+    }
+
+    /// It is doing its work now, and can't be pressed again. (Q6)
+    pub fn busy(mut self, is_busy: bool) -> Self {
+        self.is_busy = is_busy;
+        self
+    }
+
+    /// The button also has one of these names at other times. It is as wide as the longest. (N2)
+    pub fn room_for(mut self, names: &[&str]) -> Self {
+        self.room_for = names.iter().map(|name| name.to_string()).collect();
+        self
+    }
+
+    /// Returns whether it was pressed.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        let can_run = self.can_run();
+        self.add(ui).clicked() && can_run
+    }
+
+    pub(super) fn can_run(&self) -> bool {
+        self.missing.is_none() && !self.is_busy
+    }
+
+    /// How wide it is going to be.
+    pub(super) fn width(&self, ui: &Ui) -> f32 {
+        let names = self.room_for.iter().chain([&self.name]);
+        let widest = names.map(|name| text(ui, name).size().x);
+        let widest = widest.fold(0.0, f32::max);
+        let width = match (self.has_name, self.icon.is_some()) {
+            (true, true) => 2.0 * PADDING - 2.0 + ICON + GAP + widest,
+            (true, false) => 2.0 * PADDING + widest,
+            _ => ui.spacing().interact_size.y,
+        };
+        width.ceil()
+    }
+
+    pub(super) fn add(self, ui: &mut Ui) -> Response {
+        let name = text(ui, if self.has_name { &self.name } else { "" });
+        let icon = if self.icon.is_some() { ICON } else { 0.0 };
+        let size = vec2(self.width(ui), ui.spacing().interact_size.y);
+        let (rect, item) = ui.allocate_exact_size(size, Sense::click());
+        let can_run = self.can_run();
+        item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &self.name));
+        if ui.is_rect_visible(rect) {
+            self.paint(ui, rect, &item, name, icon);
+        }
+        let mut about = match (self.has_name, self.about.is_empty()) {
+            (_, false) => self.about,
+            (false, _) => self.name,
+            _ => String::new(),
+        };
+        if let Some(missing) = self.missing.filter(|missing| !missing.is_empty()) {
+            about = format!("{about}\n{missing}").trim_start().into();
+        }
+        item.tip(about)
+    }
+
+    fn paint(
+        &self,
+        ui: &Ui,
+        rect: Rect,
+        item: &Response,
+        name: std::sync::Arc<egui::Galley>,
+        icon: f32,
+    ) {
+        let (painter, visuals) = (ui.painter(), ui.visuals());
+        let round = style::round(ui.ctx(), 9.0);
+        let lift = Lift::of(item);
+        let color = match self.weight {
+            _ if self.missing.is_some() => {
+                if self.weight != Weight::Quiet {
+                    super::flat(painter, visuals, rect, round);
+                }
+                off(visuals)
+            }
+            Weight::Solid(kind) => {
+                let lift = if self.is_busy { Lift::Rest } else { lift };
+                style::block(painter, visuals, rect, round, kind, lift)
+            }
+            Weight::Quiet => {
+                let part = match lift {
+                    Lift::Rest => 0.0,
+                    Lift::Over => 0.13,
+                    Lift::Down => 0.22,
+                };
+                if part > 0.0 && !self.is_busy {
+                    painter.add(raised(painter, visuals, rect, round, part));
+                    painter.rect_stroke(rect, round, style::rim(visuals), StrokeKind::Inside);
+                }
+                visuals.text_color()
+            }
+        };
+        focus_ring(ui, item, rect, round);
+        let is_down = lift == Lift::Down && self.missing.is_none() && !self.is_busy;
+        let rect = rect.translate(vec2(0.0, if is_down { 1.0 } else { 0.0 }));
+        let gap = if self.has_name && icon > 0.0 {
+            GAP
+        } else {
+            0.0
+        };
+        let all = icon + gap + name.size().x;
+        let mut x = rect.center().x - all / 2.0;
+        if let Some(of_command) = self.icon {
+            let slot = Rect::from_min_size(pos2(x, rect.top()), vec2(ICON, rect.height()));
+            match self.is_busy {
+                true => work::turn(ui, slot.center(), 7.0, color),
+                false => of_command.paint(painter, slot, ICON, color),
+            }
+            x += icon + gap;
+        } else if self.is_busy {
+            // (without an icon, there is only room for it in place of the name)
+            work::turn(ui, rect.center(), 7.0, color);
+            return;
+        }
+        let at = Align2::LEFT_CENTER.anchor_size(pos2(x, rect.center().y), name.size());
+        painter.galley(at.min, name, color);
+    }
+}

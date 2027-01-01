@@ -442,7 +442,13 @@ pub(crate) fn popup(popup: Popup<'_>, add: impl FnOnce(&mut Ui)) {
     show(popup, None, Side::Below, 0.0, add);
 }
 
-fn show(popup: Popup<'_>, opener: Option<Id>, side: Side, gap: f32, add: impl FnOnce(&mut Ui)) {
+pub(crate) fn show(
+    popup: Popup<'_>,
+    opener: Option<Id>,
+    side: Side,
+    gap: f32,
+    add: impl FnOnce(&mut Ui),
+) {
     let (ctx, id, anchor) = (popup.ctx().clone(), popup.get_id(), popup.get_anchor());
     let layer = LayerId::new(Order::Foreground, id);
     let show = || {
@@ -501,6 +507,12 @@ impl Row {
             is_one_of: false,
             can_run: true,
         }
+    }
+
+    /// One of several choices.
+    pub fn one_of(mut self, on: bool) -> Self {
+        (self.checked, self.is_one_of) = (Some(on), true);
+        self
     }
 
     /// An entry that opens a menu beside it. (M8, M13)

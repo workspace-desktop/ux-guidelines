@@ -12,6 +12,7 @@ pub mod icon;
 pub mod look;
 pub mod menu;
 mod outside;
+pub mod parts;
 pub mod style;
 pub mod tip;
 
