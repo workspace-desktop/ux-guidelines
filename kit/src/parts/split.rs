@@ -149,18 +149,18 @@ pub(crate) fn handle(ui: &Ui, id: Id, rect: Rect, is_below: bool, name: &str) ->
     let (painter, visuals) = (ui.painter(), ui.visuals());
     let is_used = item.hovered() || item.dragged();
     let middle = rect.center();
-    let line = Stroke::new(1.0, veil(visuals, if is_used { 0.4 } else { 0.16 }));
+    let line = Stroke::new(1.5, veil(visuals, if is_used { 0.6 } else { 0.34 }));
     let grip = if is_below {
         painter.hline(rect.x_range(), middle.y, line);
-        vec2(36.0, 4.0)
+        vec2(40.0, 5.0)
     } else {
         painter.vline(middle.x, rect.y_range(), line);
-        vec2(4.0, 36.0)
+        vec2(5.0, 40.0)
     };
     // (what can be grabbed can be seen: S5)
     let grip = Rect::from_center_size(middle, grip);
     let round = style::round(ui.ctx(), 2.0);
-    let color = style::mark(visuals, if is_used { 0.75 } else { 0.5 });
+    let color = style::mark(visuals, if is_used { 0.9 } else { 0.66 });
     painter.rect_filled(grip, round, color);
     if style::has_ring(&item) {
         let ring = style::ring(visuals);

@@ -47,6 +47,9 @@ pub const PIN: Icon = Icon(regular::PUSH_PIN);
 pub const TILES: Icon = Icon(regular::SQUARES_FOUR);
 pub const CALENDAR: Icon = Icon(regular::CALENDAR_BLANK);
 pub const TODAY: Icon = Icon(regular::CALENDAR_DOT);
+pub const STAR: Icon = Icon(regular::STAR);
+/// A few more commands, for what is open.
+pub const DOTS: Icon = Icon(regular::DOTS_THREE_VERTICAL);
 pub const HELP: Icon = Icon(regular::QUESTION);
 /// What something says: that it worked, that it needs attention, and that it failed.
 pub const GOOD: Icon = Icon(regular::CHECK_CIRCLE);

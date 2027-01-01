@@ -50,8 +50,10 @@ const BARS: [Bar; 3] = [Bar::Header, Bar::Top, Bar::Bottom];
 #[derive(Clone, Debug, PartialEq)]
 pub enum Fixed<C> {
     Command(C),
-    /// The title, the tabs or the path. It always stays, and so does the main menu.
+    /// The title or the tabs. They always stay, and so does the main menu.
     Main,
+    /// The path in the second row.
+    Path,
     Menu,
     /// What the bottom bar says, such as the number of items.
     Info,
@@ -264,6 +266,7 @@ impl<C: Clone + PartialEq> Own<C> {
                 Fixed::Filter => ("Filter", Some(icon::FILTER)),
                 Fixed::Search => ("Search this page", Some(icon::SEARCH)),
                 Fixed::Main | Fixed::Menu => return None,
+                Fixed::Path => ("Path", Some(icon::PATH)),
                 Fixed::Tabs => ("Number of tabs", Some(icon::TILES)),
             };
             let command = Command::new(Pick::Back(it.clone()), name);
@@ -324,6 +327,8 @@ fn is_own<C: PartialEq>(slot: &Slot<C>, id: &C) -> bool {
     matches!(slot, Slot::Own(own) if own == id)
 }
 
+/// The room for the small arrow of a choice.
+const ARROW: f32 = 18.0;
 const DOT: Icon = Icon(regular::DOT_OUTLINE);
 const STRETCH: Icon = Icon(regular::ARROWS_HORIZONTAL);
 
@@ -483,12 +488,16 @@ pub(crate) fn space(is_on: bool) -> Size {
     Size::Space(if is_on { SPACE } else { 0.0 })
 }
 
-/// How wide a button with a word is.
+/// How wide its button is.
 pub(crate) fn width<C>(ui: &Ui, command: &Command<C>) -> f32 {
+    let arrow = if command.is_choice() { ARROW } else { 0.0 };
+    if command.label().is_empty() {
+        return header::BUTTON + arrow;
+    }
     let font = TextStyle::Button.resolve(ui.style());
     let name = (ui.painter()).layout_no_wrap(command.name.clone(), font, Color32::WHITE);
     let icon = command.icon.map_or(0.0, |_| 24.0);
-    (name.size().x + icon + 18.0).ceil()
+    (name.size().x + icon + 18.0 + arrow).ceil()
 }
 
 /// How something looks that people can change now. Call it before the button itself.
@@ -680,7 +689,9 @@ impl<C: Clone + PartialEq> Row<'_, C> {
             Act::To(other) => {
                 let it = list.remove(n);
                 // (where the buttons of the app are at first)
-                let has_room = |it: &Slot<C>| matches!(it, Slot::Space | Slot::Fixed(Fixed::Main));
+                let has_room = |it: &Slot<C>| {
+                    matches!(it, Slot::Space | Slot::Fixed(Fixed::Main | Fixed::Path))
+                };
                 let to = self.own.now.bars[other as usize].iter().position(has_room);
                 self.own
                     .insert(other, to.map_or(usize::MAX, |to| to + 1), it);

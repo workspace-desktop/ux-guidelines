@@ -44,6 +44,10 @@ pub struct Command<C> {
     pub(crate) checked: Option<bool>,
     is_one_of: bool,
     pub(crate) missing: Option<String>,
+    /// A button shows no word, only the icon.
+    is_small: bool,
+    /// A button opens this. With `true`, it looks like a field with the choice in it.
+    pub(crate) opens: Option<(Vec<Item<C>>, bool)>,
 }
 
 impl<C> Command<C> {
@@ -57,6 +61,8 @@ impl<C> Command<C> {
             checked: None,
             is_one_of: false,
             missing: None,
+            is_small: false,
+            opens: None,
         }
     }
 
@@ -80,6 +86,35 @@ impl<C> Command<C> {
 
     pub(crate) fn at_end(&self) -> &str {
         &self.says
+    }
+
+    /// Its button is only the icon, for a few that people know well. The tooltip has the word. (H5, H6)
+    pub fn small(mut self) -> Self {
+        self.is_small = true;
+        self
+    }
+
+    /// Its button opens these, as the three dots do. Such a command is only for buttons: the main menu
+    /// has the entries themselves somewhere, and doesn't show this one.
+    pub fn opens(mut self, items: Vec<Item<C>>) -> Self {
+        self.opens = Some((items, false));
+        self
+    }
+
+    /// The same for one of several choices. Its button looks like a field, with the icon of what is
+    /// chosen and a small arrow.
+    pub fn chooses(mut self, items: Vec<Item<C>>) -> Self {
+        self.opens = Some((items, true));
+        self
+    }
+
+    /// The word on its button.
+    pub(crate) fn label(&self) -> &str {
+        if self.is_small { "" } else { &self.name }
+    }
+
+    pub(crate) fn is_choice(&self) -> bool {
+        matches!(self.opens, Some((_, true)))
     }
 
     /// Something that is on or off.
@@ -114,6 +149,9 @@ impl<C> Command<C> {
             checked: self.checked,
             is_one_of: self.is_one_of,
             missing: self.missing,
+            is_small: self.is_small,
+            // (only its button needs them, and that has the one of the app)
+            opens: None,
         }
     }
 
@@ -430,6 +468,7 @@ fn entries<C: Clone>(ui: &mut Ui, items: &[Item<C>]) -> Option<C> {
                 };
                 row.submenu(ui, |ui| chosen = chosen.take().or(entries(ui, items)));
             }
+            Item::Command(command) if command.opens.is_some() => {}
             Item::Command(command) => {
                 let row = Row {
                     icon: command.icon,

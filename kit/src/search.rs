@@ -354,9 +354,12 @@ impl Search {
         };
         for item in menu {
             match item {
+                Item::Command(command) if command.opens.is_some() => {}
                 Item::Command(command) => add(command, ""),
                 Item::Menu(_, group, items) => items.iter().for_each(|item| {
-                    if let Item::Command(command) = item {
+                    if let Item::Command(command) = item
+                        && command.opens.is_none()
+                    {
                         add(command, group);
                     }
                 }),

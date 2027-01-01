@@ -41,6 +41,11 @@ enum Do {
     /// Anything that only says that it would run.
     Say(&'static str),
     Look(Layout),
+    /// Only for the button that chooses one of them.
+    Looks,
+    Star,
+    /// Only for the three dots.
+    More,
     Preview,
     Hidden,
     Sidebar,
@@ -77,6 +82,7 @@ struct File {
     /// How many days ago it was changed.
     days: u32,
     is_gone: bool,
+    is_starred: bool,
 }
 
 /// What is in a tab.
@@ -390,6 +396,7 @@ impl Files {
     fn preview(&self) -> Command<Do> {
         Command::new(Do::Preview, "Preview")
             .icon(icon::VIEW)
+            .small()
             .checked(self.has_preview)
     }
 
@@ -600,6 +607,36 @@ impl Window {
             let command = Command::new(Do::Look(layout), name).icon(icon);
             command.one_of(self.files.layout == layout).into()
         };
+        let layouts = || -> Vec<Item<Do>> {
+            vec![
+                layout(Layout::Table, "Table", Icon(regular::TABLE)),
+                layout(Layout::Tree, "Tree", Icon(regular::TREE_VIEW)),
+                layout(Layout::Tiles, "Tiles", icon::TILES),
+            ]
+        };
+        let now = match self.files.layout {
+            Layout::Table => Icon(regular::TABLE),
+            Layout::Tree => Icon(regular::TREE_VIEW),
+            Layout::Tiles => icon::TILES,
+        };
+        let here = &self.files.all[self.tabs.page().folder()];
+        let star = Command::new(Do::Star, "Star this folder")
+            .icon(icon::STAR)
+            .small()
+            .checked(here.is_starred);
+        let hidden = Command::new(Do::Hidden, "Hidden files")
+            .keys(ctrl, Key::H)
+            .checked(self.files.shows_hidden);
+        let more = vec![
+            new_folder().into(),
+            say("Paste", icon::PASTE).keys(ctrl, Key::V).into(),
+            select_all().into(),
+            Item::Line,
+            hidden.clone().into(),
+            say("Open terminal here", icon::TERMINAL).into(),
+            Item::Line,
+            say("Properties of this folder", icon::PROPERTIES).into(),
+        ];
         let for_files = |command: Command<Do>| command.needs(chosen > 0, NEEDS_FILE);
         let for_one = |command: Command<Do>| command.needs(chosen == 1, "Choose one file first");
         vec![
@@ -644,34 +681,45 @@ impl Window {
             group(
                 "View",
                 icon::VIEW,
-                vec![
-                    layout(Layout::Table, "Table", Icon(regular::TABLE)),
-                    layout(Layout::Tree, "Tree", Icon(regular::TREE_VIEW)),
-                    layout(Layout::Tiles, "Tiles", icon::TILES),
-                    Item::Line,
-                    say("Reload", Icon(regular::ARROW_CLOCKWISE)).into(),
-                    self.sidebar().into(),
-                    Command::new(Do::BottomBar, "Bottom bar")
-                        .checked(self.own.has_bottom())
-                        .into(),
-                    self.files.preview().into(),
-                    Command::new(Do::Hidden, "Hidden files")
-                        .keys(ctrl, Key::H)
-                        .checked(self.files.shows_hidden)
-                        .into(),
-                    Command::new(Do::Filter, "Filter this list")
-                        .icon(icon::FILTER)
-                        .keys(ctrl, Key::F)
-                        .into(),
-                    Item::Line,
-                    Command::new(Do::Buttons, "Edit mode")
-                        .icon(icon::CHANGE)
-                        .into(),
-                    Command::new(Do::Standard, "Restore standard buttons")
-                        .icon(icon::UNDO)
-                        .needs(!self.own.is_standard(), "These are the standard buttons")
-                        .into(),
-                ],
+                layouts()
+                    .into_iter()
+                    .chain([
+                        // (these two are only for buttons)
+                        Command::new(Do::Looks, "View of the list")
+                            .icon(now)
+                            .small()
+                            .chooses(layouts())
+                            .into(),
+                        Command::new(Do::More, "More for this folder")
+                            .icon(icon::DOTS)
+                            .small()
+                            .opens(more)
+                            .into(),
+                        Item::Line,
+                        star.into(),
+                        say("Open terminal here", icon::TERMINAL).into(),
+                        say("Properties of this folder", icon::PROPERTIES).into(),
+                        say("Reload", Icon(regular::ARROW_CLOCKWISE)).into(),
+                        self.sidebar().into(),
+                        Command::new(Do::BottomBar, "Bottom bar")
+                            .checked(self.own.has_bottom())
+                            .into(),
+                        self.files.preview().into(),
+                        hidden.into(),
+                        Command::new(Do::Filter, "Filter this list")
+                            .icon(icon::FILTER)
+                            .keys(ctrl, Key::F)
+                            .into(),
+                        Item::Line,
+                        Command::new(Do::Buttons, "Edit mode")
+                            .icon(icon::CHANGE)
+                            .into(),
+                        Command::new(Do::Standard, "Restore standard buttons")
+                            .icon(icon::UNDO)
+                            .needs(!self.own.is_standard(), "These are the standard buttons")
+                            .into(),
+                    ])
+                    .collect(),
             ),
             group("Appearance", Icon(regular::PALETTE), looks(ui)),
         ]
@@ -743,6 +791,7 @@ impl Window {
                     size: 0,
                     days: 0,
                     is_gone: false,
+                    is_starred: false,
                 });
             }
             Do::Rename => {
@@ -762,6 +811,8 @@ impl Window {
             }
             Do::Say(what) => self.files.said = format!("This would run: {what}"),
             Do::Look(layout) => self.files.layout = layout,
+            Do::Looks | Do::More => {}
+            Do::Star => self.files.all[here].is_starred ^= true,
             Do::Preview => self.files.has_preview ^= true,
             Do::Hidden => self.files.shows_hidden ^= true,
             Do::Sidebar => self.sidebar.toggle(),
@@ -964,6 +1015,7 @@ fn files() -> Vec<File> {
             },
             days: (n * 13 % 40) as u32,
             is_gone: false,
+            is_starred: false,
         });
         (all.len() - 1, all.clone())
     };
@@ -1007,7 +1059,11 @@ fn main() -> eframe::Result {
         tabs: Tabs::new("Home", Page::new(HOME))
             .icon(icon::FOLDER)
             .copies(Page::clone),
-        own: Own::new([vec![Do::NewFolder], vec![Do::Trash, Do::Preview], vec![]]),
+        own: Own::new([
+            vec![],
+            vec![Do::Looks, Do::Star, Do::Preview, Do::More],
+            vec![],
+        ]),
         sidebar: Sidebar::default(),
         search: Search::default(),
     };

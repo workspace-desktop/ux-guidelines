@@ -76,7 +76,7 @@ impl<'a, C: Clone + PartialEq> Second<'a, C> {
     pub fn own(mut self, own: &'a mut Own<C>, all: &[Item<C>]) -> Self {
         let fixed = |it: &Command<C>| Slot::Fixed(Fixed::Command(it.id.clone()));
         let before = self.nav.iter().map(fixed);
-        let before = before.chain([Slot::Fixed(Fixed::Main)]).collect();
+        let before = before.chain([Slot::Fixed(Fixed::Path)]).collect();
         let after = self.search.iter().map(|_| Slot::Fixed(Fixed::Search));
         let row = own.row(Bar::Top, all, before, after.collect());
         self.actions = row.commands();
@@ -122,7 +122,7 @@ impl<'a, C: Clone + PartialEq> Second<'a, C> {
         let mut slots: Vec<(usize, Part)> = match &own {
             Some(own) => own.parts(|it| match it {
                 Fixed::Command(id) => self.nav.iter().position(|it| it.id == *id).map(Part::Nav),
-                Fixed::Main => Some(Part::Path),
+                Fixed::Path => Some(Part::Path),
                 Fixed::Search => Some(Part::Search),
                 _ => None,
             }),
@@ -181,7 +181,15 @@ impl<'a, C: Clone + PartialEq> Second<'a, C> {
             dots.push((x - gap / 2.0, *next));
             let (command, name, id) = match part {
                 Part::Path => {
-                    chosen = chosen.or(path(ui, shape, &self.path));
+                    let way = path(ui, shape, &self.path);
+                    let Some(own) = own.as_mut().filter(|own| own.is_on()) else {
+                        chosen = chosen.or(way);
+                        continue;
+                    };
+                    own::mark(ui, shape, false);
+                    let item = header::button(ui, place, shape, "second path", None, "", true);
+                    item.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Path"));
+                    own.change(ui, item, at, "Path");
                     continue;
                 }
                 Part::Search => {
@@ -210,7 +218,7 @@ impl<'a, C: Clone + PartialEq> Second<'a, C> {
                 Part::Nav(n) => (&self.nav[n], "", ("second nav", n)),
                 Part::Action(n) => {
                     let action = &self.actions[n];
-                    (action, action.name.as_str(), ("second action", n))
+                    (action, action.label(), ("second action", n))
                 }
             };
             let can_run = command.can_run() || is_on;
@@ -222,15 +230,14 @@ impl<'a, C: Clone + PartialEq> Second<'a, C> {
             item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &command.name));
             if let Some(own) = &mut own {
                 if is_on {
+                    header::arrow(ui, shape, command);
                     own.change(ui, item, at, &command.name);
                     continue;
                 }
                 own.context(ui, &item, at);
             }
-            if item.clicked() && can_run {
-                chosen = Some(command.id.clone());
-            }
-            item.tip(command.about(ui.ctx()));
+            chosen = chosen.or(header::press(ui, &item, shape, command));
+            item.tip(header::about(ui, command));
         }
         if let Some(own) = &mut own {
             own.dots(ui, row, gap, &dots);

@@ -263,7 +263,7 @@ impl<'a, C: Clone + PartialEq> Bottom<'a, C> {
                     continue;
                 }
                 Part::Jump(n) => (&self.jumps[n], "", ("bottom", n)),
-                Part::Action(n) => (&own[n], own[n].name.as_str(), ("bottom own", n)),
+                Part::Action(n) => (&own[n], own[n].label(), ("bottom own", n)),
             };
             let can_run = command.can_run() || is_on;
             match &self.own {
@@ -275,15 +275,14 @@ impl<'a, C: Clone + PartialEq> Bottom<'a, C> {
             item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &command.name));
             if let Some(own) = &mut self.own {
                 if is_on {
+                    header::arrow(ui, shape, command);
                     own.change(ui, item, at, &command.name);
                     continue;
                 }
                 own.context(ui, &item, at);
             }
-            if item.clicked() && can_run {
-                chosen = Some(command.id.clone());
-            }
-            item.tip(command.about(ui.ctx()));
+            chosen = chosen.or(header::press(ui, &item, shape, command));
+            item.tip(header::about(ui, command));
         }
         if let Some(own) = &mut self.own {
             own.dots(ui, bar, gap, &dots);

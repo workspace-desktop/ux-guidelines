@@ -432,20 +432,7 @@ impl<'a, C: Clone + PartialEq> Header<'a, C> {
         let free = ui.interact(bar, Id::unique("kit-bar"), sense);
         frame::grab_area(&free);
 
-        let font = TextStyle::Button.resolve(ui.style());
-        let measure = |action: &Command<C>| {
-            let name = action.name.clone();
-            let text = ui
-                .painter()
-                .layout_no_wrap(name, font.clone(), visuals.text_color());
-            let icon = if action.icon.is_some() {
-                18.0 + 6.0
-            } else {
-                0.0
-            };
-            (text.size().x + icon + 18.0).ceil()
-        };
-        let widths: Vec<f32> = self.actions.iter().map(measure).collect();
+        let widths: Vec<f32> = self.actions.iter().map(|it| own::width(ui, it)).collect();
         let is_forward = |command: &Command<C>| command.icon == Some(icon::FORWARD);
         let nav: Vec<bool> = self.nav.iter().map(is_forward).collect();
         let look = look(ui.ctx());
@@ -571,7 +558,7 @@ impl<'a, C: Clone + PartialEq> Header<'a, C> {
                         continue;
                     };
                     let (name, kind, n) = match part {
-                        Part::Action(n) => (command.name.as_str(), "action", *n),
+                        Part::Action(n) => (command.label(), "action", *n),
                         Part::Nav(n) => ("", "nav", *n),
                         Part::Sidebar => ("", "start", 0),
                         Part::Search => ("", "search", 0),
@@ -580,19 +567,18 @@ impl<'a, C: Clone + PartialEq> Header<'a, C> {
                     let (can_run, id) = (command.can_run() || is_on, (kind, n));
                     if let Some(own) = own.as_ref().filter(|_| is_on) {
                         own::mark(ui, shape, own.is_held(place_of(part)));
-                    } else if !name.is_empty() {
+                    } else if kind == "action" {
                         on(ui, shape, command);
                     }
                     let item = button(ui, place, shape, id, command.icon, name, can_run);
                     item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &command.name));
                     if let Some(own) = own.as_mut().filter(|_| is_on) {
+                        arrow(ui, shape, command);
                         own.change(ui, item, place_of(part), &command.name);
                         continue;
                     }
-                    if item.clicked() && can_run {
-                        chosen = Some(command.id.clone());
-                    }
-                    item.tip(command.about(ui.ctx()))
+                    chosen = chosen.or(press(ui, &item, shape, command));
+                    item.tip(about(ui, command))
                 }
             };
             frame::moves_window(&item);
@@ -849,9 +835,46 @@ fn count(ui: &Ui, rect: Rect, count: usize) {
 
 /// A button for something that is on now has a surface. (C1)
 pub(crate) fn on<C>(ui: &Ui, rect: Rect, command: &Command<C>) {
+    if command.is_choice() {
+        let round = style::round(ui.ctx(), 8.0);
+        style::hollow(ui.painter(), ui.visuals(), rect, round, None);
+    }
     if command.checked == Some(true) {
         let round = style::round(ui.ctx(), 8.0);
         style::chip(ui.painter(), ui.visuals(), rect, round);
+    }
+}
+
+/// What a click on the button of a command does: it is chosen, or it opens its menu. `rect` is what
+/// people see of it.
+pub(crate) fn press<C: Clone>(
+    ui: &Ui,
+    item: &Response,
+    rect: Rect,
+    command: &Command<C>,
+) -> Option<C> {
+    let Some((items, _)) = &command.opens else {
+        return (item.clicked() && command.can_run()).then(|| command.id.clone());
+    };
+    arrow(ui, rect, command);
+    // (it opens towards the middle of the window)
+    let to_left = rect.center().x > ui.ctx().content_rect().center().x;
+    menu::button(item, to_left, items)
+}
+
+/// The mark of a choice, also in the edit mode.
+pub(crate) fn arrow<C>(ui: &Ui, rect: Rect, command: &Command<C>) {
+    if command.is_choice() {
+        let slot = rect.with_min_x(rect.right() - 24.0);
+        icon::DOWN.paint(ui.painter(), slot, 12.0, ui.visuals().text_color());
+    }
+}
+
+/// What the tooltip says. A menu is where it would be.
+pub(crate) fn about<C>(ui: &Ui, command: &Command<C>) -> String {
+    match command.opens.is_some() && Popup::is_any_open(ui.ctx()) {
+        true => String::new(),
+        false => command.about(ui.ctx()),
     }
 }
 

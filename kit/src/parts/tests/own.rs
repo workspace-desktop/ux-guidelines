@@ -269,3 +269,66 @@ fn the_bottom_bar_can_be_hidden_and_comes_for_its_filter() {
     bars.wait();
     assert_eq!(bars.count("To the bottom"), 0);
 }
+
+#[test]
+fn the_path_can_be_removed_and_comes_back_to_its_place() {
+    let mut bars = Bars::new([vec![], vec![0], vec![]]);
+    let is_between = |bars: &Bars| {
+        let [back, path, copy] = ["Back", "Path", "Copy"].map(|name| bars.window.rect(name));
+        back.right() < path.left() && path.right() < copy.left()
+    };
+    assert!(is_between(&bars));
+    bars.click("Path");
+    bars.click("Remove");
+    assert_eq!(bars.count("Path"), 0);
+    bars.add("Path", "Item count", true);
+    assert!(is_between(&bars));
+}
+
+#[test]
+fn a_button_with_a_menu_opens_it_in_every_bar() {
+    let choice = |all: Vec<Item<u8>>| {
+        Command::new(0, "View")
+            .icon(icon::VIEW)
+            .small()
+            .chooses(all)
+    };
+    let all = || {
+        vec![
+            Command::new(1, "As a table").into(),
+            Command::new(2, "As a tree").into(),
+        ]
+    };
+    for bar in 0..3 {
+        let mut buttons = [vec![], vec![], vec![]];
+        buttons[bar] = vec![0];
+        let (mut window, mut own) = (Window::new(), Own::new(buttons));
+        let menu: Vec<Item<u8>> = vec![
+            choice(all()).into(),
+            Command::new(3, "Quit").icon(icon::CLOSE).into(),
+        ];
+        let mut did = Vec::new();
+        let mut click = |name: &str, window: &mut Window| {
+            let mut show = |ui: &mut Ui| {
+                did.extend(Header::new("Home", &menu).own(&mut own).show(ui));
+                did.extend(Second::new().own(&mut own, &menu).show(ui));
+                did.extend(Bottom::new("10 items").own(&mut own, &menu).show(ui));
+            };
+            for _ in 0..3 {
+                window.frame(vec![], &mut show);
+            }
+            let at = window.rect(name).center();
+            window.drag(at, at, &mut show);
+            for _ in 0..3 {
+                window.frame(vec![], &mut show);
+            }
+        };
+        click("View", &mut window);
+        click("As a tree", &mut window);
+        // (the main menu has the entries somewhere else, so it doesn't show the button)
+        click("Main menu", &mut window);
+        assert_eq!(window.all("View").len(), 1, "only the button");
+        assert_eq!(window.all("Quit").len(), 1);
+        assert_eq!(did, [2], "{bar}");
+    }
+}
