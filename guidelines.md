@@ -326,6 +326,8 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **C12. What lies in front of the window may be frosted too, such as a question or a notice.** It shows the content behind it, blurred. People see that it is a layer of its own, and that their work is still there. C3 is met over anything that can be behind it. It is solid if the person has turned blur off or wants a higher contrast, and while the desktop says that the computer is too slow for it. No setting for blur is shared by all desktops. Workspace tells apps whether it blurs, and other desktops can say it with [ext-background-effect-v1](https://wayland.app/protocols/ext-background-effect-v1).
 
+**C13. Things keep a distance from each other.** What lights up under the pointer stays at least 4 px away from the lines and the controls beside it. A menu and its submenu have such a gap too. The first row of a list doesn't touch the line above it, and a field has free room above and below it in its bar. Without that, two edges melt into one, and the window looks cramped.
+
 ## Questions, errors and undo
 
 **Q1. Offer undo instead of asking "Are you sure?".** People click such questions away without reading. Ask only if undo is impossible.

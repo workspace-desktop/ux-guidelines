@@ -8,8 +8,8 @@
 use crate::look::look;
 use crate::{icon, outside, parts, style};
 use egui::{
-    Context, FocusDirection, FontId, Id, Key, Modifiers, Order, Popup, Rect, Response, RichText,
-    Role, Sense, Tooltip, Ui, Vec2, WidgetInfo, WidgetText, vec2,
+    Context, FocusDirection, FontId, Frame, Id, Key, Margin, Modifiers, Order, Popup, Rect,
+    Response, RichText, Role, Sense, Tooltip, Ui, Vec2, WidgetInfo, WidgetText, vec2,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -53,7 +53,10 @@ fn show(item: Response, is_open: bool, add: impl FnOnce(&mut Ui)) -> Response {
         if (is_by_keyboard || is_open) && !is_covered {
             tooltip.popup = tooltip.popup.open(true);
         }
-        tooltip.show(add);
+        tooltip.show(|ui| {
+            let around = Frame::NONE.inner_margin(Margin::symmetric(5, 3));
+            around.show(ui, add);
+        });
     });
     item
 }

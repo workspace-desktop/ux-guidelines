@@ -15,10 +15,10 @@ use egui::{
     pos2, vec2,
 };
 
-const HEIGHT: f32 = 40.0;
+const HEIGHT: f32 = 46.0;
 const SHAPE: f32 = 30.0;
 const GAP: f32 = 4.0;
-const MARGIN: f32 = 6.0;
+const MARGIN: f32 = 8.0;
 /// How narrow the path gets before the actions leave.
 const PATH: f32 = 180.0;
 /// How wide the search for only this page is. In a narrow window, it gives way to the path.

@@ -17,6 +17,7 @@ enum Do {
     Tab(Act),
     Go(&'static str),
     Save,
+    Trash,
 }
 
 /// An app with everything that can be around a page.
@@ -29,6 +30,9 @@ struct All {
     did: Vec<Do>,
     /// What the search finds first after a while.
     more: Vec<&'static str>,
+    /// What is open in the list of the page, and what is chosen there.
+    folder: &'static str,
+    picked: Picked<usize>,
     /// What the page that was drawn last is called.
     shown: &'static str,
 }
@@ -49,6 +53,8 @@ impl All {
             filter: String::new(),
             did: Vec::new(),
             more: Vec::new(),
+            folder: "a",
+            picked: Picked::default(),
             shown: "",
         };
         for _ in 0..3 {
@@ -66,11 +72,14 @@ impl All {
             filter,
             did,
             more,
+            folder,
+            picked,
             shown,
         } = self;
         let mut what = None;
         window.frame(events, |ui| {
             let save = Command::new(Do::Save, "Save").icon(icon::SAVE);
+            let trash = Command::new(Do::Trash, "Trash").keys(Modifiers::NONE, Key::Delete);
             let mut menu: Vec<Item<Do>> = vec![Item::Menu(
                 icon::FILE,
                 "File".into(),
@@ -92,7 +101,7 @@ impl All {
                     search,
                 )
                 .tabs(tabs, Some(Command::new(Do::New, "New tab").icon(icon::ADD)))
-                .actions([save.clone()])
+                .actions([save.clone(), trash])
                 .show(ui);
             if search.is_open() {
                 let all = more.iter().copied().chain(["Saturn", "Mars"]);
@@ -119,6 +128,10 @@ impl All {
             what = what.or(tabs.show(ui, Some(Do::New), |ui, page| {
                 *shown = page;
                 Button::new("In the page").show(ui);
+                let picture = Picture::Icon(icon::FILE, egui::Color32::GRAY);
+                let thing = |_| Thing::new(picture, "Thing");
+                let name = format!("List in {folder}");
+                List::new(&name, picked).show(ui, 3, |n| n, thing);
                 None
             }));
         });
@@ -129,6 +142,7 @@ impl All {
                 Do::Search => search.open(),
                 Do::New => tabs.open("New", "New"),
                 Do::Tab(act) => tabs.run(act),
+                Do::Go(to) => *folder = to,
                 _ => {}
             }
         }
@@ -172,6 +186,18 @@ impl All {
         let mut press = event(key, true);
         if let Event::Key { modifiers, .. } = &mut press {
             *modifiers = Modifiers::COMMAND;
+        }
+        self.frame(vec![press]);
+        self.window.modifiers = Modifiers::NONE;
+        self.settle();
+    }
+
+    fn ctrl_shift(&mut self, key: Key) {
+        let held = Modifiers::COMMAND | Modifiers::SHIFT;
+        self.window.modifiers = held;
+        let mut press = event(key, true);
+        if let Event::Key { modifiers, .. } = &mut press {
+            *modifiers = held;
         }
         self.frame(vec![press]);
         self.window.modifiers = Modifiers::NONE;
@@ -663,22 +689,6 @@ fn the_overview_is_one_stop_and_scrolls_along() {
 }
 
 #[test]
-fn old_pictures_of_tabs_are_not_shown_in_another_size() {
-    let mut app = All::new(900.0, &["a", "b"]);
-    let count = |app: &All| {
-        let words = |shape: &egui::epaint::ClippedShape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "In the page");
-        let all = app.window.shapes.iter().filter(|shape| words(shape));
-        all.count()
-    };
-    app.tabs.run(Act::Overview);
-    app.settle();
-    assert_eq!(count(&app), 2);
-    app.window.ctx.set_pixels_per_point(1.5);
-    app.settle();
-    assert_eq!(count(&app), 0);
-}
-
-#[test]
 fn the_keyboard_goes_back_when_the_sidebar_closes() {
     let mut app = All::new(500.0, &["a"]);
     app.tab_to("In the page");
@@ -715,7 +725,12 @@ fn the_tab_key_only_stops_at_what_can_be_seen() {
         let focused = app.focused();
         let rect = focused.and_then(|id| app.window.ctx.read_response(id));
         if let Some(rect) = rect.map(|it| it.rect) {
-            assert!(rect.height() < 100.0, "{rect} is the whole sidebar");
+            // (the list in the page is as high as that)
+            let is_list = rect == app.window.rect("List in a");
+            assert!(
+                is_list || rect.height() < 100.0,
+                "{rect} is the whole sidebar"
+            );
             stops.insert(focused);
         }
     }
@@ -782,4 +797,167 @@ fn a_page_that_cannot_open_is_left_out() {
     assert_eq!(now.get(), "Artists");
     window.press(Key::ArrowLeft, add);
     assert_eq!(now.get(), "Songs");
+}
+
+#[test]
+fn keys_in_the_overview_are_not_for_the_page_behind_it() {
+    let mut app = All::new(900.0, &["x1", "b", "x2"]);
+    app.tabs.run(Act::Overview);
+    app.settle();
+    app.frame(vec![Event::Text("x".into())]);
+    app.settle();
+    app.tab_to("x2");
+    app.key(Key::Home);
+    app.did.clear();
+    app.key(Key::Delete);
+    assert_eq!((app.names(), app.did.len()), ("b x2".into(), 0));
+    // the next one that can be seen has the keyboard
+    app.key(Key::Enter);
+    assert_eq!(app.shown, "x2");
+
+    // other keys of the app end it first
+    app.tabs.run(Act::Overview);
+    app.settle();
+    app.key(Key::Delete);
+    assert_eq!(app.did.pop(), None);
+    app.click("Trash");
+    assert_eq!(app.did.pop(), Some(Do::Trash));
+    assert!(app.has("In the page"));
+    // and its own keys don't open it again
+    for is_open in [true, false, true] {
+        app.ctrl_shift(Key::O);
+        assert_eq!(app.tabs.is_overview(), is_open);
+    }
+}
+
+#[test]
+fn the_keyboard_goes_to_the_list_of_what_was_found() {
+    let mut app = All::new(900.0, &["a"]);
+    app.tab_to("List in a");
+    let list = app.focused();
+    app.ctrl(Key::K);
+    app.frame(vec![Event::Text("Sat".into())]);
+    app.settle();
+    app.key(Key::Enter);
+    assert_eq!(app.folder, "Saturn");
+    let now = app.focused();
+    assert!(now.is_some() && now != list, "{now:?}");
+    app.key(Key::ArrowDown);
+    assert_eq!(app.picked.one(), Some(&1));
+}
+
+#[test]
+fn the_button_gets_the_keyboard_if_nothing_had_it() {
+    let mut app = All::new(500.0, &["a"]);
+    app.ctrl(Key::B);
+    app.key(Key::Escape);
+    app.did.clear();
+    app.key(Key::Enter);
+    assert_eq!(app.did, [Do::Sidebar]);
+    app.key(Key::Escape);
+
+    // an old place doesn't count the next time
+    app.tab_to("In the page");
+    app.ctrl(Key::B);
+    for _ in 0..4 {
+        app.key(Key::Tab);
+    }
+    app.ctrl(Key::B);
+    app.tab_to("Back");
+    let before = app.focused();
+    app.ctrl(Key::B);
+    app.key(Key::Escape);
+    assert_eq!(app.focused(), before);
+}
+
+#[test]
+fn what_people_have_seen_is_what_enter_opens() {
+    let mut app = All::new(900.0, &["a"]);
+    app.ctrl(Key::K);
+    app.frame(vec![Event::Text("r".into())]);
+    // (at once, the best one is still the first)
+    app.more = vec!["Mercury"];
+    app.frame(vec![]);
+    app.window.time += 1.0;
+    app.frame(vec![]);
+    app.more = vec!["Uranus", "Mercury"];
+    app.settle();
+    app.key(Key::Enter);
+    assert_eq!(app.did.pop(), Some(Do::Go("Mercury")));
+}
+
+#[test]
+fn a_page_becomes_its_picture_and_grows_again() {
+    let mut app = All::new(900.0, &["a", "b"]);
+    let widest = |app: &All| {
+        let text = |it: &egui::epaint::ClippedShape| match &it.shape {
+            egui::Shape::Text(text) if text.galley.text() == "In the page" => {
+                Some(text.visual_bounding_rect().width())
+            }
+            _ => None,
+        };
+        app.window
+            .shapes
+            .iter()
+            .filter_map(text)
+            .fold(0.0, f32::max)
+    };
+    let full = widest(&app);
+    for (is_grid, goal) in [(true, 0.0), (false, full)] {
+        app.tabs.run(Act::Overview);
+        let mut all = Vec::new();
+        for _ in 0..15 {
+            app.frame(vec![]);
+            all.push(widest(&app));
+        }
+        let steps = all
+            .windows(2)
+            .filter(|it| (it[0] - it[1]).abs() > 0.1)
+            .count();
+        assert!(steps > 4, "{is_grid}: {all:?}");
+        let end = all[14];
+        assert!(if is_grid {
+            end < 0.7 * full
+        } else {
+            end == goal
+        });
+    }
+}
+
+#[test]
+fn pictures_of_tabs_stay_when_the_desktop_changes() {
+    let mut app = All::new(900.0, &["a", "b"]);
+    app.tabs.run(Act::Overview);
+    app.settle();
+    for change in 0..3 {
+        let mut look = crate::look::look(&app.window.ctx);
+        match change {
+            // (Workspace has no blur while the computer is busy)
+            0 => look.blur = 0.0,
+            1 => look.is_dark = false,
+            _ => app.window.ctx.set_pixels_per_point(2.0),
+        }
+        crate::look::set_look(&app.window.ctx, look);
+        app.settle();
+        let of = |it: &egui::epaint::ClippedShape| match &it.shape {
+            egui::Shape::Text(text) if text.galley.text() == "In the page" => {
+                // (where its letters are in the picture with all of them)
+                let all = text
+                    .galley
+                    .rows
+                    .iter()
+                    .flat_map(|row| &row.visuals.mesh.vertices);
+                Some(all.map(|it| it.uv).collect::<Vec<_>>())
+            }
+            _ => None,
+        };
+        let all: Vec<_> = app.window.shapes.iter().filter_map(of).collect();
+        let font = egui::TextStyle::Button.resolve(&app.window.ctx.global_style());
+        let now = app.window.ctx.fonts_mut(|fonts| {
+            fonts.layout_no_wrap("In the page".into(), font, egui::Color32::WHITE)
+        });
+        let now = now.rows.iter().flat_map(|row| &row.visuals.mesh.vertices);
+        let now: Vec<_> = now.map(|it| it.uv).collect();
+        assert_eq!(all, [now.clone(), now], "{change}");
+    }
 }

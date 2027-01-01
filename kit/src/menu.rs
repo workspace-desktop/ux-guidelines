@@ -12,7 +12,7 @@ use crate::outside;
 use crate::parts::{keep, kept};
 use crate::style::{self, accent, dim, mark, off, raised, ring};
 use crate::tip::Tip;
-use egui::containers::menu::{MenuState, SubMenu};
+use egui::containers::menu::{MenuConfig, MenuState, SubMenu};
 use egui::{
     Align2, Color32, Context, Event, FontId, Frame, Id, Key, KeyboardShortcut, LayerId, Margin,
     Modifiers, Order, Popup, PopupCloseBehavior, Pos2, Rect, RectAlign, Response, Role, ScrollArea,
@@ -25,6 +25,8 @@ const ROW: f32 = 32.0;
 /// What can be seen between two rows that are lit. What can be clicked has no gaps.
 const APART: f32 = 2.0;
 const ICON: f32 = 18.0;
+/// Between a menu and the one that opens beside it.
+const BESIDE: f32 = 4.0;
 /// Between a name and its shortcut.
 const BETWEEN: f32 = 28.0;
 /// At both ends of the menu bar.
@@ -582,9 +584,7 @@ impl Row {
             Some(Place {
                 beside: response.interact_rect.expand2(vec2(0.0, around.y / 2.0)),
                 side: Side::Right,
-                // They touch: on a window between them, the pointer could give that the keyboard.
-                // (The room is up to two points wider than what is in it.)
-                gap: around.x / 2.0 - 2.0,
+                gap: around.x / 2.0 + BESIDE,
                 size,
             })
         };
@@ -607,7 +607,10 @@ impl Row {
             return;
         }
         let show = || {
-            let shown = SubMenu::new().show(ui, &response, |ui| contents(ui, |_| {}, add));
+            let config = MenuConfig::find(ui).submenu_gap(BESIDE);
+            let shown = SubMenu::new()
+                .config(config)
+                .show(ui, &response, |ui| contents(ui, |_| {}, add));
             shown.map(|menu| menu.inner)
         };
         let layer = LayerId::new(Order::Foreground, id);

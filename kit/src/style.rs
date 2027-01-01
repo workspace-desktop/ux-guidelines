@@ -34,6 +34,12 @@ pub fn ring(visuals: &Visuals) -> Stroke {
     Stroke::new(2.0, readable(accent(visuals), visuals, &all))
 }
 
+/// The same for a text field. Nothing makes that brighter, so the ring has the accent color itself
+/// wherever that can be seen.
+pub fn field_ring(visuals: &Visuals) -> Stroke {
+    Stroke::new(2.0, readable(accent(visuals), visuals, &backs(visuals)))
+}
+
 /// The accent color of the desktop, a little stronger if it could hardly be seen here. It is for
 /// what is chosen, what is on and what has the keyboard.
 pub fn accent(visuals: &Visuals) -> Color32 {
@@ -510,10 +516,21 @@ pub(crate) fn window(
     rect: Rect,
     round: impl Into<CornerRadius>,
 ) {
+    painter.add(window_shape(painter, visuals, rect, round));
+}
+
+pub(crate) fn window_shape(
+    painter: &Painter,
+    visuals: &Visuals,
+    rect: Rect,
+    round: impl Into<CornerRadius>,
+) -> Shape {
     let round = round.into();
     let [top, bottom] = window_colors(visuals.dark_mode);
-    painter.rect_filled(rect, round, bottom);
-    painter.add(fading(painter, rect, round, top, false));
+    Shape::Vec(vec![
+        RectShape::filled(rect, round, bottom).into(),
+        fading(painter, rect, round, top, false),
+    ])
 }
 
 pub(crate) fn install(ctx: &Context) {
@@ -548,6 +565,8 @@ pub(crate) fn install(ctx: &Context) {
             scroll.handle_min_length = 40.0;
             // (S4)
             style.spacing.interact_size = vec2(34.0, 34.0);
+            // (nothing touches what is beside it)
+            style.spacing.item_spacing = vec2(10.0, 10.0);
         });
     }
     ctx.options_mut(|options| {

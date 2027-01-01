@@ -669,6 +669,10 @@ impl Window {
     fn run(&mut self, ui: &Ui, what: Do) {
         self.files.said.clear();
         let mut look = look(ui.ctx());
+        // What happens to a page can be seen.
+        if !matches!(what, Do::Tab(_) | Do::Sidebar | Do::Search) {
+            self.tabs.end_overview();
+        }
         let here = self.tabs.page().folder();
         let page = self.tabs.page_mut();
         match what {

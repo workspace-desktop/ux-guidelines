@@ -1,5 +1,5 @@
 use super::thing::Cell;
-use super::{Field, Thing, focus_ring, keep, kept, own_id, short};
+use super::{Field, Thing, focus_ring, own_id, short};
 use crate::icon;
 use crate::menu::{self, Item};
 use crate::style::{self, accent, raised, veil};
@@ -19,6 +19,8 @@ use std::hash::Hash;
 /// opens. (S7)
 const ROW: f32 = 30.0;
 const APART: f32 = 6.0;
+/// Above the first ones, so that they don't touch the line there.
+const ABOVE: f32 = 6.0;
 /// The same for tiles.
 const TILE: Vec2 = Thing::TILE;
 const TILES_APART: f32 = 12.0;
@@ -26,14 +28,18 @@ const TILES_APART: f32 = 12.0;
 const BESIDE: f32 = 24.0;
 const BELOW: f32 = 64.0;
 /// The names of the columns.
-const HEAD: f32 = 30.0;
+const HEAD: f32 = 36.0;
 /// How narrow a column can get, and the first one before others leave.
 const LEAST: f32 = 56.0;
 const LEAST_NAME: f32 = 170.0;
+/// What is free between the name of a column and the line beside it.
+const BETWEEN: f32 = 5.0;
 /// How wide the line between two columns is for the pointer. (T6)
 const LINE: f32 = 10.0;
 /// The place of something that isn't in the list yet.
 const LATER: usize = usize::MAX;
+/// How long the whole list is searched for that in every frame, in seconds.
+const SEARCHES: f64 = 5.0;
 /// How soon the next letter has to come when people type a name, in seconds.
 const TYPING: f64 = 1.0;
 
@@ -53,8 +59,10 @@ pub struct Picked<K> {
     /// To the top or to the bottom.
     jump: Option<Align>,
     /// What was in the list when it was searched for something that comes later: how much, the first
-    /// and the last. It is only searched again when that is different.
+    /// and the last. After a while, it is only searched again when that is different.
     searched: Option<(usize, K, K)>,
+    /// Until then, in seconds.
+    searches: Option<f64>,
 }
 
 impl<K> Default for Picked<K> {
@@ -67,6 +75,7 @@ impl<K> Default for Picked<K> {
             shows: false,
             jump: None,
             searched: None,
+            searches: None,
         }
     }
 }
@@ -101,12 +110,19 @@ impl<K: Clone + Eq + Hash> Picked<K> {
         // (the list finds its place)
         self.at = Some((LATER, key.clone()));
         self.from = Some((LATER, key));
-        (self.shows, self.searched) = (true, None);
+        (self.shows, self.searched, self.searches) = (true, None, None);
+        self.give_up_rename();
+    }
+
+    /// Somebody wants something else before the field for the new name was there.
+    fn give_up_rename(&mut self) {
+        self.renames.take_if(|(.., is_new)| *is_new);
     }
 
     /// Choose exactly these, such as for "Select all". The keyboard stays where it is.
     pub fn set(&mut self, keys: impl IntoIterator<Item = K>) {
         self.all = keys.into_iter().collect();
+        self.give_up_rename();
     }
 
     /// Choose nothing. The keyboard stays where it is, so for another folder take a new [`Picked`].
@@ -116,6 +132,7 @@ impl<K: Clone + Eq + Hash> Picked<K> {
         for place in [&mut self.at, &mut self.from] {
             place.take_if(|(n, _)| *n == LATER);
         }
+        self.give_up_rename();
     }
 
     /// The place of the keyboard, if there is one already.
@@ -135,7 +152,7 @@ impl<K: Clone + Eq + Hash> Picked<K> {
     }
 
     /// Put a text field in place of its name. What people typed comes back as [`Did::Rename`], also
-    /// if they leave the field or scroll away from it.
+    /// if they only leave the field.
     pub fn rename(&mut self, key: K, name: impl Into<String>) {
         self.only(key.clone());
         self.renames = Some((key, name.into(), true));
@@ -291,17 +308,17 @@ impl Places {
     fn rect(&self, n: usize) -> Rect {
         let (x, y) = (n % self.across, n / self.across);
         let x = self.view.left() + x as f32 * (self.size.x + self.apart);
-        let y = y as f64 * self.step() - self.down;
+        let y = f64::from(ABOVE) + y as f64 * self.step() - self.down;
         Rect::from_min_size(pos2(x, self.view.top() + y as f32), self.size)
     }
 
     fn height(&self, count: usize) -> f32 {
-        (count.div_ceil(self.across) as f64 * self.step()) as f32 + BELOW
+        (count.div_ceil(self.across) as f64 * self.step()) as f32 + ABOVE + BELOW
     }
 
     /// Those that touch what is between these two heights, which count from the top of the list.
     fn lines(&self, from: f64, to: f64, count: usize) -> std::ops::Range<usize> {
-        let line = |y: f64| (y.max(0.0) / self.step()) as usize * self.across;
+        let line = |y: f64| ((y - f64::from(ABOVE)).max(0.0) / self.step()) as usize * self.across;
         line(from).min(count)..(line(to) + self.across).min(count)
     }
 
@@ -367,13 +384,12 @@ where
         // With another name it is another list, which scrolls by itself. The keyboard stays in it,
         // such as when people go to another folder.
         let here = own_id(ui, "kit-list");
-        if let Some(before) = kept::<Id>(ui.ctx(), here)
-            && before != id
-            && ui.memory(|m| m.has_focus(before))
-        {
+        let before = ui.data_mut(|d| std::mem::replace(d.get_temp_mut_or(here, id), id));
+        let before = Some(before).filter(|before| *before != id);
+        let goes_on = before.is_some_and(|before| ui.memory(|m| m.has_focus(before)));
+        if goes_on {
             ui.memory_mut(|m| m.request_focus(id));
         }
-        keep(ui.ctx(), here, id);
         let whole = ui.available_rect_before_wrap();
         ui.allocate_rect(whole, Sense::hover());
         let has_head = !self.columns.is_empty() && !self.has_tiles;
@@ -400,7 +416,16 @@ where
             ui.ctx()
                 .accesskit_node_builder(id, |node| node.set_multiselectable());
         }
-        self.find(count, &key);
+        self.find(count, ui.input(|i| i.time), &key);
+        // The keyboard needs a place that can be seen. (K6)
+        let uses_keys = uses_keys(ui);
+        if (goes_on || list.gained_focus()) && uses_keys && self.picked.at.is_none() && count > 0 {
+            let is_chosen = |n: &usize| self.picked.has(&key(*n));
+            let first = (0..count).find(|n| self.picked.is_empty() || is_chosen(n));
+            let first = first.unwrap_or(0);
+            self.picked.at = Some((first, key(first)));
+            (self.picked.from, self.picked.shows) = (self.picked.at.clone(), true);
+        }
         let mut did = None;
         if list.has_focus() && !Popup::is_any_open(ui.ctx()) {
             let page = (f64::from(view.height()) / places.step()) as usize;
@@ -425,7 +450,13 @@ where
                 ui.scroll_to_rect(ui.min_rect(), Some(to));
             }
             let band = self.band(ui, &list, &places, count, &key);
-            for n in places.shown(count) {
+            // (the field for a new name stays there, or the keyboard would be lost)
+            let shown = places.shown(count);
+            let renamed = at.filter(|at| {
+                let is_it = |(it, ..): &(K, String, bool)| *it == key(*at);
+                !shown.contains(at) && self.picked.renames.as_ref().is_some_and(is_it)
+            });
+            for n in shown.chain(renamed) {
                 let (rect, known) = (places.rect(n), key(n));
                 let own = id.with(&known);
                 // (the keyboard is in the list, and not in each of them)
@@ -473,7 +504,7 @@ where
                 painter.rect_stroke(band, round, line, StrokeKind::Inside);
             }
         });
-        // (somebody has scrolled away from it)
+        // (it is gone)
         if !has_field && self.picked.renames.as_ref().is_some_and(|(.., new)| !new) {
             did = did.or(self.end_rename());
         }
@@ -481,10 +512,6 @@ where
             && let Some(add) = self.empty.take()
         {
             add(&mut ui.new_child(UiBuilder::new().max_rect(view).id_salt((id, "empty"))));
-        }
-        if uses_keys(ui) && self.picked.place().is_none() {
-            // (something has to show where the keyboard is: K6)
-            focus_ring(ui, &list, whole, style::round(ui.ctx(), 8.0));
         }
         // Only a plain click on free space ends the choice. (S8)
         if list.clicked_by(PointerButton::Primary) && !ui.input(|i| i.modifiers.any()) {
@@ -511,11 +538,12 @@ where
     }
 
     /// Where the keyboard is now, if the order has changed or something is gone.
-    fn find(&mut self, count: usize, key: &impl Fn(usize) -> K) {
+    fn find(&mut self, count: usize, time: f64, key: &impl Fn(usize) -> K) {
         let picked = &mut *self.picked;
         let last = count.checked_sub(1);
         let now = last.map(|last| (count, key(0), key(last)));
-        let is_same = picked.searched == now;
+        let until = *picked.searches.get_or_insert(time + SEARCHES);
+        let is_same = picked.searched == now && time > until;
         picked.searched = now;
         for place in [&mut picked.from, &mut picked.at] {
             let Some((n, known)) = place else {
@@ -539,12 +567,15 @@ where
             // (what comes after it has its place now)
             let now = found.or(last.map(|last| last.min(*n)));
             *place = now.map(|n| (n, key(n)));
+            // (what gets a new name stays in view when others come before it)
+            picked.shows |= picked.renames.is_some();
         }
     }
 
     /// Go to this place. Shift chooses all up to there, and Ctrl chooses nothing.
     fn go(&mut self, to: usize, how: Modifiers, key: &impl Fn(usize) -> K) {
         let (is_one, picked) = (self.is_one, &mut *self.picked);
+        picked.give_up_rename();
         picked.at = Some((to, key(to)));
         picked.shows = true;
         if how.shift && !is_one {
@@ -562,6 +593,7 @@ where
 
     fn toggle(&mut self, n: usize, key: &impl Fn(usize) -> K) {
         let (known, picked) = (key(n), &mut *self.picked);
+        picked.give_up_rename();
         if !picked.all.remove(&known) {
             picked.all.insert(known.clone());
         }
@@ -912,7 +944,12 @@ where
                 WidgetInfo::labeled(Role::ColumnHeader, true, format!("{name}{sorted}"))
             });
             let (painter, visuals) = (ui.painter(), ui.visuals());
-            let (shape, round) = (rect.shrink2(vec2(1.0, 1.0)), style::round(ui.ctx(), 7.0));
+            // (it touches neither the lines beside it nor the one below: C1)
+            let shape = Rect::from_min_max(
+                rect.min + vec2(if n == 0 { 0.0 } else { BETWEEN }, 3.0),
+                rect.max - vec2(BETWEEN, 5.0),
+            );
+            let round = style::round(ui.ctx(), 7.0);
             if item.hovered() {
                 painter.add(raised(painter, visuals, shape, round, 0.1));
             }
@@ -953,7 +990,7 @@ where
             let (painter, visuals) = (ui.painter(), ui.visuals());
             let is_used = line.hovered() || line.dragged();
             let stroke = Stroke::new(1.0, veil(visuals, if is_used { 0.6 } else { 0.2 }));
-            painter.vline(x, hit.y_range().shrink(7.0), stroke);
+            painter.vline(x, hit.y_range().shrink(10.0), stroke);
             let line = line.on_hover_and_drag_cursor(CursorIcon::ResizeColumn);
             if let Some(now) = line.interact_pointer_pos().filter(|_| line.dragged()) {
                 // (the line stays under the pointer, as far as the names have room)
@@ -969,7 +1006,7 @@ where
 }
 
 /// Whether the last thing that somebody used was the keyboard. After a double click on a folder, a
-/// ring around all of the next one would only be in the way.
+/// ring in the next one would only be in the way.
 fn uses_keys(ui: &Ui) -> bool {
     let id = Id::unique("kit-list-uses-keys");
     let last = ui.input(|i| {

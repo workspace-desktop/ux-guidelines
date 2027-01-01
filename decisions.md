@@ -218,6 +218,14 @@ For now, it is Adwaita Sans. Silas likes it better than the font that comes with
 
 Adwaita Sans is made for screens, and GNOME uses it already. Its license, the SIL Open Font License, allows apps to bring it along, so the kit has it built in and every app looks the same on every computer.
 
+## 24. Which buttons in the header bar are glass?
+
+The window buttons look like drops of glass. The menu button did too, but the buttons beside it didn't, which looked as if it belonged to the window buttons. It is flat now. These are the options:
+
+![Three header bars. In A, only the window buttons are glass. In B, all buttons with only an icon are glass. In C, no button is glass.](mockups/header-buttons.png)
+
+**Recommendation:** A. The window buttons are the same in every app, and the glass sets them apart from the commands of the app. In B, the bar has up to eight circles, and nothing stands out any more. In C, the window buttons look like commands of the app.
+
 ## Where I would push back
 
 **A full header bar still needs a free spot.** I first wrote that nobody can grab a window whose bar is full. That was wrong, because pulling on a button works. I would still keep the 48 px from H9. Pulling on a button is one of those things people can't see, and tabs only move themselves.

@@ -13,19 +13,19 @@ use crate::style::{self, dim, off, raised, ring};
 use crate::tabs::{self, Strip, Tabs};
 use crate::tip::Tip;
 use egui::{
-    Align2, Frame, Id, Panel, Popup, Rect, Response, Role, Sense, StrokeKind, TextStyle, Ui,
-    WidgetInfo, pos2, vec2,
+    Align2, Context, Frame, Id, Panel, Popup, Rect, Response, Role, Sense, StrokeKind, TextStyle,
+    Ui, WidgetInfo, pos2, vec2,
 };
 
 /// How high the bar and its buttons are. (H4)
-pub const HEIGHT: f32 = 42.0;
+pub const HEIGHT: f32 = 46.0;
 pub const BUTTON: f32 = 34.0;
 /// There is always a free area of this width to grab the window. (H9)
 const GRAB: f32 = 48.0;
 /// How narrow the title gets before anything leaves. It has all the room that is left.
 const TITLE: f32 = 120.0;
 const GAP: f32 = 4.0;
-const MARGIN: f32 = 6.0;
+const MARGIN: f32 = 8.0;
 /// Beside the window buttons, so that they aren't under the edge that resizes the window.
 const EDGE: f32 = 5.0;
 /// How high the main menu is as a row of its own.
@@ -41,6 +41,49 @@ pub struct Header<'a, C> {
     pages: Vec<Command<C>>,
     actions: Vec<Command<C>>,
     menu: &'a [Item<C>],
+    /// What was clicked has nothing to do with the page, so the overview of the tabs stays.
+    stays: bool,
+}
+
+/// What had the keyboard before something else took it, and gets it back. (K7)
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Before {
+    had: Option<Option<Id>>,
+    /// For so many frames, it can turn out that this isn't there any more.
+    checks: u8,
+}
+
+impl Before {
+    /// Only the first call counts until it is given back.
+    pub fn remember(&mut self, ctx: &Context) {
+        if self.had.is_none() {
+            self.had = Some(ctx.memory(|memory| memory.focused()));
+        }
+    }
+
+    pub fn forget(&mut self) {
+        self.had = None;
+    }
+
+    /// `button` gets it if nothing had it.
+    pub fn give_back(&mut self, ctx: &Context, button: Id) {
+        let to = self.had.take().flatten().unwrap_or(button);
+        ctx.memory_mut(|memory| memory.request_focus(to));
+        self.checks = 4;
+    }
+
+    /// Call it in each frame. The button also gets it if the page has changed since.
+    pub fn check(&mut self, ctx: &Context, button: Id) {
+        if self.checks == 0 {
+            return;
+        }
+        self.checks -= 1;
+        if ctx.memory(|memory| memory.focused()).is_none() {
+            ctx.memory_mut(|memory| memory.request_focus(button));
+            self.checks = 0;
+        }
+        ctx.request_repaint();
+    }
 }
 
 /// A part of the bar, with its place.
@@ -176,6 +219,7 @@ impl<'a, C: Clone> Header<'a, C> {
             pages: Vec::new(),
             actions: Vec::new(),
             menu,
+            stays: false,
         }
     }
 
@@ -233,6 +277,12 @@ impl<'a, C: Clone> Header<'a, C> {
         };
         let is_searching = |it: &Self| (it.search.as_ref()).is_some_and(|(.., it)| it.is_open());
         let was_searching = is_searching(&self);
+        if let Some((.., search)) = &mut self.search {
+            search.check(ui.ctx());
+        }
+        if let Some(tabs) = &mut self.tabs {
+            tabs.take_keys(ui.ctx());
+        }
         let mut chosen = panel.show(ui, |ui| self.bar(ui, is_button, &rest)).inner;
         if !is_button {
             let panel = Panel::top("kit-menu-bar")
@@ -269,6 +319,12 @@ impl<'a, C: Clone> Header<'a, C> {
             && let Some((.., search)) = &mut self.search
         {
             search.close(ui.ctx());
+        }
+        if chosen.is_some()
+            && !self.stays
+            && let Some(tabs) = &mut self.tabs
+        {
+            tabs.end_overview();
         }
         chosen
     }
@@ -336,7 +392,7 @@ impl<'a, C: Clone> Header<'a, C> {
         }
         let plan = plan_now;
 
-        let (mut chosen, mut items) = (None, Vec::new());
+        let (mut chosen, mut items, mut stays) = (None, Vec::new(), false);
         // The order on the screen is also that of the Tab key. (K5)
         for (part, x, width) in &plan.parts {
             let corner = bar.min + vec2(*x, 0.0);
@@ -382,11 +438,7 @@ impl<'a, C: Clone> Header<'a, C> {
                         true => (icon::MENU, "Main menu"),
                         false => (icon::REST, "More"),
                     };
-                    let id = Id::unique(("kit-header-button", "menu"));
-                    let item = ui.interact(place, id, Sense::click_and_drag());
-                    let popup = Popup::default_response_id(&item);
-                    let is_open = Popup::is_id_open(ui.ctx(), popup);
-                    frame::knob(ui, &item, place, icon, 15.0, is_open);
+                    let item = button(ui, place, shape, "menu", Some(icon), "", true);
                     item.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
                     chosen = chosen.or(self.main_menu(&item, &plan.moved, rest));
                     // (the menu is where the tooltip would be)
@@ -415,6 +467,7 @@ impl<'a, C: Clone> Header<'a, C> {
                     let item = button(ui, place, shape, id, command.icon, name, can_run);
                     item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &command.name));
                     if item.clicked() && can_run {
+                        stays = matches!(part, Part::Sidebar | Part::Search);
                         chosen = Some(command.id.clone());
                     }
                     item.tip(command.about(ui.ctx()))
@@ -424,6 +477,7 @@ impl<'a, C: Clone> Header<'a, C> {
             items.push(item);
         }
         frame::window_menu(&free, &items);
+        self.stays = stays;
         chosen
     }
 
@@ -720,7 +774,7 @@ pub(crate) fn button(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput, ViewportCommand};
+    use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, ViewportCommand};
 
     #[test]
     fn nothing_is_lost_or_covered_at_any_width() {
@@ -949,8 +1003,8 @@ mod tests {
         }
     }
 
-    const BACK: Pos2 = pos2(MARGIN + 17.0, 21.0);
-    const FORWARD: Pos2 = pos2(MARGIN + 17.0 + BUTTON + GAP, 21.0);
+    const BACK: Pos2 = pos2(MARGIN + 17.0, HEIGHT / 2.0);
+    const FORWARD: Pos2 = pos2(MARGIN + 17.0 + BUTTON + GAP, HEIGHT / 2.0);
 
     #[test]
     fn pulling_on_a_button_moves_the_window_and_does_nothing_else() {
@@ -1280,7 +1334,7 @@ mod tests {
         }
         // the whole shape of the button to close is free
         for x in [984.0, 990.0, 966.5] {
-            test.click(pos2(x, 21.0));
+            test.click(pos2(x, HEIGHT / 2.0));
             let told = std::mem::take(&mut test.told);
             assert_eq!(told, [ViewportCommand::Close], "{x}");
         }

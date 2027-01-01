@@ -16,7 +16,7 @@ use egui::{
 };
 
 /// (B1)
-pub const HEIGHT: f32 = 38.0;
+pub const HEIGHT: f32 = 44.0;
 const FIELD: f32 = 28.0;
 const MARGIN: f32 = 8.0;
 const GAP: f32 = 4.0;

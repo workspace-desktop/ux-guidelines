@@ -2,7 +2,7 @@
 //! window. (L1 to L7)
 
 use crate::frame;
-use crate::header::{self, BUTTON};
+use crate::header::{self, BUTTON, Before};
 use crate::icon;
 use crate::menu::{Command, Item};
 use crate::parts::{Field, Picture, empty, short, tell_chosen};
@@ -17,6 +17,8 @@ use std::borrow::Cow;
 const ROW: f32 = 34.0;
 const APART: f32 = 4.0;
 const GROUP: f32 = 40.0;
+/// After this time, people have seen which result Enter opens, in seconds.
+const SEEN: f64 = 0.3;
 /// Wider lines are hard to read.
 const WIDEST: f32 = 860.0;
 
@@ -27,13 +29,15 @@ pub struct Search {
     is_open: bool,
     /// It has just opened, and the keyboard goes there.
     is_new: bool,
-    /// What had the keyboard before, and gets it back. (K7)
-    before: Option<Id>,
+    before: Before,
     /// Which of the results Enter opens.
     at: usize,
-    /// That one, if the person went to it: its kind, its name and its place. Results that come later
-    /// don't change what it is.
+    /// That one: its kind, its name and its place. Results that come later don't change what it is,
+    /// if the person went to it or has had the time to see it.
     known: Option<[String; 3]>,
+    has_moved: bool,
+    /// When the first results for this text were there.
+    since: Option<f64>,
     /// What the keys in the field do in the results.
     down: isize,
     runs: bool,
@@ -68,6 +72,10 @@ impl<'a, C> Found<'a, C> {
     }
 }
 
+fn button_id() -> Id {
+    header::button_id(("search", 0usize))
+}
+
 fn field_id() -> Id {
     Id::unique("kit-search")
 }
@@ -90,9 +98,13 @@ impl Search {
 
     /// It starts afresh the next time. The keyboard goes back to where it was.
     pub fn close(&mut self, ctx: &Context) {
-        let button = header::button_id(("search", 0usize));
-        let before = std::mem::take(self).before.unwrap_or(button);
-        ctx.memory_mut(|memory| memory.request_focus(before));
+        let mut before = std::mem::take(self).before;
+        before.give_back(ctx, button_id());
+        self.before = before;
+    }
+
+    pub(crate) fn check(&mut self, ctx: &Context) {
+        self.before.check(ctx, button_id());
     }
 
     /// The text field in the header bar. `hint` says what it finds, such as "Search all settings".
@@ -115,8 +127,7 @@ impl Search {
             return;
         }
         if std::mem::take(&mut self.is_new) {
-            let before = ctx.memory(|memory| memory.focused());
-            self.before = before.filter(|id| *id != field_id()).or(self.before);
+            self.before.remember(&ctx);
             ctx.memory_mut(|memory| memory.request_focus(field_id()));
         }
         let field = Field::new("Search everything", &mut self.text)
@@ -124,10 +135,11 @@ impl Search {
             .id(field_id());
         if field.at(ui, shape, shape.with_min_y(place.top())).changed() {
             (self.at, self.known) = (0, None);
+            (self.has_moved, self.since) = (false, None);
         }
         let id = header::button_id("close search");
         let item = ui.interact(close, id, Sense::click());
-        frame::knob(ui, &item, close, icon::CLOSE, 13.0, false);
+        frame::knob(ui, &item, close, icon::CLOSE, 13.0);
         item.widget_info(|| WidgetInfo::labeled(Role::Button, true, "End the search"));
         if item.clicked() {
             self.close(&ctx);
@@ -186,7 +198,12 @@ impl Search {
             return None;
         }
         let parts = |it: &Found<'_, C>| [it.kind, &it.name, &it.place].map(str::to_owned);
-        if let Some(known) = &self.known {
+        let now = ui.input(|i| i.time);
+        let since = *self.since.get_or_insert(now);
+        self.has_moved |= by != 0;
+        if !self.has_moved && now - since < SEEN {
+            self.at = 0;
+        } else if let Some(known) = &self.known {
             let is_it = |n: &usize| {
                 let it = all[*n];
                 known[1] == it.name && known[0] == it.kind && known[2] == it.place
@@ -196,9 +213,7 @@ impl Search {
             self.at = nearest.unwrap_or(self.at);
         }
         self.at = (self.at as isize + by).clamp(0, all.len() as isize - 1) as usize;
-        if by != 0 || self.known.is_some() {
-            self.known = Some(parts(all[self.at]));
-        }
+        self.known = Some(parts(all[self.at]));
         if runs {
             return Some(all[self.at].id.clone());
         }

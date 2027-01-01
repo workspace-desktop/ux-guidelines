@@ -5,16 +5,17 @@
 
 use crate::header::{self, BUTTON};
 use crate::icon::{self, Icon};
-use crate::look::{Look, look};
+use crate::look::look;
 use crate::menu::{self, Command, Item};
 use crate::parts::{Button, Field, short, tell_chosen};
 use crate::style::{self, dim, raised, veil};
 use crate::tip::Tip;
-use egui::epaint::ClippedShape;
+use egui::epaint::{ClippedShape, text::TextOptions};
+use egui::layers::ShapeIdx;
 use egui::{
-    Align2, CentralPanel, EventFilter, Frame, Id, Key, Modifiers, PointerButton, Popup, Rect,
-    Response, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
-    emath::TSTransform, pos2, vec2,
+    Align2, CentralPanel, Context, EventFilter, Frame, Id, Key, Modifiers, PointerButton, Popup,
+    Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
+    Visuals, WidgetInfo, emath::TSTransform, pos2, vec2,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -33,6 +34,8 @@ const CLOSED: usize = 20;
 /// The pictures in the overview.
 const PICTURE: f32 = 260.0;
 const BELOW: f32 = 40.0;
+/// How long a page takes to become its picture there, and the other way round, in seconds. (C5)
+const MOVES: f64 = 0.18;
 
 /// What people can do with the open tab. All of it is in the main menu, see [`Tabs::menu`]. (T2, T3)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,11 +67,10 @@ struct Tab {
 /// What was in a tab when it was seen last.
 #[derive(Clone)]
 struct Seen {
-    shapes: Arc<[ClippedShape]>,
+    shapes: Vec<ClippedShape>,
     place: Rect,
-    /// With other colors or in another size, nobody could read it.
-    look: Look,
-    scale: f32,
+    /// The colors of that time. With those of another theme, nobody could read it.
+    visuals: Arc<Visuals>,
 }
 
 /// The tabs without what is in them.
@@ -91,15 +93,25 @@ pub(crate) struct Strip {
     /// The first one in the row that isn't pinned, if not all of them have room.
     first: usize,
     seen: HashMap<u64, Seen>,
-    /// How full the picture with all letters is. (The pictures of the tabs need their letters in
-    /// there.)
-    letters: f32,
+    /// How full the picture with all letters is, and how they are drawn. (The pictures of the tabs
+    /// need their letters in there.)
+    letters: (f32, Option<(TextOptions, f32)>),
     is_overview: bool,
     /// The overview has just opened: it needs a picture of the open tab, and the keyboard goes to
     /// its search.
     needs_picture: bool,
     is_new: bool,
     search: String,
+    /// The one in the overview that has the keyboard while somebody presses Delete.
+    closes: Option<u64>,
+    /// A command has just ended the overview. If that is the command for it, it stays closed.
+    has_ended: bool,
+    /// The overview as it was drawn last, and where the picture of each tab was in it.
+    grid: Vec<ClippedShape>,
+    pictures: HashMap<u64, Rect>,
+    /// Whether that or the open tab was there in the last frame, and since when.
+    was_grid: bool,
+    since: Option<f64>,
     /// The one that is pulled, and where in the tab it was grabbed.
     pulled: Option<(u64, f32)>,
 }
@@ -223,6 +235,7 @@ impl Strip {
                     self.choose(id);
                 }
             }
+            Act::Overview if self.has_ended => {}
             Act::Overview => {
                 self.is_overview = !self.is_overview;
                 (self.is_new, self.needs_picture) = (self.is_overview, self.is_overview);
@@ -520,6 +533,108 @@ impl Strip {
         act
     }
 
+    /// The keys of the overview come before the shortcuts of the app, which are for the page that
+    /// nobody can see then.
+    pub(crate) fn take_keys(&mut self, ctx: &Context) {
+        (self.closes, self.has_ended) = (None, false);
+        if !self.is_overview || Popup::is_any_open(ctx) {
+            return;
+        }
+        let focused = ctx.memory(|m| m.focused());
+        let is_it = |tab: &&Tab| focused == Some(Id::unique(("kit-overview", tab.id)));
+        if let Some(tab) = self.all.iter().find(is_it)
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete))
+        {
+            self.closes = Some(tab.id);
+        }
+    }
+
+    pub(crate) fn end_overview(&mut self) {
+        self.has_ended |= std::mem::take(&mut self.is_overview);
+    }
+
+    /// When the picture with all letters is full, or the theme or the size changes, egui starts it
+    /// again, and the letters get other places there.
+    fn renew_letters(&mut self, ui: &Ui) {
+        let full = ui.fonts(|fonts| fonts.font_atlas_fill_ratio());
+        let how = Some((ui.visuals().text_options, ui.pixels_per_point()));
+        let (was_full, was) = std::mem::replace(&mut self.letters, (full, how));
+        if full >= was_full && how == was {
+            return;
+        }
+        let seen = self.seen.values_mut().flat_map(|seen| &mut seen.shapes);
+        for it in seen.chain(&mut self.grid) {
+            renew(ui, &mut it.shape);
+        }
+    }
+
+    /// How far the page has become its picture or the other way round, from 0 to 1.
+    fn moved(&mut self, ui: &Ui, is_grid: bool) -> f32 {
+        let now = ui.input(|i| i.time);
+        if std::mem::replace(&mut self.was_grid, is_grid) != is_grid {
+            self.since = Some(now).filter(|_| !look(ui.ctx()).is_calm);
+        }
+        let Some(since) = self.since else {
+            return 1.0;
+        };
+        let part = ((now - since) / MOVES) as f32;
+        if part >= 1.0 {
+            self.since = None;
+            return 1.0;
+        }
+        ui.ctx().request_repaint();
+        // (fast at first, and it comes to rest slowly)
+        1.0 - (1.0 - part).powi(3)
+    }
+
+    /// The open page shrinks to its picture, and the others appear around that.
+    fn shrink(&self, ui: &Ui, part: f32) {
+        let (Some(seen), Some(to)) = (self.seen.get(&self.now), self.pictures.get(&self.now))
+        else {
+            return;
+        };
+        let whole = ui.max_rect();
+        cover(ui, whole, 1.0 - part);
+        let view = seen.place.lerp_towards(to, part);
+        let round = style::round(ui.ctx(), 7.0);
+        style::window(ui.painter(), &seen.visuals, view, round);
+        paint_seen(ui, seen, view);
+        let edge = Stroke::new(1.0, veil(&seen.visuals, 0.2));
+        ui.painter()
+            .rect_stroke(view, round, edge, StrokeKind::Inside);
+    }
+
+    /// The other way round, with the page itself. It was drawn after `from`, and can be used already.
+    fn grow(&self, ui: &Ui, from: usize, back: ShapeIdx, part: f32) {
+        let whole = ui.max_rect();
+        let small = Rect::from_center_size(whole.center(), whole.size() * 0.9);
+        let small = self.pictures.get(&self.now).copied().unwrap_or(small);
+        let view = small.lerp_towards(&whole, part);
+        let to_view = fit(whole, view);
+        let round = style::round(ui.ctx(), 7.0);
+        let mut below = Vec::new();
+        let visuals = ui.visuals();
+        let painter = ui.painter();
+        below.push(Shape::rect_filled(
+            whole,
+            0.0,
+            visuals.window_fill.gamma_multiply(part),
+        ));
+        below.push(style::window_shape(painter, visuals, view, round));
+        let edge = Stroke::new(1.0, veil(visuals, 0.2 * (1.0 - part)));
+        below.push(Shape::rect_stroke(view, round, edge, StrokeKind::Outside));
+        painter.set(back, Shape::Vec(below));
+        ui.ctx().graphics_mut(|all| {
+            let all = all.entry(ui.layer_id());
+            for n in from..all.next_idx().0 {
+                all.mutate_shape(ShapeIdx(n), |it| {
+                    it.clip_rect = (to_view * it.clip_rect).intersect(view);
+                    it.shape.transform(to_view);
+                });
+            }
+        });
+    }
+
     /// Returns whether somebody wants a new tab.
     fn overview(&mut self, ui: &mut Ui, has_new: bool) -> bool {
         const MARGIN: f32 = 16.0;
@@ -534,6 +649,7 @@ impl Strip {
         let mut ends = is_escape;
         ui.horizontal(|ui| {
             let field = Field::search("Search the tabs", &mut self.search);
+            let field = field.id(Id::unique("kit-overview-search"));
             let item = field.width(280.0).show(ui);
             if std::mem::take(&mut self.is_new) {
                 item.request_focus();
@@ -567,7 +683,8 @@ impl Strip {
             return wants_new;
         }
         let mut act = None;
-        let of = |n: usize| Id::unique(("kit-overview", self.all[n].id));
+        let ids: Vec<u64> = self.all.iter().map(|tab| tab.id).collect();
+        let of = |n: usize| Id::unique(("kit-overview", ids[n]));
         let focused = (shown.iter()).position(|n| ui.memory(|m| m.has_focus(of(*n))));
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             // The pictures grow to fill the width. (T7)
@@ -603,6 +720,7 @@ impl Strip {
                 ui.memory_mut(|m| m.request_focus(of(shown[to])));
             }
             let open = shown.iter().position(|n| self.all[*n].id == self.now);
+            let is_first = self.pictures.is_empty();
             let stop = shown[to.or(focused).or(open).unwrap_or(0)];
             for line in shown.chunks(across) {
                 let size = vec2(room, width * 0.62 + BELOW);
@@ -611,7 +729,7 @@ impl Strip {
                     let corner = rect.min + vec2(2.0 + n as f32 * (width + GAP), 2.0);
                     let at = Rect::from_min_size(corner, vec2(width, size.y));
                     let is_stop = *tab == stop;
-                    if is_stop && to.is_some() {
+                    if is_stop && (to.is_some() || is_first) {
                         ui.scroll_to_rect(at.expand(GAP), None);
                     }
                     let did = self.picture(ui, at, *tab, is_stop);
@@ -622,11 +740,14 @@ impl Strip {
         match act {
             Some((n, None)) => self.choose(self.all[n].id),
             Some((n, Some(act))) => {
+                let count = self.all.len();
                 self.run(n, act);
                 // (the keyboard goes on with the one that is in its place now)
-                let next = n.min(self.all.len() - 1);
-                if act == Act::Close && focused.is_some_and(|at| shown[at] == n) {
-                    let next = Id::unique(("kit-overview", self.all[next].id));
+                if let Some(at) = focused.filter(|at| shown[*at] == n)
+                    && self.all.len() < count
+                {
+                    let next = shown.get(at + 1).or(at.checked_sub(1).map(|at| &shown[at]));
+                    let next = next.map_or(Id::unique("kit-overview-search"), |next| of(*next));
                     ui.memory_mut(|m| m.request_focus(next));
                 }
             }
@@ -636,8 +757,8 @@ impl Strip {
     }
 
     /// A tab in the overview. Returns what to do with it, or nothing to open it.
-    fn picture(&self, ui: &mut Ui, rect: Rect, n: usize, is_stop: bool) -> Option<Option<Act>> {
-        let (tab, is_open) = (&self.all[n], self.all[n].id == self.now);
+    fn picture(&mut self, ui: &mut Ui, rect: Rect, n: usize, is_stop: bool) -> Option<Option<Act>> {
+        let (tab, is_open) = (self.all[n].clone(), self.all[n].id == self.now);
         let id = Id::unique(("kit-overview", tab.id));
         let sense = if is_stop {
             Sense::click()
@@ -664,12 +785,14 @@ impl Strip {
         let mut view = rect.shrink(6.0);
         view.max.y = rect.bottom() - BELOW;
         let inner = style::round(ui.ctx(), 7.0);
-        style::window(painter, visuals, view, inner);
-        let (now, scale) = (look(ui.ctx()), ui.pixels_per_point());
-        let fits = |seen: &&Seen| seen.look == now && seen.scale == scale;
-        match self.seen.get(&tab.id).filter(fits) {
-            Some(seen) => paint_seen(ui, seen, view.shrink(1.0)),
+        self.pictures.insert(tab.id, view);
+        match self.seen.get(&tab.id) {
+            Some(seen) => {
+                style::window(painter, &seen.visuals, view, inner);
+                paint_seen(ui, seen, view.shrink(1.0));
+            }
             None => {
+                style::window(painter, visuals, view, inner);
                 let icon = tab.icon.unwrap_or(icon::FILE);
                 icon.paint(painter, view, 48.0, style::mark(visuals, 0.4));
             }
@@ -719,7 +842,7 @@ impl Strip {
             let ring = style::ring(visuals);
             painter.rect_stroke(rect.expand(2.0), round, ring, StrokeKind::Inside);
         }
-        if item.has_focus() && !tab.is_pinned && ui.input(|i| i.key_pressed(Key::Delete)) {
+        if self.closes.take_if(|id| *id == tab.id).is_some() && !tab.is_pinned {
             act = Some(Some(Act::Close));
         }
         act = act.or(menu::context(&item, &self.commands(n, false)).map(Some));
@@ -727,12 +850,33 @@ impl Strip {
     }
 }
 
+fn renew(ui: &Ui, shape: &mut Shape) {
+    match shape {
+        Shape::Text(text) => {
+            let job = (*text.galley.job).clone();
+            text.galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+        }
+        Shape::Vec(all) => all.iter_mut().for_each(|it| renew(ui, it)),
+        _ => {}
+    }
+}
+
+/// Makes `page` as large as `view`, which shows its upper left corner.
+fn fit(page: Rect, view: Rect) -> TSTransform {
+    let size = page.size().max(Vec2::splat(1.0));
+    let scale = (view.width() / size.x).max(view.height() / size.y);
+    TSTransform::new(view.min.to_vec2() - page.min.to_vec2() * scale, scale)
+}
+
+/// Hides what is below it by this much.
+fn cover(ui: &Ui, rect: Rect, part: f32) {
+    let color = ui.visuals().window_fill.gamma_multiply(part);
+    ui.painter().rect_filled(rect, 0.0, color);
+}
+
 /// What was in a tab, but smaller, in the upper left corner of `view`.
 fn paint_seen(ui: &Ui, seen: &Seen, view: Rect) {
-    let size = seen.place.size().max(Vec2::splat(1.0));
-    let scale = (view.width() / size.x).max(view.height() / size.y);
-    let from = seen.place.min.to_vec2() * scale;
-    let to_view = TSTransform::new(view.min.to_vec2() - from, scale);
+    let to_view = fit(seen.place, view);
     let view = view.intersect(ui.clip_rect());
     for ClippedShape {
         clip_rect, shape, ..
@@ -915,6 +1059,17 @@ impl<T> Tabs<T> {
         .collect()
     }
 
+    /// Whether the overview is there in the place of the page.
+    pub fn is_overview(&self) -> bool {
+        self.strip.is_overview
+    }
+
+    /// Call it before a command does something with the page, so that people see what happens. The
+    /// header bar does that for its own buttons, for the main menu and for the shortcuts.
+    pub fn end_overview(&mut self) {
+        self.strip.end_overview();
+    }
+
     /// Do that with the open tab.
     pub fn run(&mut self, act: Act) {
         self.strip.run(self.strip.at(), act);
@@ -944,22 +1099,46 @@ impl<T> Tabs<T> {
         add: impl FnOnce(&mut Ui, &mut T) -> Option<C>,
     ) -> Option<C> {
         self.fill_copies();
-        // When that picture is full, egui starts it again, and the letters get other places there.
-        let letters = ui.fonts(|fonts| fonts.font_atlas_fill_ratio());
-        if letters < self.strip.letters {
-            self.strip.seen.clear();
-        }
-        self.strip.letters = letters;
+        self.strip.renew_letters(ui);
         let panel = CentralPanel::default().frame(Frame::NONE);
         let shown = panel.show(ui, |ui| {
-            if self.strip.is_overview && !self.strip.needs_picture {
-                let wants_new = self.strip.overview(ui, new.is_some());
+            let (ctx, layer) = (ui.ctx().clone(), ui.layer_id());
+            let count = || ctx.graphics_mut(|all| all.entry(layer).next_idx().0);
+            let after = |from: usize| {
+                ctx.graphics(|all| {
+                    let all = all.get(layer).into_iter();
+                    let all = all.flat_map(|all| all.all_entries().skip(from).cloned());
+                    all.collect::<Vec<_>>()
+                })
+            };
+            let is_grid = self.strip.is_overview && !self.strip.needs_picture;
+            let part = self.strip.moved(ui, is_grid);
+            if is_grid {
+                let from = count();
+                let whole = ui.max_rect();
+                let mut inside = ui.new_child(UiBuilder::new().max_rect(whole));
+                let wants_new = self.strip.overview(&mut inside, new.is_some());
+                self.strip.grid = after(from);
+                if part < 1.0 {
+                    self.strip.shrink(ui, part);
+                }
                 return new.filter(|_| wants_new);
+            }
+            if part < 1.0 {
+                let grid = std::mem::take(&mut self.strip.grid);
+                ui.ctx().graphics_mut(|all| {
+                    let all = all.entry(layer);
+                    for it in &grid {
+                        all.add(it.clip_rect, it.shape.clone());
+                    }
+                });
+                self.strip.grid = grid;
+            } else if !self.strip.pictures.is_empty() {
+                (self.strip.grid, self.strip.pictures) = Default::default();
             }
             // (the next one opens after this frame, when there is a picture of this one)
             let id = self.strip.now;
-            let layer = ui.layer_id();
-            let count = || ui.ctx().graphics_mut(|all| all.entry(layer).next_idx().0);
+            let back = ui.painter().add(Shape::Noop);
             let from = count();
             let place = ui.max_rect();
             let chosen = self.pages.get_mut(&id).and_then(|page| {
@@ -967,22 +1146,18 @@ impl<T> Tabs<T> {
                 add(&mut ui, page)
             });
             if self.strip.next.is_some() || self.strip.needs_picture {
-                let shapes = ui.ctx().graphics(|all| {
-                    let all = all
-                        .get(layer)
-                        .map(|all| all.all_entries().skip(from).cloned());
-                    all.map_or_else(|| Arc::from([]), Iterator::collect)
-                });
                 let seen = Seen {
-                    shapes,
+                    shapes: after(from),
                     place,
-                    look: look(ui.ctx()),
-                    scale: ui.pixels_per_point(),
+                    visuals: Arc::new(ui.visuals().clone()),
                 };
                 self.strip.seen.insert(id, seen);
                 self.strip.now = self.strip.open();
                 (self.strip.next, self.strip.needs_picture) = (None, false);
                 ui.ctx().request_repaint();
+            }
+            if part < 1.0 {
+                self.strip.grow(ui, from, back, part);
             }
             chosen
         });

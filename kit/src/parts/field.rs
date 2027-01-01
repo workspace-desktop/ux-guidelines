@@ -188,7 +188,7 @@ impl<'a> Field<'a> {
         let edit = edit.inner;
         edit.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, self.name));
         if edit.has_focus() {
-            let ring = style::ring(&visuals);
+            let ring = style::field_ring(&visuals);
             ui.painter()
                 .rect_stroke(rect, round, ring, StrokeKind::Inside);
         }
@@ -220,7 +220,7 @@ impl<'a> Field<'a> {
             false => super::flat(painter, &visuals, rect, round),
         }
         if has_focus {
-            let ring = style::ring(&visuals);
+            let ring = style::field_ring(&visuals);
             painter.rect_stroke(rect, round, ring, StrokeKind::Inside);
         }
         let side = rect.height();

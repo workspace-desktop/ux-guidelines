@@ -4,7 +4,7 @@ The parts that all apps of Workspace share, in Rust with [egui](https://github.c
 
 It has the window with its header bar, tabs, sidebar, search and bottom bar, menus that can leave the window, and what goes in between: lists, tables, buttons, text fields, choices, cards, notices and questions.
 
-![A small window of a file manager. Its right-click menu and a submenu reach past the edge of the window.](menu.png)
+![A small window of a file manager. Its main menu is open, and a submenu reaches past the edge of the window.](menu.png)
 
 ## Try it
 

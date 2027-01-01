@@ -482,14 +482,59 @@ fn a_new_name_stays_if_somebody_scrolls_away() {
     list.names = many(0, 200);
     list.picked.rename("n0".into(), "n0");
     list.frame(vec![]);
-    list.frame(vec![Event::Text("new".into())]);
-    assert_eq!(list.did, []);
+    list.frame(vec![Event::Text("ne".into())]);
     list.picked.jump(egui::Align::Max);
     for _ in 0..30 {
         list.frame(vec![]);
     }
-    assert!(list.window.all("New name").is_empty());
+    list.frame(vec![Event::Text("w".into())]);
+    assert_eq!(list.did, []);
+    list.key(Key::Enter, NONE);
     assert_eq!(list.did, [Did::Rename("n0".into(), "new".into())]);
+}
+
+#[test]
+fn a_new_name_goes_on_while_others_come_into_the_list() {
+    let mut list = Names::new("z", How::Rows);
+    list.picked.rename("z".into(), "z");
+    list.frame(vec![]);
+    list.frame(vec![Event::Text("hal".into())]);
+    list.names = many(0, 200);
+    list.names.push("z".into());
+    for _ in 0..30 {
+        list.frame(vec![]);
+    }
+    // (it is in view again)
+    assert!(list.window.rect("New name").bottom() < 600.0);
+    list.frame(vec![Event::Text("f".into())]);
+    list.key(Key::Enter, NONE);
+    assert_eq!(list.did, [Did::Rename("z".into(), "half".into())]);
+}
+
+#[test]
+fn a_new_name_that_nobody_wants_any_more_does_not_take_the_keyboard() {
+    let mut list = Names::new("a b", How::Rows);
+    list.picked.rename("new".into(), "new");
+    list.frame(vec![]);
+    list.click("a", NONE);
+    list.names.push("new".into());
+    list.frame(vec![]);
+    list.frame(vec![]);
+    assert!(list.window.all("New name").is_empty());
+    assert_eq!(list.chosen(), "a");
+}
+
+#[test]
+fn something_can_take_the_place_of_another_thing() {
+    let mut list = Names::new("a b c d", How::Rows);
+    list.click("b", NONE);
+    list.picked.only("bb".into());
+    list.frame(vec![]);
+    list.names[1] = "bb".into();
+    list.frame(vec![]);
+    assert_eq!(list.chosen(), "bb");
+    list.key(Key::ArrowDown, NONE);
+    assert_eq!(list.chosen(), "c");
 }
 
 #[test]
@@ -540,8 +585,8 @@ fn the_menu_key_is_for_what_is_chosen() {
 
     // the app has chosen some, and the keyboard was nowhere
     let mut list = Names::new("a b c", How::Rows);
-    list.key(Key::Tab, NONE);
     list.picked.set(["b".to_owned(), "c".to_owned()]);
+    list.key(Key::Tab, NONE);
     list.key(Key::Menu, NONE);
     assert_eq!(list.chosen(), "b c");
     assert!(!list.window.all("Of this").is_empty());
@@ -634,22 +679,27 @@ fn a_column_does_not_push_the_names_away() {
 }
 
 #[test]
-fn a_list_without_a_place_has_a_ring_for_the_keyboard() {
+fn the_keyboard_has_a_place_that_can_be_seen() {
     let mut list = Names::new("a b", How::Rows);
-    let has_ring = |list: &Names| {
+    let rings = |list: &Names| -> Vec<f32> {
         let ring = style::ring(&list.window.ctx.global_style().visuals);
-        list.window.shapes.iter().any(|shape| {
-            matches!(&shape.shape, egui::Shape::Rect(it) if it.stroke == ring && it.rect.height() > 300.0)
-        })
+        let all = list.window.shapes.iter().filter_map(|it| match &it.shape {
+            egui::Shape::Rect(it) if it.stroke == ring => Some(it.rect.height()),
+            _ => None,
+        });
+        all.collect()
     };
-    assert!(!has_ring(&list));
+    assert!(rings(&list).is_empty());
+    // the first thing has the ring, and nothing is chosen yet
     list.key(Key::Tab, NONE);
-    assert!(has_ring(&list));
+    assert_eq!((rings(&list), list.chosen().as_str()), (vec![30.0], ""));
     list.key(Key::ArrowDown, NONE);
-    assert!(!has_ring(&list));
-    // another folder after a click
+    assert_eq!((rings(&list), list.chosen().as_str()), (vec![30.0], "b"));
+    // another folder after a click has none, and nothing is ever around the whole list
     list.click("b", NONE);
     list.picked = Picked::default();
     list.frame(vec![]);
-    assert!(!has_ring(&list));
+    assert!(rings(&list).is_empty());
+    list.key(Key::A, CTRL);
+    assert_eq!((rings(&list), list.chosen().as_str()), (vec![], "a b"));
 }

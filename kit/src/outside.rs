@@ -27,6 +27,10 @@ const NOWHERE: Pos2 = pos2(-20_000.0, -20_000.0);
 /// How long the desktop has for that, in seconds. Then the menu opens in the window. (While the
 /// computer is busy, GNOME can take more than 0.3.)
 const PATIENCE: f64 = 1.0;
+/// How long menus stay after another window has the keyboard, in seconds. A tool for screenshots takes
+/// it too, and its picture should still have the menu in it. The pointer may also be on another
+/// window for a moment, between two menus.
+const STAYS: f64 = 0.7;
 /// After so many menus in a row without an answer, the others don't ask any more.
 const MAX_REFUSED: usize = 3;
 /// The most space around a menu for its shadow.
@@ -56,6 +60,8 @@ struct Outside {
     in_window: Option<Pos2>,
     /// The window has said that the pointer has left it, maybe for a menu.
     is_gone: bool,
+    /// Since when another window has the keyboard.
+    is_away: Option<f64>,
     /// What is pressed on a menu.
     down: Option<Press>,
     /// The fingers that are on a menu.
@@ -143,6 +149,7 @@ fn install_with(ctx: &Context, connect: Connect) {
         pointer: None,
         in_window: None,
         is_gone: false,
+        is_away: None,
         down: None,
         fingers: Vec::new(),
         finger: None,
@@ -328,6 +335,7 @@ impl Outside {
     fn close(&mut self) {
         self.menus.clear();
         self.desktop = None;
+        self.is_away = None;
         self.waiting.clear();
         (self.pointer, self.finger) = (None, None);
         self.painted.lock().unwrap().clear();
@@ -396,6 +404,8 @@ impl Outside {
             match event {
                 To::PointerMoved(at) => (self.in_window, self.is_gone) = (Some(*at), false),
                 To::PointerGone => (self.in_window, self.is_gone) = (None, true),
+                To::WindowFocused(true) => self.is_away = None,
+                To::WindowFocused(false) => self.is_away = raw.time,
                 _ => {}
             }
         }
@@ -405,7 +415,12 @@ impl Outside {
         };
         self.waiting.extend(desktop.events().take());
         // (the menus would stay as large as they are, but not what is in them)
-        let mut dismissed = raw.events.contains(&To::WindowFocused(false)) || is_scaled;
+        let mut dismissed = is_scaled;
+        if let (Some(since), Some(now)) = (self.is_away, raw.time) {
+            let left = STAYS - (now - since);
+            dismissed |= left <= 0.0;
+            ctx.request_repaint_after_secs(left.max(0.0) as f32 + 0.01);
+        }
         // A question that opens by itself is above the menus, but on the screen they would hide it.
         let is_above = |menu: &Menu| ctx.memory(|m| m.is_above_modal_layer(menu.layer));
         dismissed |= !self.menus.iter().all(is_above);
@@ -1228,7 +1243,7 @@ mod tests {
         )]);
         test.frame(vec![]);
         assert!(test.inner.unwrap().left() > room.right());
-        // on the way there, the pointer is never on what is behind the two
+        // they don't touch each other
         let menus = test.ctx.with_plugin(|outside: &mut Outside| {
             let ids = outside.menus.iter().map(|menu| menu.layer.id);
             ids.collect::<Vec<_>>()
@@ -1236,7 +1251,13 @@ mod tests {
         let drawn = |id| AreaState::load(&test.ctx, id).unwrap().rect();
         let drawn: Vec<_> = menus.unwrap().into_iter().map(drawn).collect();
         let between = drawn[1].left() - drawn[0].right();
-        assert!((-2.0..=0.0).contains(&between), "{drawn:?}");
+        assert!((3.0..=5.0).contains(&between), "{drawn:?}");
+        // and the second one stays while the pointer is between them
+        test.says([Event::PointerLeft(key)]);
+        for _ in 0..30 {
+            test.frame(vec![]);
+        }
+        assert!(test.inner.is_some());
         // it closes before the other one
         test.says([Event::Pointer(inner, pos2(50.0, 20.0))]);
         test.frame(vec![]);
@@ -1365,6 +1386,17 @@ mod tests {
         let mut test = Test::open();
         test.place(pos2(100.0, 0.0));
         test.frame(vec![To::WindowFocused(false)]);
+        // (a picture of the screen still has it)
+        assert!(test.is_open());
+        test.frame(vec![To::WindowFocused(true)]);
+        for _ in 0..100 {
+            test.frame(vec![]);
+        }
+        assert!(test.is_open());
+        test.frame(vec![To::WindowFocused(false)]);
+        for _ in 0..100 {
+            test.frame(vec![]);
+        }
         assert!(!test.is_open());
         assert!(matches!(test.asked()[..], [Command::End]));
         // the desktop knows

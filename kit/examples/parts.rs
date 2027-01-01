@@ -823,7 +823,6 @@ impl Parts {
         let mut cards = |ui: &mut Ui, all: &[usize]| {
             ui.vertical(|ui| {
                 ui.set_width(column);
-                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
                 for n in all {
                     card(ui, |ui| match n {
                         0 => self.looks(ui),
@@ -839,7 +838,7 @@ impl Parts {
                         11 => self.lists(ui),
                         _ => what = what.or(self.messages(ui)),
                     });
-                    ui.add_space(GAP - 8.0);
+                    ui.add_space(GAP - 10.0);
                 }
             });
         };

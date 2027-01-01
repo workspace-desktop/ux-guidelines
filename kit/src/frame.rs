@@ -214,7 +214,7 @@ pub(crate) fn controls(ui: &Ui, rect: Rect, side: Side) -> Vec<Response> {
         let item = ui.interact(hit, id, Sense::click_and_drag());
         item.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
         moves_window(&item);
-        knob(ui, &item, hit, icon, 13.0, false);
+        knob(ui, &item, hit, icon, 13.0);
         if item.clicked() {
             ctx.send_viewport_cmd(command);
         }
@@ -224,11 +224,10 @@ pub(crate) fn controls(ui: &Ui, rect: Rect, side: Side) -> Vec<Response> {
 }
 
 /// A round button of glass, such as those of the window, in the middle of `hit`.
-pub(crate) fn knob(ui: &Ui, item: &Response, hit: Rect, icon: Icon, size: f32, is_open: bool) {
+pub(crate) fn knob(ui: &Ui, item: &Response, hit: Rect, icon: Icon, size: f32) {
     let part = match (item.is_pointer_button_down_on(), item.hovered()) {
         (true, _) => 0.34,
         (_, true) => 0.24,
-        _ if is_open => 0.24,
         _ => 0.12,
     };
     let (painter, visuals) = (ui.painter(), ui.visuals());

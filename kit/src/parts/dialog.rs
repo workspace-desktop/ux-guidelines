@@ -309,6 +309,6 @@ fn title(ui: &mut Ui, title: &str, takes_focus: bool) -> (bool, bool) {
     let close_id = ui.scope_id().with("close");
     let closes = ui.interact(close, close_id, Sense::click());
     closes.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Close"));
-    frame::knob(ui, &closes, close, icon::CLOSE, 13.0, false);
+    frame::knob(ui, &closes, close, icon::CLOSE, 13.0);
     (closes.tip("Close").clicked(), item.dragged())
 }
