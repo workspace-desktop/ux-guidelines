@@ -196,7 +196,8 @@ impl<C: Clone> Row<'_, C> {
         if is_on {
             self.plus(ui, at(&mut x, PLUS), 0, target);
         }
-        for (n, command) in self.buttons[..count].to_vec() {
+        let shown = self.buttons[..count].to_vec();
+        for (n, command) in shown {
             let rect = at(&mut x, width(ui, &command));
             let shape = Rect::from_center_size(rect.center(), vec2(rect.width(), SHAPE));
             let can_run = command.can_run() || is_on;
