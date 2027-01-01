@@ -6,7 +6,7 @@ use crate::header::{self, BUTTON};
 use crate::icon;
 use crate::look::look;
 use crate::menu::{self, Command, Item};
-use crate::own::{Bar, Own, Row};
+use crate::own::{self, Bar, Fixed, Own, Row};
 use crate::parts::{Field, short};
 use crate::style::{self, dim, veil};
 use crate::tip::Tip;
@@ -36,13 +36,13 @@ pub struct Second<'a, C> {
     own: Option<Row<'a, C>>,
 }
 
-impl<C: Clone> Default for Second<'_, C> {
+impl<C: Clone + PartialEq> Default for Second<'_, C> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<'a, C: Clone> Second<'a, C> {
+impl<'a, C: Clone + PartialEq> Second<'a, C> {
     pub fn new() -> Self {
         Self {
             nav: Vec::new(),
@@ -75,11 +75,11 @@ impl<'a, C: Clone> Second<'a, C> {
 
     /// Buttons that people choose themselves, instead of `actions`. Call it after `nav`. `all` is the
     /// main menu. (H20)
-    pub fn own(mut self, own: &'a mut Own<C>, all: &[Item<C>]) -> Self
-    where
-        C: PartialEq,
-    {
-        self.own = Some(own.row(Bar::Top, all, &self.nav));
+    pub fn own(mut self, own: &'a mut Own<C>, all: &[Item<C>]) -> Self {
+        let fixed = self.nav.iter().map(|it| it.id.clone());
+        let row = own.row(Bar::Top, all, fixed);
+        self.nav.retain(|it| row.has_command(it));
+        self.own = Some(row);
         self
     }
 
@@ -196,10 +196,18 @@ impl<'a, C: Clone> Second<'a, C> {
                     (action, action.name.as_str(), ("second action", n))
                 }
             };
-            let can_run = command.can_run();
-            header::on(ui, shape, command);
+            let changes = own.as_mut().filter(|own| own.is_on());
+            let can_run = command.can_run() || changes.is_some();
+            match changes {
+                Some(_) => own::mark(ui, shape, false),
+                None => header::on(ui, shape, command),
+            }
             let item = header::button(ui, place, shape, id, command.icon, name, can_run);
             item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &command.name));
+            if let Some(own) = changes {
+                own.fixed(item, &command.name, Fixed::Command(command.id.clone()));
+                continue;
+            }
             if item.clicked() && can_run {
                 chosen = Some(command.id.clone());
             }

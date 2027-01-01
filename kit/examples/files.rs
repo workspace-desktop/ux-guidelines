@@ -53,6 +53,8 @@ enum Do {
     MenuBar,
     Glass(Glass),
     Buttons,
+    Standard,
+    BottomBar,
     Corners(f32),
     Accent(Color32),
     Quit,
@@ -648,10 +650,10 @@ impl Window {
                     layout(Layout::Tiles, "Tiles", icon::TILES),
                     Item::Line,
                     say("Reload", Icon(regular::ARROW_CLOCKWISE)).into(),
-                    Command::new(Do::Buttons, "Change the buttons")
-                        .icon(icon::CHANGE)
-                        .into(),
                     self.sidebar().into(),
+                    Command::new(Do::BottomBar, "Bottom bar")
+                        .checked(self.own.has_bottom())
+                        .into(),
                     self.files.preview().into(),
                     Command::new(Do::Hidden, "Hidden files")
                         .keys(ctrl, Key::H)
@@ -660,6 +662,14 @@ impl Window {
                     Command::new(Do::Filter, "Filter this list")
                         .icon(icon::FILTER)
                         .keys(ctrl, Key::F)
+                        .into(),
+                    Item::Line,
+                    Command::new(Do::Buttons, "Change the buttons")
+                        .icon(icon::CHANGE)
+                        .into(),
+                    Command::new(Do::Standard, "Restore standard buttons")
+                        .icon(icon::UNDO)
+                        .needs(!self.own.is_standard(), "These are the standard buttons")
                         .into(),
                 ],
             ),
@@ -775,6 +785,8 @@ impl Window {
                 }
             }
             Do::Buttons => self.own.change(),
+            Do::Standard => self.own.restore(),
+            Do::BottomBar => self.own.toggle_bottom(),
             Do::Glass(kind) => set_glass(ui.ctx(), kind),
             Do::Corners(radius) => look.corners = radius,
             Do::Accent(color) => look.accent = color,
@@ -871,7 +883,7 @@ impl App for Window {
             .sidebar(self.sidebar())
             .search(search(), "Search this computer", &mut self.search)
             .tabs(&mut self.tabs, Some(new_tab()))
-            .actions([new_folder()])
+            .own(&mut self.own)
             .show(ui);
         if self.search.is_open() {
             let found = self.found(ui);
@@ -993,7 +1005,7 @@ fn main() -> eframe::Result {
     let window = Window {
         files,
         tabs: Tabs::new("Home", Page::new(HOME)).copies(Page::clone),
-        own: Own::new([Do::Trash, Do::Preview], []),
+        own: Own::new([vec![Do::NewFolder], vec![Do::Trash, Do::Preview], vec![]]),
         sidebar: Sidebar::default(),
         search: Search::default(),
     };

@@ -6,7 +6,7 @@ use crate::header::{BUTTON, button};
 use crate::icon;
 use crate::look::look;
 use crate::menu::{Command, Item};
-use crate::own::{Bar, Own, Row};
+use crate::own::{self, Bar, Fixed, Own, Row};
 use crate::parts::Field;
 use crate::style::{self, dim, raised};
 use crate::tip::Tip;
@@ -45,7 +45,7 @@ fn filter_width(bar: f32) -> f32 {
     (bar - 360.0).clamp(120.0, 220.0)
 }
 
-impl<'a, C: Clone> Bottom<'a, C> {
+impl<'a, C: Clone + PartialEq> Bottom<'a, C> {
     /// `info` is such as "17 items", or "3 of 17" while a filter is on.
     pub fn new(info: &'a str) -> Self {
         Self {
@@ -62,12 +62,13 @@ impl<'a, C: Clone> Bottom<'a, C> {
         self
     }
 
-    /// Buttons that people choose themselves. `all` is the main menu. (H20)
-    pub fn own(mut self, own: &'a mut Own<C>, all: &[Item<C>]) -> Self
-    where
-        C: PartialEq,
-    {
-        self.own = Some(own.row(Bar::Bottom, all, &self.jumps));
+    /// Buttons that people choose themselves, and whether the bar is there at all. Call it after
+    /// `jumps`. `all` is the main menu. (H20)
+    pub fn own(mut self, own: &'a mut Own<C>, all: &[Item<C>]) -> Self {
+        let fixed = self.jumps.iter().map(|it| it.id.clone());
+        let row = own.row(Bar::Bottom, all, fixed);
+        self.jumps.retain(|it| row.has_command(it));
+        self.own = Some(row);
         self
     }
 
@@ -79,7 +80,18 @@ impl<'a, C: Clone> Bottom<'a, C> {
     }
 
     /// Call it before the content of the window. Returns what was clicked.
-    pub fn show(self, ui: &mut Ui) -> Option<C> {
+    pub fn show(mut self, ui: &mut Ui) -> Option<C> {
+        if let Some(own) = &mut self.own {
+            // Ctrl+F works in any case. (L4)
+            let has_text = self.filter.as_ref().is_some_and(|text| !text.is_empty());
+            let is_filtering = has_text || ui.memory(|memory| memory.has_focus(field_id()));
+            if !own.is_bottom_shown(ui, is_filtering) {
+                return None;
+            }
+            if !is_filtering && !own.has(&Fixed::Filter) {
+                self.filter = None;
+            }
+        }
         let panel = Panel::bottom("kit-bottom")
             .exact_size(HEIGHT)
             .show_separator_line(false)
@@ -87,7 +99,7 @@ impl<'a, C: Clone> Bottom<'a, C> {
         panel.show(ui, |ui| self.bar(ui)).inner
     }
 
-    fn bar(self, ui: &mut Ui) -> Option<C> {
+    fn bar(mut self, ui: &mut Ui) -> Option<C> {
         crate::glass::is_at(ui, "kit-bottom");
         let bar = ui.max_rect();
         let visuals = ui.visuals().clone();
@@ -113,27 +125,50 @@ impl<'a, C: Clone> Bottom<'a, C> {
         };
         let width = self.jumps.len() as f32 * (BUTTON + GAP);
         let end = place(bar.width() - MARGIN - width + GAP, width - GAP);
+        if let Some(own) = &mut self.own {
+            own.of_bar(ui, bar);
+        }
+        let is_changing = self.own.as_ref().is_some_and(Row::is_on);
         // The Tab key goes from left to right, also in a mirrored window. (K5)
         let mut chosen = None;
         if is_mirrored {
-            chosen = jumps(ui, end, &self.jumps);
+            chosen = jumps(ui, end, &self.jumps, self.own.as_mut());
         }
-        let (mut from, free) = (MARGIN, bar);
+        let mut from = MARGIN;
         if let Some(text) = self.filter {
             let width = filter_width(bar.width());
-            field(ui, place(from, width), text);
+            let place = place(from, width);
+            match self.own.as_mut().filter(|_| is_changing) {
+                Some(own) => part(ui, place, Some(icon::FILTER), "Filter", own, Fixed::Filter),
+                None => field(ui, place, text),
+            }
             from += width + 12.0;
         }
         let mut left = (bar.width() - from - width - MARGIN).max(0.0);
-        if let Some(mut own) = self.own {
-            own.of_bar(ui, free);
-            let of_own = own.width(ui, (left - INFO).max(0.0));
+        let mut has_info = true;
+        if let Some(own) = &mut self.own {
+            has_info = own.has(&Fixed::Info);
+            let of_info = if has_info { INFO } else { 0.0 };
+            let of_own = own.width(ui, (left - of_info).max(0.0));
             left -= of_own + GAP;
             chosen = chosen.or(own.show(ui, place(from + left, of_own)));
         }
-        info(ui, place(from, left.max(0.0)), self.info, is_mirrored);
+        if has_info {
+            let place = place(from, left.max(0.0));
+            match self.own.as_mut().filter(|_| is_changing) {
+                Some(own) => {
+                    let width = text_width(ui, self.info).min(place.width());
+                    let mut slot = Rect::from_min_size(place.min, vec2(width, place.height()));
+                    if is_mirrored {
+                        slot = slot.translate(vec2(place.width() - width, 0.0));
+                    }
+                    part(ui, slot, None, self.info, own, Fixed::Info);
+                }
+                None => info(ui, place, self.info, is_mirrored),
+            }
+        }
         if !is_mirrored {
-            chosen = jumps(ui, end, &self.jumps);
+            chosen = chosen.or(jumps(ui, end, &self.jumps, self.own.as_mut()));
         }
         chosen
     }
@@ -149,22 +184,70 @@ fn hit(ctx: &Context, mut place: Rect) -> Rect {
 }
 
 /// From left to right in every window, as arrows are never mirrored. (H19)
-fn jumps<C: Clone>(ui: &Ui, place: Rect, commands: &[Command<C>]) -> Option<C> {
+fn jumps<C: Clone + PartialEq>(
+    ui: &Ui,
+    place: Rect,
+    commands: &[Command<C>],
+    mut own: Option<&mut Row<C>>,
+) -> Option<C> {
     let mut chosen = None;
     for (n, command) in commands.iter().enumerate() {
         let corner = place.min + vec2(n as f32 * (BUTTON + GAP), 0.0);
         let place = Rect::from_min_size(corner, vec2(BUTTON, place.height()));
         let shape = Rect::from_center_size(place.center(), vec2(BUTTON, FIELD));
-        let (can_run, id) = (command.can_run(), ("bottom", n));
+        let changes = own.as_mut().filter(|own| own.is_on());
+        let (can_run, id) = (command.can_run() || changes.is_some(), ("bottom", n));
         let hit = hit(ui.ctx(), place);
+        if changes.is_some() {
+            own::mark(ui, shape, false);
+        }
         let item = button(ui, hit, shape, id, command.icon, "", can_run);
         item.widget_info(|| WidgetInfo::labeled(Role::Button, can_run, &command.name));
+        if let Some(own) = changes {
+            own.fixed(item, &command.name, Fixed::Command(command.id.clone()));
+            continue;
+        }
         if item.clicked() && can_run {
             chosen = Some(command.id.clone());
         }
         item.tip(command.about(ui.ctx()));
     }
     chosen
+}
+
+fn text_width(ui: &Ui, text: &str) -> f32 {
+    let font = TextStyle::Button.resolve(ui.style());
+    let text = (ui.painter()).layout_no_wrap(text.into(), font, egui::Color32::WHITE);
+    text.size().x + 18.0
+}
+
+/// The filter or the information while people change the bar.
+fn part<C: Clone + PartialEq>(
+    ui: &Ui,
+    place: Rect,
+    icon: Option<icon::Icon>,
+    name: &str,
+    own: &mut Row<C>,
+    it: Fixed<C>,
+) {
+    let shape = Rect::from_center_size(place.center(), vec2(place.width(), FIELD));
+    own::mark(ui, shape, false);
+    let id = ("bottom part", icon.is_some());
+    let painter = ui.painter().with_clip_rect(shape);
+    let item = button(ui, hit(ui.ctx(), place), shape, id, icon, "", true);
+    let (font, color) = (
+        TextStyle::Button.resolve(ui.style()),
+        ui.visuals().text_color(),
+    );
+    let from = shape.left() + if icon.is_some() { 32.0 } else { 9.0 };
+    let at = pos2(from, shape.center().y);
+    painter.text(at, Align2::LEFT_CENTER, name, font, color);
+    let what = match it {
+        Fixed::Info => "Item count",
+        _ => name,
+    };
+    item.widget_info(|| WidgetInfo::labeled(Role::Button, true, what));
+    own.fixed(item, what, it);
 }
 
 fn info(ui: &Ui, place: Rect, text: &str, is_mirrored: bool) {
