@@ -152,7 +152,7 @@ impl Hint {
             false => style::dim(visuals),
         };
         icon::HELP.paint(ui.painter(), rect, 20.0, color);
-        if item.has_focus() {
+        if style::has_ring(&item) {
             let round = style::round(ui.ctx(), SIZE / 2.0);
             let ring = style::ring(visuals);
             let inside = egui::StrokeKind::Inside;

@@ -1912,3 +1912,31 @@ fn what_is_beside_a_field_never_covers_it() {
         assert!(window.rect("New").left() >= end + 10.0, "{text:?}");
     }
 }
+
+#[test]
+fn the_ring_is_only_there_for_people_who_use_the_keyboard() {
+    let mut window = Window::new();
+    let mut add = |ui: &mut Ui| {
+        Button::new("Copy").show(ui);
+        Button::new("Paste").show(ui);
+    };
+    window.frame(vec![], &mut add);
+    let has_ring = |window: &Window| {
+        let ring = style::ring(&window.ctx.global_style().visuals);
+        let is_ring = |shape: &egui::epaint::ClippedShape| match &shape.shape {
+            egui::Shape::Rect(rect) => rect.stroke == ring,
+            _ => false,
+        };
+        window.shapes.iter().any(is_ring)
+    };
+    let at = window.rect("Copy").center();
+    window.drag(at, at, &mut add);
+    assert!(!has_ring(&window));
+    window.press(Key::Tab, &mut add);
+    window.frame(vec![], &mut add);
+    assert!(has_ring(&window));
+    let at = window.rect("Paste").center();
+    window.drag(at, at, &mut add);
+    window.frame(vec![], &mut add);
+    assert!(!has_ring(&window));
+}

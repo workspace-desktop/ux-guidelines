@@ -173,7 +173,7 @@ This is how Settings could use its bar.
 
 **T6. A line between two panes can be grabbed over a width of at least 8 px, even if it looks thinner.** A thin line alone is hard to hit. When it has the focus, the arrow keys move it.
 
-**T7. Right before the main menu is a button with the number of tabs. It opens an overview of all of them.** The overview shows a picture and the name of each tab, and has a search, a close button, a pin button and a button for a new tab. All tabs are in one grid, the pinned ones first, and the pictures grow to fill the width. The search field is only as wide as a name needs, about 280 px. It helps with many tabs, and in a narrow window it is the way to those that don't fit. The button is always there, even if all tabs fit or only one is open, because people also use it to see what is in each tab.
+**T7. Right before the main menu is a button with the number of tabs, up to "9+". It opens an overview of all of them.** The overview shows a picture and the name of each tab, and has a search, a close button, a pin button and a button for a new tab. All tabs are in one grid, the pinned ones first, and the pictures grow to fill the width. The search field is only as wide as a name needs, about 280 px. It helps with many tabs, and in a narrow window it is the way to those that don't fit. The button is always there, even if all tabs fit or only one is open, because people also use it to see what is in each tab.
 
 **T8. A tab can be pinned.** Pinned tabs come first, are narrower and show a pin. They have no close button, because people pin what they want to keep. They are still there after a restart. Pinning is in the right-click menu, in the main menu and in the overview.
 
@@ -268,7 +268,7 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **K5. Tab reaches every control in reading order. A toolbar, a row of tabs, a sidebar or a list is one stop, and the arrow keys move inside it.** Otherwise people press Tab dozens of times to get to the content.
 
-**K6. The focus has a ring at least 2 px thick, with a contrast of 3:1 against what is behind it.** People who use the keyboard lose their place without it.
+**K6. The focus has a ring at least 2 px thick, with a contrast of 3:1 against what is behind it.** People who use the keyboard lose their place without it. It only shows while somebody uses the keyboard: after a click, people know where they are, and the ring looks like a mistake. A text field shows it always, because typing goes there.
 
 **K7. When a menu, a dialog or an open sidebar closes, the focus goes back to where it was.** Otherwise the next key goes somewhere unexpected.
 

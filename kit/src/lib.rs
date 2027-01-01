@@ -12,6 +12,7 @@ pub mod header;
 pub mod icon;
 pub mod look;
 pub mod menu;
+mod middle;
 mod outside;
 pub mod parts;
 pub mod search;
