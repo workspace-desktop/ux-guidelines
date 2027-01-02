@@ -198,9 +198,16 @@ pub struct OneOf<'a, T> {
     now: &'a mut T,
     all: Vec<(T, String)>,
     missing: Option<&'a str>,
+    is_bare: bool,
 }
 
 impl<'a, T: PartialEq> OneOf<'a, T> {
+    /// Without its name above it, and only as wide as it has to be.
+    pub(super) fn bare(mut self) -> Self {
+        self.is_bare = true;
+        self
+    }
+
     /// `name` is what the choice is about, such as "Sort by".
     pub fn new<S: Into<String>>(
         name: &'a str,
@@ -213,6 +220,7 @@ impl<'a, T: PartialEq> OneOf<'a, T> {
             now,
             all: all.collect(),
             missing: None,
+            is_bare: false,
         }
     }
 
@@ -383,10 +391,12 @@ impl<'a, T: PartialEq> OneOf<'a, T> {
         const CARET: f32 = 14.0;
         let id = own_id(ui, self.name);
         let (now, can_run) = (self.chosen(), self.missing.is_none());
-        name_above(ui, self.name);
+        if !self.is_bare {
+            name_above(ui, self.name);
+        }
         // (as wide as the longest of them, so that it never changes its size: N2)
         let widths = self.all.iter().map(|(_, name)| text(ui, name).size().x);
-        let widest = widths.fold(80.0, f32::max);
+        let widest = widths.fold(if self.is_bare { 0.0 } else { 80.0 }, f32::max);
         let around = 2.0 * PADDING + 10.0 + CARET;
         let width = (around + widest).min(room(ui));
         let (_, rect) = ui.allocate_space(vec2(width, ui.spacing().interact_size.y));

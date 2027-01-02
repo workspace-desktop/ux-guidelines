@@ -30,7 +30,7 @@ mod work;
 
 pub use about::About;
 pub use button::Button;
-pub use calendar::Calendar;
+pub use calendar::{Calendar, Title};
 pub use card::{badge, card, heading, line};
 pub use choice::{Check, OneOf};
 pub use color::PickColor;

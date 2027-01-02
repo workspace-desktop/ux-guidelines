@@ -1,6 +1,6 @@
 use super::choice::name_above;
 use super::day::{Day, region};
-use super::{Button, keep, kept, own_id, text};
+use super::{Button, OneOf, keep, kept, own_id, text};
 use crate::desktop::Side;
 use crate::icon;
 use crate::menu;
@@ -39,6 +39,7 @@ pub struct Calendar<'a> {
     events: Option<Box<dyn Fn(Day) -> usize + 'a>>,
     has_weeks: bool,
     today: Day,
+    title: Title,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +48,31 @@ enum Page {
     Months,
     Years,
 }
+
+/// How people get to another month or year. Only for trying.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Title {
+    /// One button for the month, and then for the year.
+    #[default]
+    One,
+    /// A list for the month and another one for the year.
+    Lists,
+    /// Arrows for the month and others for the year.
+    Arrows,
+    /// All months are always there.
+    Months,
+}
+
+impl Title {
+    fn height(self) -> f32 {
+        match self {
+            Self::Months => HEAD + 2.0 * MONTH + 8.0,
+            _ => HEAD,
+        }
+    }
+}
+
+const MONTH: f32 = 32.0;
 
 /// What it remembers as long as it is there.
 #[derive(Clone, Copy)]
@@ -85,7 +111,13 @@ impl<'a> Calendar<'a> {
             events: None,
             has_weeks: region().first == 0,
             today: Day::today(),
+            title: Title::One,
         }
+    }
+
+    pub fn title(mut self, title: Title) -> Self {
+        self.title = title;
+        self
     }
 
     /// The first day that can be chosen.
@@ -178,7 +210,10 @@ impl<'a> Calendar<'a> {
             (view.at, view.page) = (start, Page::Days);
         }
         let weeks = if self.has_weeks { WEEKS } else { 0.0 };
-        let size = vec2(weeks + 7.0 * CELL.x, HEAD + NAMES + ROWS as f32 * CELL.y);
+        let size = vec2(
+            weeks + 7.0 * CELL.x,
+            self.title.height() + NAMES + ROWS as f32 * CELL.y,
+        );
         let (_, rect) = ui.allocate_space(size);
         let builder = egui::UiBuilder::new().max_rect(rect).scope_id(id);
         // (the space is taken already, and a scope would move what comes next)
@@ -205,8 +240,11 @@ impl<'a> Calendar<'a> {
             node.set_role(Role::Grid);
             node.set_label(name);
         });
-        let (head, body) = rect.split_top_bottom_at_y(rect.top() + HEAD);
-        self.head(ui, head, view);
+        let (head, body) = rect.split_top_bottom_at_y(rect.top() + self.title.height());
+        match self.title {
+            Title::One => self.head(ui, head, view),
+            _ => self.other_head(ui, head, view),
+        }
         let chosen = self.page(ui, body, id, view, is_new);
         if let Some(day) = chosen.filter(|_| view.page == Page::Days) {
             view.at = day;
@@ -287,6 +325,89 @@ impl<'a> Calendar<'a> {
             view.page = larger;
         }
         item.tip(about);
+    }
+
+    fn other_head(&self, ui: &mut Ui, rect: Rect, view: &mut View) {
+        let all = region();
+        let side = ui.spacing().interact_size.y;
+        let line = Rect::from_min_size(rect.min, vec2(rect.width(), side));
+        let right = egui::Layout::right_to_left(egui::Align::Center);
+        let left = egui::Layout::left_to_right(egui::Align::Center);
+        let builder = |layout| egui::UiBuilder::new().max_rect(line).layout(layout);
+        let mut end = ui.new_child(builder(right));
+        end.spacing_mut().item_spacing.x = 2.0;
+        if self.title == Title::Lists {
+            self.turn(&mut end, view, 1, "month");
+        } else {
+            let today = Button::only_icon(icon::TODAY, "Today").quiet();
+            let is_there = view.at.first_of_month() == self.today.first_of_month();
+            if today.needs(!is_there, "It is on this page").show(&mut end) {
+                view.at = self.today;
+            }
+        }
+        let mut start = ui.new_child(builder(left));
+        let ui = &mut start;
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let (month, year) = (view.at.month(), view.at.year());
+        match self.title {
+            Title::One => {}
+            Title::Lists => {
+                let mut to = (i32::from(month), year);
+                let months = (1..).zip(all.months.iter().cloned());
+                OneOf::new("Month", &mut to.0, months).bare().list(ui);
+                let first = self.from.map_or(self.today.year() - 100, Day::year);
+                let last = self.until.map_or(self.today.year() + 20, Day::year);
+                let years = (first.min(year)..=last.max(year)).map(|year| (year, year.to_string()));
+                OneOf::new("Year", &mut to.1, years).bare().list(ui);
+                let by = to.0 - i32::from(month) + 12 * (to.1 - year);
+                view.at = view.at.plus_months(by);
+            }
+            Title::Arrows => {
+                let name = &all.months[usize::from(month - 1)];
+                let widest = all.months.iter().map(|name| text(ui, name).size().x);
+                let widest = widest.fold(0.0, f32::max);
+                step(ui, view, name, widest, 1, "month");
+                ui.add_space(6.0);
+                let widest = text(ui, "2000").size().x;
+                step(ui, view, &year.to_string(), widest, 12, "year");
+            }
+            Title::Months => {
+                let widest = text(ui, "2000").size().x;
+                step(ui, view, &year.to_string(), widest, 12, "year");
+                self.months(ui, rect, view);
+            }
+        }
+    }
+
+    /// All months of the year, in two rows.
+    fn months(&self, ui: &Ui, rect: Rect, view: &mut View) {
+        let size = vec2(rect.width() / 6.0, MONTH);
+        for n in 0..12_u8 {
+            let corner = vec2(f32::from(n % 6), f32::from(n / 6)) * size;
+            let at = Rect::from_min_size(rect.min + vec2(0.0, HEAD - 2.0) + corner, size);
+            let item = ui.interact(at, ui.unique_id().with(("month", n)), Sense::click());
+            let on = view.at.month() == n + 1;
+            let name = &region().months[usize::from(n)];
+            item.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, name));
+            let (painter, visuals) = (ui.painter(), ui.visuals());
+            let (shape, round) = (at.shrink(2.0), style::round(ui.ctx(), 8.0));
+            if on {
+                style::chip(painter, visuals, shape, round);
+            } else if item.hovered() {
+                painter.add(raised(painter, visuals, shape, round, 0.14));
+            }
+            super::ring_around(ui, &item, shape, round);
+            let words = text(ui, &name.chars().take(3).collect::<String>());
+            let words_at = Align2::CENTER_CENTER.anchor_size(at.center(), words.size());
+            painter.galley(words_at.min, words, visuals.text_color());
+            if item.clicked() {
+                let by = i32::from(n) + 1 - i32::from(view.at.month());
+                view.at = view.at.plus_months(by);
+            }
+        }
+        let y = rect.bottom() - 2.0;
+        let line = Stroke::new(1.0, style::veil(ui.visuals(), 0.16));
+        ui.painter().hline(rect.x_range(), y, line);
     }
 
     /// The buttons for the page before, that with today, and the next one. `by` is how many months are
@@ -594,6 +715,24 @@ impl<'a> Calendar<'a> {
             };
             painter.circle_filled(pos2(x, shape.bottom() - 5.5), 1.75, dot);
         }
+    }
+}
+
+/// An arrow, a word and another arrow.
+fn step(ui: &mut Ui, view: &mut View, words: &str, widest: f32, by: i32, what: &str) {
+    ui.spacing_mut().item_spacing.x = 2.0;
+    let last = Button::only_icon(icon::BACK, format!("Previous {what}")).quiet();
+    if last.show(ui) {
+        view.at = view.at.plus_months(-by);
+    }
+    let words = text(ui, words);
+    let (_, at) = ui.allocate_space(vec2(widest + 4.0, 28.0));
+    let at = Align2::CENTER_CENTER.anchor_size(at.center(), words.size());
+    ui.painter()
+        .galley(at.min, words, ui.visuals().text_color());
+    let next = Button::only_icon(icon::FORWARD, format!("Next {what}")).quiet();
+    if next.show(ui) {
+        view.at = view.at.plus_months(by);
     }
 }
 
