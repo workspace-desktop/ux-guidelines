@@ -1,13 +1,11 @@
 use super::{known_part, short, text};
 use crate::icon;
-use crate::look::look;
+use crate::look::{self, look};
 use crate::style::{self, Kind, accent, dim, mark};
-use egui::{Align2, Color32, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{
+    Align2, Color32, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
+};
 use std::f32::consts::TAU;
-use std::time::Duration;
-
-/// How often something that moves is drawn again. More would only use power.
-const FRAME: Duration = Duration::from_millis(33);
 
 /// A part of a ring that goes round. Without animations, an hourglass that stands still. (C5)
 pub(super) fn turn(ui: &Ui, middle: Pos2, radius: f32, color: Color32) {
@@ -16,7 +14,10 @@ pub(super) fn turn(ui: &Ui, middle: Pos2, radius: f32, color: Color32) {
         let slot = Rect::from_center_size(middle, vec2(1.0, 1.0));
         return icon::WAIT.paint(painter, slot, 2.0 * radius + 2.0, color);
     }
-    ui.ctx().request_repaint_after(FRAME);
+    look::moves(
+        ui,
+        Rect::from_center_size(middle, Vec2::splat(2.0 * radius)),
+    );
     let from = (ui.input(|i| i.time) % 1.0) as f32 * TAU;
     let point = |n: usize| {
         let angle = from + n as f32 / 24.0 * TAU * 0.7;
@@ -95,7 +96,7 @@ impl<'a> Progress<'a> {
             // (without animations, the text says that something is running)
             None if look(ui.ctx()).is_calm => return,
             None => {
-                ui.ctx().request_repaint_after(FRAME);
+                look::moves(ui, bar);
                 let wave = ((ui.input(|i| i.time) * 2.2).sin() as f32 + 1.0) / 2.0;
                 let width = bar.width() * 0.3;
                 let left = bar.left() + wave * (bar.width() - width);

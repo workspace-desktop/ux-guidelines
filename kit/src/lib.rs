@@ -8,6 +8,7 @@ mod blur;
 pub mod bottom;
 mod desktop;
 mod frame;
+mod frames;
 pub mod header;
 pub mod icon;
 pub mod look;
@@ -80,6 +81,7 @@ pub fn run<A: App + 'static>(
                 ctx,
                 zoom: 1.0,
                 follower,
+                frames: frames::Frames::new(),
             }))
         }),
     )
@@ -92,10 +94,14 @@ struct Shell<A> {
     /// For which size of the text the window knows its smallest size.
     zoom: f32,
     follower: look::Follower,
+    frames: Option<frames::Frames>,
 }
 
 impl<A: App> eframe::App for Shell<A> {
-    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        if let Some(frames) = &mut self.frames {
+            frames.start(frame.info().cpu_usage);
+        }
         let zoom = ui.zoom_factor();
         if std::mem::replace(&mut self.zoom, zoom) != zoom {
             ui.send_viewport_cmd(ViewportCommand::MinInnerSize(SMALLEST));
@@ -104,6 +110,9 @@ impl<A: App> eframe::App for Shell<A> {
         style::window(ui.painter(), ui.visuals(), ui.max_rect(), corner);
         self.app.ui(ui);
         frame::edges(ui);
+        if let Some(frames) = &mut self.frames {
+            frames.end(ui.ctx());
+        }
     }
 
     fn raw_input_hook(&mut self, ctx: &Context, raw: &mut RawInput) {

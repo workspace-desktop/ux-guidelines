@@ -310,7 +310,7 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **C4. Every control tells screen readers its name, its role and its state, such as "selected".** A tooltip doesn't count. If the control shows a word, the name starts with that word, because people who speak commands say what they see.
 
-**C5. Transitions take at most 200 ms and never block input.** Waiting for them gets annoying. If the person has turned animations off, there are none, and progress shows as text or a still bar.
+**C5. Transitions take at most 200 ms and never block input.** Waiting for them gets annoying. If the person has turned animations off, there are none, and progress shows as text or a still bar. C14 says how smooth they are.
 
 **C6. Labels use sentence case and say what happens.** "Empty trash", not "Empty Trash" or "Trash". Short known names such as "New tab" and "Back" are fine. Three dots at the end mean that the app will ask for something first.
 
@@ -327,6 +327,14 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 **C12. What lies in front of the window may be frosted too, such as a question or a notice.** It shows the content behind it, blurred. People see that it is a layer of its own, and that their work is still there. C3 is met over anything that can be behind it. It is solid if the person has turned blur off or wants a higher contrast, and while the desktop says that the computer is too slow for it. No setting for blur is shared by all desktops. Workspace tells apps whether it blurs, and other desktops can say it with [ext-background-effect-v1](https://wayland.app/protocols/ext-background-effect-v1).
 
 **C13. Things keep a distance from each other.** What lights up under the pointer stays at least 4 px away from the lines and the controls beside it. A menu and its submenu have such a gap too. The first row of a list doesn't touch the line above it, and a field has free room above and below it in its bar. Without that, two edges melt into one, and the window looks cramped.
+
+**C14. What moves is drawn at the full rate of the screen, in step with it.** That goes for small things too, such as a spinner or a progress bar that slides. Phones have screens with 120 Hz now, and next to them, 30 frames a second look broken. Or as Silas puts it: "Frame drops are generally not acceptable when things are moving on screen."
+
+- While nothing moves, nothing is drawn again. Something that only changes now and then, such as a number, is drawn about once a second.
+- It stops while the window or the moving part can't be seen.
+- At 120 Hz, a frame has 8.3 ms. Slow work, such as reading a folder, copying or making thumbnails, never runs on the thread that draws.
+- Check it: measure the time from frame to frame while something moves, first with nothing else to do, then during real work such as a large copy or while a big folder opens. No frame may be missing, and drawing one has to take less time than the fastest screen gives it.
+- A suggestion that isn't decided yet: while the computer saves power, about 30 frames a second are enough.
 
 ## Questions, errors and undo
 
@@ -436,6 +444,7 @@ New apps should start with egui 0.38.1 and not with 0.36.2. It adds arrow keys i
 | N1 and N2, sizes | Windows keep their size. Give a control a fixed smallest size, measured from its longest text | A window grows by itself if a page needs more, so put pages into a `Gtk.ScrolledWindow`. A `Gtk.Stack` with `hhomogeneous` keeps room for the widest text |
 | C4, names for screen readers | Controls painted by hand need a name from `widget_info`. 0.36.2 also has no roles for menus, tabs, lists and dialogs | Built in for most widgets. Icon buttons need a name |
 | C5, less motion | A little own code that reads the setting | Built in, but some movements of the theme take 300 ms and have to be shortened |
+| C14, smooth motion | `request_repaint` in each frame in which something moves. It draws the whole window again, so a frame must stay cheap. With the [kit](kit), `KIT_FRAMES=1` counts the missing frames | `add_tick_callback` runs in step with the screen. Don't use a timer for it |
 | P1 to P7, permission questions | Doesn't apply, the system asks | Waiting and P7 belong in the compositor, see [workspace#168](https://github.com/workspace-desktop/workspace/issues/168) |
 
 Some apps draw no header bar of their own. The plain bar that Workspace draws for them can't follow H1 and H4, because the desktop doesn't know their controls. See [decisions.md](decisions.md).
@@ -458,3 +467,4 @@ Some apps draw no header bar of their own. The plain bar that Workspace draws fo
 14. Copy, compress and delete a large file in each layout. Do you see it on the file itself, without looking anywhere else?
 15. Make something happen with the pointer at the top of the window, and again at the bottom. Does the notice appear close to it?
 16. Turn blur off on the desktop. Is everything solid and as easy to read as before?
+17. Start a large copy and look at something that moves. Measure the frames. Is none of them missing?

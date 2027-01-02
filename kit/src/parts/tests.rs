@@ -35,7 +35,10 @@ impl Window {
     }
 
     fn frame(&mut self, mut events: Vec<Event>, mut add: impl FnMut(&mut Ui)) {
-        events.insert(0, Event::ModifiersChanged(self.modifiers));
+        // (each event draws the window once more)
+        if self.ctx.input(|i| i.modifiers) != self.modifiers {
+            events.insert(0, Event::ModifiersChanged(self.modifiers));
+        }
         self.time += 0.02;
         let raw = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
@@ -1939,4 +1942,57 @@ fn the_ring_is_only_there_for_people_who_use_the_keyboard() {
     window.drag(at, at, &mut add);
     window.frame(vec![], &mut add);
     assert!(!has_ring(&window));
+}
+
+#[test]
+fn what_moves_is_as_smooth_as_the_screen() {
+    type Add = fn(&mut Ui);
+    let all: [(&str, Add); 4] = [
+        ("spinner", |ui| spinner(ui, "Reading")),
+        ("progress", |ui| Progress::new("Looking", None).show(ui)),
+        ("button", |ui| {
+            Button::new("Sync").busy(true).show(ui);
+        }),
+        ("thing", |ui| {
+            let doing = Doing::new(How::Arrives, "Copying", None);
+            let picture = Picture::Icon(crate::icon::FILE, egui::Color32::WHITE);
+            Thing::new(picture, "File").doing(Some(&doing)).tile(ui);
+        }),
+    ];
+    for (name, add) in all {
+        let wakes = |above: f32, is_calm: bool, saves_power: bool| {
+            let mut window = Window::new();
+            let look = crate::look::look(&window.ctx);
+            crate::look::set_look(
+                &window.ctx,
+                crate::look::Look {
+                    is_calm,
+                    saves_power,
+                    ..look
+                },
+            );
+            for _ in 0..20 {
+                window.frame(vec![], |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.add_space(above);
+                        add(ui);
+                    });
+                });
+            }
+            window.wakes
+        };
+        assert_eq!(
+            wakes(0.0, false, false),
+            std::time::Duration::ZERO,
+            "{name}"
+        );
+        // (what nobody sees doesn't draw the window again)
+        assert!(
+            !wakes(2000.0, false, false).is_zero(),
+            "{name} is scrolled away"
+        );
+        assert!(!wakes(0.0, true, false).is_zero(), "{name} stands still");
+        let saving = wakes(0.0, false, true).as_secs_f32();
+        assert!((0.02..0.05).contains(&saving), "{name} saves power");
+    }
 }
