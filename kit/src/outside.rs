@@ -27,6 +27,10 @@ const NOWHERE: Pos2 = pos2(-20_000.0, -20_000.0);
 /// How long the desktop has for that, in seconds. Then the menu opens in the window. (While the
 /// computer is busy, GNOME can take more than 0.3.)
 const PATIENCE: f64 = 1.0;
+/// How long menus stay after another window has the keyboard, in seconds. A tool for screenshots takes
+/// it too, and its picture should still have the menu in it. The pointer may also be on another
+/// window for a moment, between two menus.
+const STAYS: f64 = 0.7;
 /// After so many menus in a row without an answer, the others don't ask any more.
 const MAX_REFUSED: usize = 3;
 /// The most space around a menu for its shadow.
@@ -56,6 +60,8 @@ struct Outside {
     in_window: Option<Pos2>,
     /// The window has said that the pointer has left it, maybe for a menu.
     is_gone: bool,
+    /// Since when another window has the keyboard.
+    is_away: Option<f64>,
     /// What is pressed on a menu.
     down: Option<Press>,
     /// The fingers that are on a menu.
@@ -143,6 +149,7 @@ fn install_with(ctx: &Context, connect: Connect) {
         pointer: None,
         in_window: None,
         is_gone: false,
+        is_away: None,
         down: None,
         fingers: Vec::new(),
         finger: None,
@@ -175,14 +182,12 @@ pub fn show(
     };
     let window = ctx.content_rect();
     let is_too_high = size.y > window.height();
-    // A menu beside its menu also leaves the window if neither side has room for it.
+    // A menu beside its menu also leaves the window if it has no room there. It goes to the side that
+    // the arrow points to, and only the edge of the screen turns it around. (M13)
     let is_too_wide = size.x > window.width()
         || place(size).is_some_and(|place| {
-            let (left, right) = (place.beside.left(), place.beside.right());
-            let needs = size.x + place.gap;
-            place.side == Side::Right
-                && right + needs > window.right()
-                && left - needs < window.left()
+            let right = place.beside.right() + place.gap + size.x;
+            place.side == Side::Right && right > window.right()
         });
     // (one pixel more than it needs, as in `menu::measure_width`)
     let size = (size + Vec2::splat(1.0 / ctx.pixels_per_point())).ceil();
@@ -330,6 +335,7 @@ impl Outside {
     fn close(&mut self) {
         self.menus.clear();
         self.desktop = None;
+        self.is_away = None;
         self.waiting.clear();
         (self.pointer, self.finger) = (None, None);
         self.painted.lock().unwrap().clear();
@@ -394,10 +400,16 @@ impl Outside {
         {
             self.later = raw.events.split_off(click + moved);
         }
+        if self.menus.is_empty() {
+            self.is_away = None;
+        }
         for event in &raw.events {
             match event {
                 To::PointerMoved(at) => (self.in_window, self.is_gone) = (Some(*at), false),
                 To::PointerGone => (self.in_window, self.is_gone) = (None, true),
+                To::WindowFocused(true) => self.is_away = None,
+                // (a menu can also open in a window that doesn't get the keyboard)
+                To::WindowFocused(false) if !self.menus.is_empty() => self.is_away = raw.time,
                 _ => {}
             }
         }
@@ -407,7 +419,12 @@ impl Outside {
         };
         self.waiting.extend(desktop.events().take());
         // (the menus would stay as large as they are, but not what is in them)
-        let mut dismissed = raw.events.contains(&To::WindowFocused(false)) || is_scaled;
+        let mut dismissed = is_scaled;
+        if let (Some(since), Some(now)) = (self.is_away, raw.time) {
+            let left = STAYS - (now - since);
+            dismissed |= left <= 0.0;
+            ctx.request_repaint_after_secs(left.max(0.0) as f32 + 0.01);
+        }
         // A question that opens by itself is above the menus, but on the screen they would hide it.
         let is_above = |menu: &Menu| ctx.memory(|m| m.is_above_modal_layer(menu.layer));
         dismissed |= !self.menus.iter().all(is_above);
@@ -774,6 +791,7 @@ impl Outside {
                     key: menu.key,
                     room,
                     height: menu.height,
+                    gap: menu.place.gap,
                     shapes: Arc::new(shapes),
                 });
             }
@@ -835,6 +853,8 @@ struct Job {
     key: Key,
     room: Rect,
     height: f32,
+    /// To what it is beside. The picture has room for it, also without a shadow.
+    gap: f32,
     shapes: Arc<Vec<ClippedShape>>,
 }
 
@@ -868,7 +888,7 @@ impl Job {
     ) -> Result<Picture, String> {
         let zoom = ctx.zoom_factor();
         let menu = (self.room.size() * zoom).round().max(Vec2::splat(1.0));
-        let margin = margin(&self.shapes, self.room, zoom);
+        let margin = margin(&self.shapes, self.room, zoom).max((self.gap * zoom).ceil());
         let size = menu + Vec2::splat(2.0 * margin);
         let pixels = [size.x, size.y].map(|side| (side * scale / zoom).round() as u32);
         let corner = self.room.min - Vec2::splat(margin / zoom);
@@ -937,6 +957,7 @@ mod tests {
         /// A button in the menu that is no row.
         small: Rect,
         width: f32,
+        pointer: Pos2,
     }
 
     impl Test {
@@ -966,6 +987,7 @@ mod tests {
                 overwritten: false,
                 small: Rect::NOTHING,
                 width: WINDOW.x,
+                pointer: POINTER,
             }
         }
 
@@ -977,9 +999,13 @@ mod tests {
         }
 
         fn open_menu(&mut self) {
-            self.frame(vec![To::PointerMoved(POINTER)]);
+            self.frame(vec![To::PointerMoved(self.pointer)]);
             for pressed in [true, false] {
-                self.frame(vec![button(POINTER, PointerButton::Secondary, pressed)]);
+                self.frame(vec![button(
+                    self.pointer,
+                    PointerButton::Secondary,
+                    pressed,
+                )]);
             }
         }
 
@@ -1224,7 +1250,7 @@ mod tests {
         )]);
         test.frame(vec![]);
         assert!(test.inner.unwrap().left() > room.right());
-        // on the way there, the pointer is never on what is behind the two
+        // they don't touch each other
         let menus = test.ctx.with_plugin(|outside: &mut Outside| {
             let ids = outside.menus.iter().map(|menu| menu.layer.id);
             ids.collect::<Vec<_>>()
@@ -1232,7 +1258,13 @@ mod tests {
         let drawn = |id| AreaState::load(&test.ctx, id).unwrap().rect();
         let drawn: Vec<_> = menus.unwrap().into_iter().map(drawn).collect();
         let between = drawn[1].left() - drawn[0].right();
-        assert!((-2.0..=0.0).contains(&between), "{drawn:?}");
+        assert!((3.0..=5.0).contains(&between), "{drawn:?}");
+        // and the second one stays while the pointer is between them
+        test.says([Event::PointerLeft(key)]);
+        for _ in 0..30 {
+            test.frame(vec![]);
+        }
+        assert!(test.inner.is_some());
         // it closes before the other one
         test.says([Event::Pointer(inner, pos2(50.0, 20.0))]);
         test.frame(vec![]);
@@ -1289,10 +1321,15 @@ mod tests {
     }
 
     #[test]
-    fn a_submenu_without_room_on_either_side_leaves_a_narrow_window() {
-        for (width, is_outside) in [(WINDOW.x, false), (200.0, true)] {
+    fn a_submenu_without_room_at_the_right_leaves_the_window() {
+        // (the one in the middle has room at the left)
+        for (width, x, is_outside) in [
+            (WINDOW.x, 100.0, false),
+            (WINDOW.x, 600.0, true),
+            (200.0, 100.0, true),
+        ] {
             let mut test = Test::new();
-            (test.width, test.rows) = (width, 3);
+            (test.width, test.rows, test.pointer.x) = (width, 3, x);
             test.open_menu();
             test.frame(vec![]);
             assert!(test.asked.lock().unwrap().is_none(), "the first menu fits");
@@ -1302,7 +1339,11 @@ mod tests {
                 test.frame(vec![]);
             }
             assert!(test.inner.is_some());
-            assert_eq!(test.asked.lock().unwrap().is_some(), is_outside, "{width}");
+            assert_eq!(
+                test.asked.lock().unwrap().is_some(),
+                is_outside,
+                "{x} of {width}"
+            );
             if is_outside {
                 let (_, parent, place) = test.opened();
                 assert_eq!((parent, place.side), (None, Side::Right));
@@ -1352,8 +1393,35 @@ mod tests {
         let mut test = Test::open();
         test.place(pos2(100.0, 0.0));
         test.frame(vec![To::WindowFocused(false)]);
+        // (a picture of the screen still has it)
+        assert!(test.is_open());
+        test.frame(vec![To::WindowFocused(true)]);
+        for _ in 0..100 {
+            test.frame(vec![]);
+        }
+        assert!(test.is_open());
+        test.frame(vec![To::WindowFocused(false)]);
+        for _ in 0..100 {
+            test.frame(vec![]);
+        }
         assert!(!test.is_open());
         assert!(matches!(test.asked()[..], [Command::End]));
+        // (a menu can also open in a window that doesn't get the keyboard)
+        let mut test = Test::open();
+        test.place(pos2(100.0, 0.0));
+        test.says([Event::Dismissed]);
+        for lost in [vec![To::WindowFocused(false)], vec![]] {
+            test.frame(lost);
+        }
+        for _ in 0..100 {
+            test.frame(vec![]);
+        }
+        test.open_menu();
+        test.frame(vec![]);
+        for _ in 0..100 {
+            test.frame(vec![]);
+        }
+        assert!(test.is_open());
         // the desktop knows
         let mut test = Test::open();
         test.place(pos2(100.0, 0.0));

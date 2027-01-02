@@ -6,16 +6,17 @@ use crate::header::{BUTTON, button};
 use crate::icon;
 use crate::look::look;
 use crate::menu::Command;
-use crate::style::{self, accent, dim, mark, raised};
+use crate::parts::Field;
+use crate::style::{self, dim, raised};
 use crate::tip::Tip;
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    Align2, Context, CornerRadius, CursorIcon, Frame, Id, Key, Panel, Rect, Role, Sense, Stroke,
-    StrokeKind, TextEdit, TextStyle, Ui, WidgetInfo, pos2, vec2,
+    Align2, Context, CornerRadius, Frame, Id, Panel, Rect, Role, Sense, Stroke, TextStyle, Ui,
+    WidgetInfo, pos2, vec2,
 };
 
 /// (B1)
-pub const HEIGHT: f32 = 38.0;
+pub const HEIGHT: f32 = 44.0;
 const FIELD: f32 = 28.0;
 const MARGIN: f32 = 8.0;
 const GAP: f32 = 4.0;
@@ -164,82 +165,17 @@ fn info(ui: &Ui, place: Rect, text: &str, is_mirrored: bool) {
 }
 
 fn field(ui: &mut Ui, place: Rect, text: &mut String) {
-    let visuals = ui.visuals().clone();
     let rect = Rect::from_center_size(place.center(), vec2(place.width(), FIELD));
-    let (has_focus, is_on) = (
-        ui.memory(|memory| memory.has_focus(field_id())),
-        !text.is_empty(),
-    );
-    let radius = style::round(ui.ctx(), 8.0);
-    // (all around the text, which is smaller than what people aim at)
     let around = hit(ui.ctx(), place);
-    let around = ui.interact(around, Id::unique("kit-filter-around"), Sense::CLICK);
-    let around = around.on_hover_cursor(CursorIcon::Text);
-    let painter = ui.painter();
-    let back = visuals.extreme_bg_color.gamma_multiply(0.5);
-    painter.rect_filled(rect, radius, back);
-    let line = match has_focus {
-        true => style::ring(&visuals),
-        // (an edge that can be seen: C3)
-        false => Stroke::new(1.0, mark(&visuals, 0.48)),
-    };
-    painter.rect_stroke(rect, radius, line, StrokeKind::Inside);
-    let slot = |x: f32| Rect::from_min_size(pos2(x, rect.top()), vec2(FIELD, FIELD));
-    let color = match is_on {
-        true => accent(&visuals),
-        false => dim(&visuals),
-    };
-    icon::FILTER.paint(painter, slot(rect.left()), 16.0, color);
-    let mut inner = rect;
-    inner.min.x += FIELD;
-    inner.max.x -= if is_on { FIELD } else { 6.0 };
-    let edit = TextEdit::singleline(text)
-        .id(field_id())
-        .frame(Frame::NONE)
-        .align(Align2::LEFT_CENTER)
-        .margin(egui::Margin::ZERO)
-        .min_size(inner.size())
-        .hint_text(egui::RichText::new("Filter").color(dim(&visuals)));
-    // (otherwise it gets higher than the bar has room for)
-    ui.spacing_mut().interact_size.y = FIELD;
-    let edit = ui.put(inner, edit);
-    edit.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Filter"));
-    let is_escape = ui.input(|i| i.key_pressed(Key::Escape));
-    let mut clears = edit.lost_focus() && is_escape;
-    let mut types = around.clicked();
-    if is_on {
-        let button = slot(rect.right() - FIELD);
-        let mut area = hit(ui.ctx(), place);
-        area.min.x = button.left();
-        let clear = ui.interact(area, Id::unique("kit-filter-clear"), Sense::click());
-        clear.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Clear the filter"));
-        let (painter, shape) = (ui.painter(), button.shrink(4.0));
-        let radius = style::round(ui.ctx(), 5.0);
-        if clear.hovered() {
-            painter.add(raised(painter, &visuals, shape, radius, 0.16));
-        }
-        if clear.has_focus() {
-            painter.rect_stroke(shape, radius, style::ring(&visuals), StrokeKind::Inside);
-        }
-        icon::CLOSE.paint(painter, button, 13.0, visuals.text_color());
-        // (the button is gone after that, so the keyboard goes back to the text)
-        types |= clear.clicked();
-        clears |= clear.clicked() || clear.lost_focus() && is_escape;
-        clear.tip("Clear the filter (Escape)");
-    }
-    if clears {
-        text.clear();
-    }
-    if types {
-        focus_filter(ui.ctx());
-    }
+    let field = Field::search("Filter", text).icon(icon::FILTER);
+    field.id(field_id()).at(ui, rect, around);
 }
 
 #[cfg(test)]
 mod tests {
     use super::{frame as window, *};
     use crate::look::{Look, set_look};
-    use egui::{Event, Modifiers, PointerButton, Pos2, RawInput};
+    use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput};
 
     fn frame(ctx: &Context, text: &mut String, events: Vec<Event>) -> Option<&'static str> {
         let raw = RawInput {
@@ -302,7 +238,7 @@ mod tests {
         // also from the button, which says so
         text = "b".into();
         frame(&ctx, &mut text, vec![]);
-        ctx.memory_mut(|memory| memory.request_focus(Id::unique("kit-filter-clear")));
+        ctx.memory_mut(|memory| memory.request_focus(field_id().with("button")));
         frame(&ctx, &mut text, vec![]);
         frame(&ctx, &mut text, vec![escape]);
         assert_eq!(text, "");

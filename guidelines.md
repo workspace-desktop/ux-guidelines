@@ -48,9 +48,11 @@ People find a control by its place before they read its icon. Tabs come and go, 
 
 **H4. The bar is 42 px high and its buttons are 34 px high.** Then windows next to each other line up, and the shell already uses these sizes. Both grow with the text size.
 
-**H5. An icon stands alone only if it is one of these: back, forward, up, search, add, close, pin, sidebar, start page, main menu, more, to the top, to the bottom, window buttons.** Other actions show an icon and a word. Few icons are understood without one.
+**H5. An icon stands alone only if it is one of these: back, forward, up, search, add, close, pin, sidebar, start page, main menu, more, help, to the top, to the bottom, window buttons.** Other actions show an icon and a word. Few icons are understood without one.
 
 **H6. Every control in the bar has a tooltip with its name and its shortcut. It also appears when the control gets the keyboard focus.** That explains the icons and teaches the shortcuts. A dimmed control says there what is missing, such as "Choose a file first".
+
+**H21. A tooltip gets a picture if words alone would need more than a line.** What "Merge" does with two folders is easy to see and hard to read. The picture can move, for a few seconds and then again from the start. Without animations, it shows the moment that explains the most. The words say all of it too, for people who can't see the picture. In the window, a question mark beside such a control shows the same tooltip, also after a click.
 
 **H20. People can place buttons of their own in the second row and in the bottom bar.** Everybody uses other commands all day, and a button is faster than a menu.
 
@@ -171,7 +173,7 @@ This is how Settings could use its bar.
 
 **T6. A line between two panes can be grabbed over a width of at least 8 px, even if it looks thinner.** A thin line alone is hard to hit. When it has the focus, the arrow keys move it.
 
-**T7. Right before the main menu is a button with the number of tabs. It opens an overview of all of them.** The overview shows a picture and the name of each tab, and has a search, a close button, a pin button and a button for a new tab. All tabs are in one grid, the pinned ones first, and the pictures grow to fill the width. The search field is only as wide as a name needs, about 280 px. It helps with many tabs, and in a narrow window it is the way to those that don't fit. The button is always there, even if all tabs fit or only one is open, because people also use it to see what is in each tab.
+**T7. Right before the main menu is a button with the number of tabs, up to "9+". It opens an overview of all of them.** The overview shows a picture and the name of each tab, and has a search, a close button, a pin button and a button for a new tab. All tabs are in one grid, the pinned ones first, and the pictures grow to fill the width. The search field is only as wide as a name needs, about 280 px. It helps with many tabs, and in a narrow window it is the way to those that don't fit. The button is always there, even if all tabs fit or only one is open, because people also use it to see what is in each tab.
 
 **T8. A tab can be pinned.** Pinned tabs come first, are narrower and show a pin. They have no close button, because people pin what they want to keep. They are still there after a restart. Pinning is in the right-click menu, in the main menu and in the overview.
 
@@ -209,7 +211,7 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **M12. Entries that differ in only a word or two share a submenu.** "Open in split" leads to Right, Left, Top and Bottom instead of taking four entries. The name of the submenu says what is in it. "More" says nothing. In a main menu with groups, they stay in their group, because submenus are only one level deep, see M2.
 
-**M13. A submenu opens beside its menu if there is room on the screen. If not, it opens in place: the menu shows the entries of the submenu, with "Back" at the top.** Beside is the first choice, because people still see where they came from. In place always fits, also at the edge of the screen. "Back" appears right where the person clicked, so a wrong click is easy to take back. The Left key and Escape go back too. The second click of a double click does nothing, because it would hit an entry nobody has read yet.
+**M13. A submenu opens beside its menu if there is room on the screen. If not, it opens in place: the menu shows the entries of the submenu, with "Back" at the top.** It goes to the side that its arrow points to, also past the edge of the window, and only the edge of the screen turns it around. Beside is the first choice, because people still see where they came from. In place always fits, also at the edge of the screen. "Back" appears right where the person clicked, so a wrong click is easy to take back. The Left key and Escape go back too. The second click of a double click does nothing, because it would hit an entry nobody has read yet.
 
 **M14. A command that deletes for good isn't in the right-click menu at first, except in the trash.** It would be right next to "Move to trash", and one slip can't be undone. It is in the main menu with its shortcut, and it asks first. In the trash, deleting is what people come for, so "Delete permanently" and "Restore" are in the menu there.
 
@@ -252,7 +254,7 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **F8. A page of settings uses the width of the window.** Groups are side by side if there is room. A control is right next to its name. If the name is at the left edge and the switch at the right one, people lose the line on the way.
 
-**F9. Settings use the controls of a desktop:** a checkbox for on and off, radio buttons for a few choices, a list for many. All choices of a radio group are visible without a click. The words next to a checkbox can be clicked too.
+**F9. Settings use the controls of a desktop:** a switch for on and off, radio buttons for a few choices, a list for many. A checkbox is for what only counts later, such as in a form, and for several things in a list. A switch says with the side of its knob and with a line on it, like the one on the switch of a device, that it is on, not only with its color. All choices of a radio group are visible without a click. The words next to a switch or a checkbox can be clicked too.
 
 ## Keyboard
 
@@ -266,7 +268,7 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **K5. Tab reaches every control in reading order. A toolbar, a row of tabs, a sidebar or a list is one stop, and the arrow keys move inside it.** Otherwise people press Tab dozens of times to get to the content.
 
-**K6. The focus has a ring at least 2 px thick, with a contrast of 3:1 against what is behind it.** People who use the keyboard lose their place without it.
+**K6. The focus has a ring at least 2 px thick, with a contrast of 3:1 against what is behind it.** People who use the keyboard lose their place without it. It only shows while somebody uses the keyboard: after a click, people know where they are, and the ring looks like a mistake. A text field shows it always, because typing goes there.
 
 **K7. When a menu, a dialog or an open sidebar closes, the focus goes back to where it was.** Otherwise the next key goes somewhere unexpected.
 
@@ -304,11 +306,11 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **C2. A control keeps its corner radius in every state.** This is the rule in Workspace today, and changing corners look restless. A chosen control gets a filled surface with an outline all around, or a check mark. It gets no colored line at one edge, because that looks bad on round corners.
 
-**C3. Text has a contrast of 4.5:1. Large text, icons and edges that people need to recognize a control have 3:1.** Less is hard to read in a bright room. This goes for every bundled theme. Dimmed controls have at least 3:1, so people can still read them.
+**C3. Text has a contrast of 7:1, also the less important kind. On a button, on a chosen thing and on a dimmed control, 4.5:1 is enough.** Light gray on dark gray looks calm in a screenshot and is hard to read in a bright room. Large text, icons and the edges of fields, checkboxes, radio buttons and switches have 3:1. Buttons may have softer edges, because their label shows where they are. This goes for every bundled theme.
 
 **C4. Every control tells screen readers its name, its role and its state, such as "selected".** A tooltip doesn't count. If the control shows a word, the name starts with that word, because people who speak commands say what they see.
 
-**C5. Transitions take at most 200 ms and never block input.** Waiting for them gets annoying. If the person has turned animations off, there are none, and progress shows as text or a still bar.
+**C5. Transitions take at most 200 ms and never block input.** Waiting for them gets annoying. If the person has turned animations off, there are none, and progress shows as text or a still bar. C14 says how smooth they are.
 
 **C6. Labels use sentence case and say what happens.** "Empty trash", not "Empty Trash" or "Trash". Short known names such as "New tab" and "Back" are fine. Three dots at the end mean that the app will ask for something first.
 
@@ -316,11 +318,23 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 
 **C8. The accent color shows what is chosen, what is on and what has the keyboard.** It comes from the settings of the desktop and is the same in all apps. Nothing else in the frame of a window uses it, so it keeps its meaning. Folders may have it too. If it has less than 3:1 against its background, the app makes it stronger until it has.
 
-**C9. People choose between round, slightly round and square corners.** One setting of the desktop is for all windows and everything in them. Round is the default. The outline of a window follows its corners without a gap.
+**C9. People choose between round, slightly round and square corners.** One setting of the desktop is for all windows and everything in them. It also counts for menus and bars, and a theme can't change it. Round is the default. The outline of a window follows its corners without a gap.
 
-**C10. Surfaces aren't flat.** Bars, buttons and menus have a soft light from above and a fine edge. That shows what lies on top of what, and what can be pressed.
+**C10. Surfaces aren't flat.** Bars, buttons and menus have a soft light from above and a fine edge. That shows what lies on top of what, and what can be pressed. The light follows the round corners and gets weaker there, as it would on a real edge. A theme can be flat on purpose, but the default theme never is.
 
 **C11. A sidebar may be frosted: what is behind the window shows through it, blurred.** The content of the window is never see-through, because people read there. The sidebar has so much of its own color that C3 is met over white, over black and over anything in between. If the desktop can't blur, or the person has turned it off, the sidebar is solid and nothing else changes. The desktop does the blurring, so an app never gets a picture of other windows. Whether header bars may be frosted too is open, see point 22 in [decisions.md](decisions.md).
+
+**C12. What lies in front of the window may be frosted too, such as a question or a notice.** It shows the content behind it, blurred. People see that it is a layer of its own, and that their work is still there. C3 is met over anything that can be behind it. It is solid if the person has turned blur off or wants a higher contrast, and while the desktop says that the computer is too slow for it. No setting for blur is shared by all desktops. Workspace tells apps whether it blurs, and other desktops can say it with [ext-background-effect-v1](https://wayland.app/protocols/ext-background-effect-v1).
+
+**C13. Things keep a distance from each other.** What lights up under the pointer stays at least 4 px away from the lines and the controls beside it. A menu and its submenu have such a gap too. The first row of a list doesn't touch the line above it, and a field has free room above and below it in its bar. Without that, two edges melt into one, and the window looks cramped.
+
+**C14. What moves is drawn at the full rate of the screen, in step with it.** That goes for small things too, such as a spinner or a progress bar that slides. Phones have screens with 120 Hz now, and next to them, 30 frames a second look broken. Or as Silas puts it: "Frame drops are generally not acceptable when things are moving on screen."
+
+- While nothing moves, nothing is drawn again. Something that only changes now and then, such as a number, is drawn about once a second.
+- It stops while the window or the moving part can't be seen.
+- At 120 Hz, a frame has 8.3 ms. Slow work, such as reading a folder, copying or making thumbnails, never runs on the thread that draws.
+- Check it: measure the time from frame to frame while something moves, first with nothing else to do, then during real work such as a large copy or while a big folder opens. No frame may be missing, and drawing one has to take less time than the fastest screen gives it.
+- A suggestion that isn't decided yet: while the computer saves power, about 30 frames a second are enough.
 
 ## Questions, errors and undo
 
@@ -342,6 +356,21 @@ A toolkit that draws menus inside the window, as egui does, is no excuse. The ap
 - The window behind it isn't dimmed. People can still scroll, switch tabs and copy text there.
 - It stays in front of its window and stays open when people click behind it.
 - A question stays about the thing it was opened for, also if people choose something else meanwhile. Only a change that would make the question wrong is locked, such as renaming the file it asks about.
+
+**Q8. A notice appears where the person is looking.** It slides in from the upper edge if the pointer is in the upper half of the window, and from the lower edge otherwise. People who use the keyboard get it near what has the focus. Somebody who works at the top of a large window doesn't see what happens at the bottom.
+
+- It never appears below a pointer that moves, so nobody clicks it by accident. A click on a notice that has just moved there does nothing either.
+- All notices are in one place. The next ones join the first, also if the pointer is somewhere else by then. When one goes, the others close the gap.
+- None goes by itself while the pointer or the keyboard is on one of them, because the others would move.
+- It lies over the content and below the header bar.
+
+**Q9. Work on a thing shows on the thing itself.** A spinner in a corner isn't enough. On a large screen, people look at their file, see nothing, and think that it doesn't work.
+
+- The picture of the thing changes: a file that is being written builds up piece by piece, a deleted one gets crumpled, and a compressed one gets squeezed. One that waits for its turn or has failed is faint, with a small icon.
+- Words say it too, such as "Compressing, 40%". They are where the details of the thing are otherwise, so nothing moves. A thin bar shows how far it is from a distance.
+- This works in every layout that the app has: icons, lists, tables and trees. In a closed folder, the folder shows it.
+- It starts after one second at the latest, as in Q6. Without animations, the picture shows how far it is and holds still.
+- If all things are out of view, the bottom bar says it as well. (B1)
 
 ### Permission questions
 
@@ -415,6 +444,7 @@ New apps should start with egui 0.38.1 and not with 0.36.2. It adds arrow keys i
 | N1 and N2, sizes | Windows keep their size. Give a control a fixed smallest size, measured from its longest text | A window grows by itself if a page needs more, so put pages into a `Gtk.ScrolledWindow`. A `Gtk.Stack` with `hhomogeneous` keeps room for the widest text |
 | C4, names for screen readers | Controls painted by hand need a name from `widget_info`. 0.36.2 also has no roles for menus, tabs, lists and dialogs | Built in for most widgets. Icon buttons need a name |
 | C5, less motion | A little own code that reads the setting | Built in, but some movements of the theme take 300 ms and have to be shortened |
+| C14, smooth motion | `request_repaint` in each frame in which something moves. It draws the whole window again, so a frame must stay cheap. With the [kit](kit), `KIT_FRAMES=1` counts the missing frames | `add_tick_callback` runs in step with the screen. Don't use a timer for it |
 | P1 to P7, permission questions | Doesn't apply, the system asks | Waiting and P7 belong in the compositor, see [workspace#168](https://github.com/workspace-desktop/workspace/issues/168) |
 
 Some apps draw no header bar of their own. The plain bar that Workspace draws for them can't follow H1 and H4, because the desktop doesn't know their controls. See [decisions.md](decisions.md).
@@ -434,3 +464,7 @@ Some apps draw no header bar of their own. The plain bar that Workspace draws fo
 11. Find each new command in the main menu and with the search for the whole app.
 12. Open a dialog. Can you move it away, and scroll and read what is behind it?
 13. For a permission question, press Enter and click quickly while it opens. Nothing may happen.
+14. Copy, compress and delete a large file in each layout. Do you see it on the file itself, without looking anywhere else?
+15. Make something happen with the pointer at the top of the window, and again at the bottom. Does the notice appear close to it?
+16. Turn blur off on the desktop. Is everything solid and as easy to read as before?
+17. Start a large copy and look at something that moves. Measure the frames. Is none of them missing?

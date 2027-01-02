@@ -9,19 +9,25 @@
 use crate::desktop::{Place, Side};
 use crate::icon::{self, Icon};
 use crate::outside;
+use crate::parts::{keep, kept};
 use crate::style::{self, accent, dim, mark, off, raised, ring};
 use crate::tip::Tip;
-use egui::containers::menu::{MenuState, SubMenu};
+use egui::containers::menu::{MenuConfig, MenuState, SubMenu};
 use egui::{
-    Align2, Color32, Context, Event, FontId, Frame, Id, Key, KeyboardShortcut, LayerId, Margin,
-    Modifiers, Order, Popup, PopupCloseBehavior, Rect, RectAlign, Response, Role, ScrollArea,
-    Sense, SetOpenCommand, StrokeKind, Style, TextStyle, Ui, Vec2, Widget, WidgetInfo, pos2, vec2,
+    Align2, Color32, Context, Event, EventFilter, FontId, Frame, Id, Key, KeyboardShortcut,
+    LayerId, Margin, Modifiers, Order, Popup, PopupCloseBehavior, Pos2, Rect, RectAlign, Response,
+    Role, ScrollArea, Sense, SetOpenCommand, StrokeKind, Style, TextStyle, Ui, Vec2, Widget,
+    WidgetInfo, pos2, vec2,
 };
 
 const MARGIN: i8 = 6;
 const PADDING: f32 = 10.0;
 const ROW: f32 = 32.0;
+/// What can be seen between two rows that are lit. What can be clicked has no gaps.
+const APART: f32 = 2.0;
 const ICON: f32 = 18.0;
+/// Between a menu and the one that opens beside it.
+const BESIDE: f32 = 4.0;
 /// Between a name and its shortcut.
 const BETWEEN: f32 = 28.0;
 /// At both ends of the menu bar.
@@ -35,9 +41,9 @@ pub struct Command<C> {
     pub(crate) icon: Option<Icon>,
     shortcut: Option<KeyboardShortcut>,
     says: String,
-    checked: Option<bool>,
+    pub(crate) checked: Option<bool>,
     is_one_of: bool,
-    missing: Option<String>,
+    pub(crate) missing: Option<String>,
 }
 
 impl<C> Command<C> {
@@ -65,10 +71,15 @@ impl<C> Command<C> {
         self
     }
 
-    /// Another text in the place of the keys.
-    pub(crate) fn says(mut self, text: &str) -> Self {
+    /// Words at the end of the entry, in the place of the keys, such as how many new messages are in a
+    /// place of the sidebar.
+    pub fn says(mut self, text: impl Into<String>) -> Self {
         self.says = text.into();
         self
+    }
+
+    pub(crate) fn at_end(&self) -> &str {
+        &self.says
     }
 
     /// Something that is on or off.
@@ -92,13 +103,31 @@ impl<C> Command<C> {
         self
     }
 
+    /// The same for what the app calls it.
+    pub(crate) fn map<D>(self, to: impl Fn(C) -> D) -> Command<D> {
+        Command {
+            id: to(self.id),
+            name: self.name,
+            icon: self.icon,
+            shortcut: self.shortcut,
+            says: self.says,
+            checked: self.checked,
+            is_one_of: self.is_one_of,
+            missing: self.missing,
+        }
+    }
+
     pub(crate) fn can_run(&self) -> bool {
         self.missing.is_none()
     }
 
-    fn keys_text(&self, ctx: &Context) -> String {
+    pub(crate) fn keys_text(&self, ctx: &Context) -> String {
         let keys = self.shortcut.map(|keys| ctx.format_shortcut(&keys));
         keys.unwrap_or_else(|| self.says.clone())
+    }
+
+    pub(crate) fn has_keys(&self) -> bool {
+        self.shortcut.is_some()
     }
 
     /// The name, the keys and what is missing.
@@ -236,6 +265,12 @@ pub(crate) fn context_of<C: Clone>(
         ctx.data_mut(|d| d.insert_temp(by, (focused.rect, focused.id)));
     }
     let by = ctx.data(|d| d.get_temp::<(Rect, Id)>(by));
+    // What had the focus may have kept the arrow keys for itself, and the menu needs them now.
+    if let Some((_, opener)) = by
+        && (focused.is_some() || Popup::is_id_open(ctx, id))
+    {
+        ctx.memory_mut(|m| m.set_focus_lock_filter(opener, EventFilter::default()));
+    }
     let opens = is_clicked || focused.is_some();
     let mut popup =
         Popup::context_menu(item).open_memory(opens.then_some(SetOpenCommand::Bool(true)));
@@ -244,9 +279,16 @@ pub(crate) fn context_of<C: Clone>(
     }
     let opener = by.map_or(item.id, |(_, focused)| focused);
     let mut chosen = None;
-    show(popup, Some(opener), Side::Below, 0.0, |ui| {
-        chosen = entries(ui, items);
-    });
+    show(
+        popup,
+        Some(opener),
+        Side::Below,
+        0.0,
+        |_| {},
+        |ui| {
+            chosen = entries(ui, items);
+        },
+    );
     chosen
 }
 
@@ -259,9 +301,16 @@ pub fn button<C: Clone>(button: &Response, to_left: bool, items: &[Item<C>]) -> 
     };
     let popup = Popup::menu(button).align(align).gap(GAP);
     let mut chosen = None;
-    show(popup, Some(button.id), side, GAP, |ui| {
-        chosen = entries(ui, items);
-    });
+    show(
+        popup,
+        Some(button.id),
+        side,
+        GAP,
+        |_| {},
+        |ui| {
+            chosen = entries(ui, items);
+        },
+    );
     chosen
 }
 
@@ -351,7 +400,7 @@ pub(crate) fn bar<C: Clone>(ui: &mut Ui, groups: &[Group<C>]) -> Option<C> {
             let part = if is_open(&at) { 0.2 } else { 0.13 };
             painter.add(raised(painter, visuals, shape, radius, part));
         }
-        if at.has_focus() {
+        if style::has_ring(&at) {
             painter.rect_stroke(shape, radius, ring(visuals), StrokeKind::Inside);
         }
         let (middle, color) = (shape.center(), visuals.text_color());
@@ -412,13 +461,18 @@ fn style(style: &mut Style) {
     style.visuals.widgets.noninteractive.bg_stroke.color = line;
 }
 
-/// Returns the size of the menu if nothing is in its way.
-fn contents(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Vec2 {
+/// What `head` adds stays there when the rest scrolls. Returns the size of the menu if nothing is in
+/// its way.
+fn contents(ui: &mut Ui, head: impl FnOnce(&mut Ui), add: impl FnOnce(&mut Ui)) -> Vec2 {
     let around = Frame::menu(ui.style()).total_margin().sum();
     let height = (ui.ctx().content_rect().height() - around.y).max(0.0);
     ui.set_max_height(height);
     // (its size is only known after what is in it)
     let light = ui.painter().add(egui::Shape::Noop);
+    let top = ui.cursor().top();
+    head(ui);
+    let above = ui.cursor().top() - top;
+    let height = (height - above).max(0.0);
     let scrolled = ScrollArea::vertical().max_height(height).show(ui, add);
     let (visuals, shape) = (ui.visuals(), ui.min_rect().expand(MARGIN.into()));
     let radius = visuals.menu_corner_radius;
@@ -433,16 +487,23 @@ fn contents(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Vec2 {
         }
         ui.set_min_width(width);
     }
-    around + vec2(ui.min_rect().width(), rows.y)
+    around + vec2(ui.min_rect().width(), above + rows.y)
 }
 
 /// A menu with these rows in it.
 #[cfg(test)]
 pub(crate) fn popup(popup: Popup<'_>, add: impl FnOnce(&mut Ui)) {
-    show(popup, None, Side::Below, 0.0, add);
+    show(popup, None, Side::Below, 0.0, |_| {}, add);
 }
 
-fn show(popup: Popup<'_>, opener: Option<Id>, side: Side, gap: f32, add: impl FnOnce(&mut Ui)) {
+pub(crate) fn show(
+    popup: Popup<'_>,
+    opener: Option<Id>,
+    side: Side,
+    gap: f32,
+    head: impl FnOnce(&mut Ui),
+    add: impl FnOnce(&mut Ui),
+) {
     let (ctx, id, anchor) = (popup.ctx().clone(), popup.get_id(), popup.get_anchor());
     let layer = LayerId::new(Order::Foreground, id);
     let show = || {
@@ -450,7 +511,7 @@ fn show(popup: Popup<'_>, opener: Option<Id>, side: Side, gap: f32, add: impl Fn
             .style(style)
             // (a click on a dimmed entry or a line does nothing)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| contents(ui, add));
+            .show(|ui| contents(ui, head, add));
         // The focus goes back to where it was. (K7) egui forgets it with Escape, so what counts is
         // what had it in the frame before.
         let had_focus = id.with("had focus");
@@ -461,6 +522,10 @@ fn show(popup: Popup<'_>, opener: Option<Id>, side: Side, gap: f32, add: impl Fn
         if stays {
             ctx.data_mut(|d| d.insert_temp(had_focus, focused));
             return Some(shown?.inner);
+        }
+        if shown.is_some() {
+            // (so that the same Escape doesn't also close a dialog)
+            ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
         // (an arrow key only moves it after the menu was drawn)
         let is_in_menu = |now: Id| {
@@ -510,6 +575,12 @@ impl Row {
         }
     }
 
+    /// One of several choices.
+    pub fn one_of(mut self, on: bool) -> Self {
+        (self.checked, self.is_one_of) = (Some(on), true);
+        self
+    }
+
     /// An entry that opens a menu beside it. (M8, M13)
     pub fn submenu(self, ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
         let response = self.paint(ui, true);
@@ -520,9 +591,7 @@ impl Row {
             Some(Place {
                 beside: response.interact_rect.expand2(vec2(0.0, around.y / 2.0)),
                 side: Side::Right,
-                // They touch: on a window between them, the pointer could give that the keyboard.
-                // (The room is up to two points wider than what is in it.)
-                gap: around.x / 2.0 - 2.0,
+                gap: around.x / 2.0 + BESIDE,
                 size,
             })
         };
@@ -545,7 +614,10 @@ impl Row {
             return;
         }
         let show = || {
-            let shown = SubMenu::new().show(ui, &response, |ui| contents(ui, add));
+            let config = MenuConfig::find(ui).submenu_gap(BESIDE);
+            let shown = SubMenu::new()
+                .config(config)
+                .show(ui, &response, |ui| contents(ui, |_| {}, add));
             shown.map(|menu| menu.inner)
         };
         let layer = LayerId::new(Order::Foreground, id);
@@ -585,7 +657,8 @@ impl Row {
         let id = SubMenu::id_from_widget_id(item.id);
         let is_open = has_menu && MenuState::from_ui(ui, |state, _| state.open_item == Some(id));
         let radius = style::round(ui.ctx(), 7.0);
-        let is_lit = (item.hovered() || item.has_focus()) && self.can_run || is_open;
+        let is_lit = is_lit(ui, &item, is_open) && (self.can_run || is_open);
+        let shape = rect.shrink2(vec2(0.0, APART / 2.0));
         // On the brighter back of a lit row, only the color of the text can be read well. (C3)
         let (color, weak, on_color) = match (self.can_run, is_lit) {
             (true, true) => [visuals.text_color(); 3].into(),
@@ -598,10 +671,10 @@ impl Row {
             } else {
                 0.16
             };
-            painter.add(raised(&painter, &visuals, rect, radius, part));
+            painter.add(raised(&painter, &visuals, shape, radius, part));
         }
-        if item.has_focus() {
-            painter.rect_stroke(rect, radius, ring(&visuals), StrokeKind::Inside);
+        if style::has_ring(&item) {
+            painter.rect_stroke(shape, radius, ring(&visuals), StrokeKind::Inside);
             if item.gained_focus() {
                 item.scroll_to_me(None);
             }
@@ -633,6 +706,29 @@ impl Row {
         }
         item
     }
+}
+
+/// Only one row of a menu is lit. That is the one with the keyboard, and the pointer takes that along.
+/// Without the keyboard, it is the one below the pointer, or else the one whose menu is open.
+fn is_lit(ui: &Ui, item: &Response, is_open: bool) -> bool {
+    let (ctx, mark) = (ui.ctx(), |id: Id| id.with("is a row"));
+    keep(ctx, mark(item.id), ());
+    let focused = ctx.memory(|memory| memory.focused());
+    if focused.is_some_and(|id| kept::<()>(ctx, mark(id)).is_some()) {
+        let moves = |event: &Event| matches!(event, Event::PointerMoved(_));
+        if item.hovered() && !item.has_focus() && ui.input(|i| i.events.iter().any(moves)) {
+            item.request_focus();
+            // (the row that had it may be drawn already)
+            ctx.request_repaint();
+            return false;
+        }
+        return focused == Some(item.id) || is_open;
+    }
+    let is_on_another = |at: Pos2| {
+        !item.rect.y_range().contains(at.y) && ctx.layer_id_at(at) == Some(item.layer_id)
+    };
+    let pointer = ui.input(|i| i.pointer.hover_pos());
+    item.hovered() || is_open && !pointer.is_some_and(is_on_another)
 }
 
 impl Widget for Row {
@@ -700,6 +796,55 @@ mod tests {
         assert_eq!(press(Modifiers::NONE, Key::N, false), None);
         press(Modifiers::NONE, Key::A, true);
         assert_eq!(press(ctrl, Key::N, true), Some("window"));
+    }
+
+    #[test]
+    fn only_one_row_is_lit() {
+        let ctx = Context::default();
+        let row = |n: usize| Rect::from_min_size(pos2(0.0, n as f32 * ROW), vec2(200.0, ROW));
+        // The menu of the first row is open. The second one gets the keyboard at the end.
+        let lit = |event: Option<Event>, focus: bool| {
+            let mut lit = Vec::new();
+            for event in [event, None] {
+                let input = RawInput {
+                    events: event.into_iter().collect(),
+                    ..Default::default()
+                };
+                lit.clear();
+                let mut output = ctx.run_ui(input, |ui| {
+                    lit.clear();
+                    for n in 0..4 {
+                        let item = ui.interact(row(n), Id::unique(n), Sense::click());
+                        if focus && n == 1 {
+                            item.request_focus();
+                        }
+                        if is_lit(ui, &item, n == 0) {
+                            lit.push(n);
+                        }
+                    }
+                });
+                output.textures_delta.clear();
+            }
+            lit
+        };
+        assert_eq!(lit(None, false), [0]);
+        // on each side of a border, and right on it
+        for (y, now) in [(-0.1, 1), (0.1, 2)] {
+            let at = Event::PointerMoved(pos2(50.0, 2.0 * ROW + y));
+            assert_eq!(lit(Some(at), false), [now], "{y}");
+        }
+        let at = Event::PointerMoved(pos2(50.0, 2.0 * ROW));
+        assert_eq!(lit(Some(at), false).len(), 1);
+        // beside its menu, the one that is open stays lit
+        let beside = Event::PointerMoved(pos2(300.0, 10.0));
+        assert_eq!(lit(Some(beside), false), [0]);
+        // the pointer takes the keyboard along, and a pointer that rests doesn't
+        let at = Event::PointerMoved(pos2(50.0, 3.5 * ROW));
+        assert_eq!(lit(Some(at), false), [3]);
+        assert!(lit(None, true).contains(&1));
+        assert!(!lit(None, false).contains(&3));
+        let at = Event::PointerMoved(pos2(51.0, 3.5 * ROW));
+        assert!(lit(Some(at), false).contains(&3));
     }
 
     #[test]

@@ -34,6 +34,7 @@ You can try points 2, 4, 5, 6, 8, 11, 12, 14, 15, 16, 17 and 18 in the [example 
 - People can choose how round the corners are, with three steps as in COSMIC. (C9)
 - Apps aren't flat and show the accent color. (C8, C10) Where exactly the accent color goes is my proposal.
 - Themes get a repository of their own, see point 20.
+- Only the window buttons in the header bar are glass, see point 24.
 
 The points below keep their numbers.
 
@@ -211,6 +212,53 @@ Blur alone doesn't make text easy to read. With the colors of the kit, this much
 | Light | 53% | 86% |
 
 **Recommendation:** Frost the sidebar and leave the header bar solid. The sidebar is a large, calm surface with few words. The header bar has the title and all the buttons, and it is how people tell the window in front from the others. A frosted sidebar has no dimmed text, so 70% is enough and the blur can still be seen.
+
+Since then, Silas had another idea and likes how it looks: the header bar and the bottom bar are solid, the sidebar is like one pane of glass, and the page is like two, so less can be seen through it and it is more blurred. The branch `try/see-through` has it with a pretend desktop behind the window. In a window of 1900 x 1000 on a fast graphics card, both blurs together took 0.3 ms for each frame. That says nothing about slow computers yet. C11 still keeps the page solid until this is decided.
+
+The branch `try/see-through` also has what Silas wants for the tabs: they are of the same glass as the window buttons. In the overview, the background is solid and only the pages are glass. Three of them are in a row in a window of the usual size, and it opens where the open tab is instead of scrolling there. T7 gets that once it moves into the kit.
+
+## 23. Which font do apps use?
+
+For now, it is Adwaita Sans. Silas likes it better than the font that comes with egui, Ubuntu Light, which is thin and makes small text harder to read. Silas wants to look at more fonts later. The list "Font" on the page `cargo run --example parts` tries the well-known fonts that the computer has.
+
+Adwaita Sans is made for screens, and GNOME uses it already. Its license, the SIL Open Font License, allows apps to bring it along, so the kit has it built in and every app looks the same on every computer.
+
+## 24. Which buttons in the header bar are glass?
+
+The window buttons look like drops of glass. The menu button did too, but the buttons beside it didn't, which looked as if it belonged to the window buttons. It is flat now. These are the options:
+
+![Three header bars. In A, only the window buttons are glass. In B, all buttons with only an icon are glass. In C, no button is glass.](mockups/header-buttons.png)
+
+Decided: A, only the window buttons are glass.
+
+They are the same in every app, and the glass sets them apart from the commands of the app. In B, the bar has up to eight circles, and nothing stands out any more. In C, the window buttons look like commands of the app.
+
+## 25. How do people choose their buttons?
+
+H20 has a dialog for it. Silas would like an edit mode as in the bars of Workspace instead: a plus sign in every gap, and a click on it shows what can go there. The app starts with few buttons. The branch `try/see-through` has a first try of it.
+
+Silas also wants to change the header bar, which H20 and H7 don't allow yet, and to remove buttons that are always there. The try works like this:
+
+- People can add, move and remove buttons in the header bar, the second row and the bottom bar.
+- There is a small dot in every gap, also at both ends of a bar. It grows into a plus sign near the pointer, and something new goes right there.
+- A space can go there too. It stretches with the window, and what is between two spaces is in the middle of the window.
+- Back, up, the search, the filter, the number of items and the like keep their place. People can only remove them, and they come back to the same place.
+- The main menu and the window buttons always stay, so nobody can lock themselves out.
+- The bottom bar can be hidden. Ctrl+F still shows it for as long as somebody filters.
+- "Restore standard" brings everything back, in the edit mode and in the main menu. It can be undone.
+- In Filespace, the small arrow for recent locations isn't there at first. People can add it in the edit mode.
+
+Still open: the try forgets everything when the app closes. Once apps save it, the settings of Workspace could also have a page that restores the standard of every app. That needs a change in Workspace. A button that has no room also leaves in the edit mode, and nothing says so yet.
+
+Later, there could be profiles that make the file manager look and work like others. That is only an idea so far.
+
+## 26. How smooth is what moves?
+
+Decided: everything that moves is drawn at the full rate of the screen (C14), with the power mode "balanced" and with "performance". The kit drew a spinner 30 times a second to save power, and Silas saw that right away.
+
+It costs little. The page with all parts of the kit has a dozen things that move at once. At 30 frames a second it took 8% of one core, and at 60 it takes 12%. Both are on a Ryzen with 24 threads and a Radeon RX 7900, on a hidden screen with 60 Hz. The graphics card was busy 0.7% and 1.3% of the time, and its power didn't change measurably.
+
+Still open: what happens with the power saver. I suggest about 30 frames a second, and the kit does that for now. People turn it on because they want the battery to last.
 
 ## Where I would push back
 
