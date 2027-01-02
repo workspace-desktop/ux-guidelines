@@ -206,6 +206,7 @@ impl Parts {
         Check::new("Window buttons on the left", &mut is_left).switch(ui);
         Check::new("Menu bar", &mut has_bar).switch(ui);
         Check::new("No animations", &mut now.is_calm).switch(ui);
+        Check::new("Power saver", &mut now.saves_power).switch(ui);
         let mut has_blur = now.blur > 0.0;
         if Check::new("Blur behind questions", &mut has_blur).switch(ui) {
             now.blur = if has_blur { look::BLUR } else { 0.0 };
@@ -533,7 +534,7 @@ impl Parts {
         });
         self.chosen = chosen;
         if self.runs {
-            ui.ctx().request_repaint_after_secs(0.03);
+            look::moves(ui, ui.min_rect());
         }
     }
 
@@ -713,7 +714,7 @@ impl Parts {
             self.notices
                 .offer(Kind::Good, "3 files were copied.", Do::Undo, "Undo");
         } else if part.is_some() {
-            ui.ctx().request_repaint_after_secs(0.03);
+            ui.ctx().request_repaint();
         }
         Progress::new("Looking for updates", None).show(ui);
         Progress::new("Copying failed, the disk is full", 0.7)

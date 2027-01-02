@@ -1,16 +1,12 @@
 use super::folder::Folder;
 use super::thing::{Doing, How};
 use crate::icon::{self, Icon};
-use crate::look::look;
+use crate::look::{self, look};
 use egui::emath::Rot2;
 use egui::epaint::{RectShape, TextShape, Vertex, WHITE_UV};
 use egui::{Color32, Id, Mesh, Painter, Pos2, Rect, Shape, TextureId, Ui, Vec2, pos2, vec2};
 use std::f32::consts::TAU;
 use std::sync::Arc;
-use std::time::Duration;
-
-/// How often something that moves is drawn again. More would only use power.
-const FRAME: Duration = Duration::from_millis(33);
 
 /// What a thing looks like.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,8 +30,8 @@ impl Picture {
         let time = match is_calm || !doing.runs() {
             true => 0.0,
             false => {
-                ui.ctx().request_repaint_after(FRAME);
-                ui.input(|i| i.time) as f32
+                look::moves(ui, rect);
+                ui.input(|i| i.time)
             }
         };
         let color = doing.color(ui);
@@ -43,7 +39,7 @@ impl Picture {
             How::Arrives => sheet.build(ui.painter(), doing.part, time, color),
             How::Leaves => {
                 // (without a number it breathes, so that people see that it goes on)
-                let part = doing.part.unwrap_or(0.5 + 0.12 * (time * 3.0).sin());
+                let part = doing.part.unwrap_or(0.5 + 0.12 * (time * 3.0).sin() as f32);
                 sheet.crumple(ui.painter(), part);
             }
             How::Packs | How::Unpacks => {
@@ -53,7 +49,11 @@ impl Picture {
                     _ => 1.0 - part,
                 };
                 // (the press pushes again and again)
-                let push = if is_calm { 0.0 } else { (time * 5.0).sin() };
+                let push = if is_calm {
+                    0.0
+                } else {
+                    (time * 5.0).sin() as f32
+                };
                 sheet.squeeze(ui.painter(), part, push, color);
             }
             How::Waits | How::Failed => {
@@ -302,7 +302,7 @@ impl Sheet {
     }
 
     /// The squares come from the bottom to the top, a little mixed up. What isn't there yet is faint.
-    fn build(&self, painter: &Painter, part: Option<f32>, time: f32, new: Color32) {
+    fn build(&self, painter: &Painter, part: Option<f32>, time: f64, new: Color32) {
         let count = self.count as f32;
         // (when each square comes, from 0 to 1)
         let turn = |x: usize, y: usize| {
@@ -325,10 +325,11 @@ impl Sheet {
                 };
                 self.paint(painter, tint, |at| at);
                 if part < 1.0 {
+                    let beat = (time * 9.0).rem_euclid(f64::from(TAU)) as f32;
                     self.cover(painter, new, |x, y| {
                         let age = (part - turn(x, y)) / fresh;
                         // (they flicker, as long as something is written)
-                        let flicker = 0.75 + 0.25 * (time * 9.0 + TAU * chance(7, x, y)).sin();
+                        let flicker = 0.75 + 0.25 * (beat + TAU * chance(7, x, y)).sin();
                         if (0.0..1.0).contains(&age) {
                             (1.0 - age * 0.7) * flicker
                         } else {
@@ -339,7 +340,7 @@ impl Sheet {
             }
             None => {
                 // (nobody knows how far it is, so a wave goes through it)
-                let wave = (time * 0.6).fract() * 1.5 - 0.25;
+                let wave = (time * 0.6).fract() as f32 * 1.5 - 0.25;
                 let near = |x, y| (1.0 - (turn(x, y) - wave).abs() / 0.25).clamp(0.0, 1.0);
                 self.paint(painter, |x, y| faint(0.35 + 0.65 * near(x, y)), |at| at);
                 self.cover(painter, new, |x, y| 0.45 * near(x, y));

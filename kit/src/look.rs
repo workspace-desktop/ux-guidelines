@@ -8,7 +8,7 @@ use crate::desktop::effects;
 use crate::frame::Side;
 use crate::style;
 use crossbeam_channel::{Receiver, Sender};
-use egui::{Color32, Context, Event, Id, RawInput, Theme};
+use egui::{Color32, Context, Event, Id, RawInput, Rect, Theme, Ui};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -36,10 +36,15 @@ pub struct Look {
     pub menu: MenuPlace,
     /// No animations. (C5)
     pub is_calm: bool,
+    /// The computer saves power, so what moves is drawn less often. (C14)
+    pub saves_power: bool,
     /// How strongly what is in front of something blurs it, from 1 to 10. With 0, nothing is blurred,
     /// and such surfaces are solid.
     pub blur: f32,
 }
+
+/// How often something that moves is drawn while the computer saves power.
+const SAVING: Duration = Duration::from_millis(33);
 
 /// How strong the blur is if the desktop doesn't say it.
 pub const BLUR: f32 = 5.0;
@@ -58,6 +63,7 @@ impl Default for Look {
             side: Side::default(),
             menu: MenuPlace::default(),
             is_calm: false,
+            saves_power: false,
             blur: BLUR,
         }
     }
@@ -69,6 +75,18 @@ fn look_id() -> Id {
 
 pub fn look(ctx: &Context) -> Look {
     ctx.data(|d| d.get_temp(look_id())).unwrap_or_default()
+}
+
+/// Something in `rect` moves, so the next frame comes as soon as the screen can show it. What is
+/// scrolled away costs nothing. Call it in each frame for what an app moves itself. (C14)
+pub fn moves(ui: &Ui, rect: Rect) {
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    match look(ui.ctx()).saves_power {
+        true => ui.ctx().request_repaint_after(SAVING),
+        false => ui.ctx().request_repaint(),
+    }
 }
 
 /// Use this until the person changes something in the settings of the desktop.
@@ -90,6 +108,7 @@ enum Setting {
     Accent(Color32),
     Side(Side),
     Calm(bool),
+    SavesPower(bool),
     Blur(Says, bool),
 }
 
@@ -207,6 +226,26 @@ fn listen_to_workspace(out: &Out, desktop: &Connection, ctx: &Context) -> zbus::
     Ok(())
 }
 
+/// Whether the power saver is on. The portal has it in a place of its own.
+fn listen_to_power(out: &Out, desktop: &Connection, ctx: &Context) -> zbus::Result<()> {
+    let power = Proxy::new(
+        desktop,
+        "org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.PowerProfileMonitor",
+    )?;
+    for change in power.receive_property_changed::<bool>("power-saver-enabled") {
+        // (after the portal was gone, it can't be read for a moment)
+        if let Ok(saves_power) = change.get() {
+            if !out.change(Setting::SavesPower(saves_power)) {
+                break;
+            }
+            ctx.request_repaint();
+        }
+    }
+    Ok(())
+}
+
 /// Send the settings, then that these were all (None), then each change.
 fn listen(to: Sender<Option<Setting>>, ctx: &Context) -> zbus::Result<()> {
     let desktop = Connection::session()?;
@@ -228,6 +267,12 @@ fn listen(to: Sender<Option<Setting>>, ctx: &Context) -> zbus::Result<()> {
             }
         });
     }
+    let (power, bus, on) = (out.clone(), desktop.clone(), ctx.clone());
+    std::thread::spawn(move || {
+        if let Err(error) = listen_to_power(&power, &bus, &on) {
+            eprintln!("The desktop doesn't say whether it saves power: {error}");
+        }
+    });
     let changes = portal.receive_signal("SettingChanged")?;
     let owners = portal.receive_owner_changed()?;
     if let Err(error) = out.all(|| read_all(&portal)) {
@@ -364,6 +409,7 @@ impl Follower {
             Setting::Accent(accent) => look.accent = accent,
             Setting::Side(side) => look.side = side,
             Setting::Calm(is_calm) => look.is_calm = is_calm,
+            Setting::SavesPower(saves_power) => look.saves_power = saves_power,
             Setting::Blur(who, has_blur) => {
                 self.blur.retain(|(says, _)| *says != who);
                 self.blur.push((who, has_blur));

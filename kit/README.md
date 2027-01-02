@@ -96,7 +96,7 @@ fn page(ui: &mut Ui, name: &mut String, sort: &mut u8, hidden: &mut bool) {
 | `PickColor` | A color from a palette, from an area for all colors, or typed as a code | K5, N2 |
 | `Slider` | A number that people choose by feel | K5 |
 | `card`, `heading`, `line`, `badge` | Things that belong together, and a word about something | C1 |
-| `Progress`, `spinner` | Something that takes a while | C5, Q6 |
+| `Progress`, `spinner` | Something that takes a while | C5, C14, Q6 |
 | `fold` | Something that isn't needed all the time, below its name | F4 |
 | `banner`, `empty`, `link` | A message that stays at the top of a page, a page with nothing in it, and a link to the web | N3, Q5 |
 | `person` | The picture of a person, or the first letters of the name | C1 |
@@ -107,6 +107,20 @@ fn page(ui: &mut Ui, name: &mut String, sort: &mut u8, hidden: &mut bool) {
 | `Split` | Two views with a line between them that people can move | T6 |
 | `Notices` | What has just happened, with a button such as "Undo". They slide in from the edge that is closest to the pointer or the focus, and all of them stay together. An error stays until somebody closes it | N3, Q1, Q2, Q8 |
 | `Dialog` | A question or a small form. People can move it, and it doesn't lock the window. If one of its buttons is a `danger`, Enter presses none of them at first | C12, K7, Q3, Q4, Q7 |
+
+## Check for missing frames
+
+Start any app that uses the kit with `KIT_FRAMES=1`. While something moves, it says every five seconds how many frames were dropped and how long it took to draw one:
+
+```sh
+KIT_FRAMES=1 cargo run --release --example parts
+```
+
+```text
+299 frames at 60 a second, 0 dropped. Longest wait 16.9 ms. Drawing took 1.7 ms, 99% below 2.5 ms, longest 2.7 ms.
+```
+
+Do it again while the app copies something large or opens a big folder. At 120 Hz, drawing has to take less than 8.3 ms. Use `--release`, because without it egui is many times slower.
 
 ## What it does
 
@@ -124,6 +138,7 @@ fn page(ui: &mut Ui, name: &mut String, sort: &mut u8, hidden: &mut bool) {
 | The main menu as a button or as a menu bar in the window | M9, M11 |
 | The edge of the window resizes it, and the outline follows the corners | S9, C7 |
 | `style`: soft light on bars, buttons and menus | C10 |
+| What moves is as smooth as the screen, and only drawn while it is scrolled into view. An app does the same for its own things with `look::moves`. With the power saver, it is about 30 frames a second | C14 |
 | The whole bar is mirrored if the window buttons are on the left | H18, H19 |
 | Keyboard shortcuts. A text field and a focused button keep the keys that they need | M6 |
 | `menu`: right-click menus, button menus and one level of submenus, always in full size. They leave the window if they don't fit | M2, M4, M6, M7, M10 |

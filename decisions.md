@@ -248,6 +248,7 @@ Silas also wants to change the header bar, which H20 and H7 don't allow yet, and
 - The main menu and the window buttons always stay, so nobody can lock themselves out.
 - The bottom bar can be hidden. Ctrl+F still shows it for as long as somebody filters.
 - "Restore standard" brings everything back, in the edit mode and in the main menu. It can be undone.
+- In Filespace, the small arrow for recent locations isn't there at first. People can add it in the edit mode.
 
 Silas wants this in every app. Only the main menu, as a button or as a menu bar, and the window buttons can never be removed. In the try, the title and the tabs stay too, and the path can be removed.
 
@@ -256,6 +257,14 @@ Silas also decided what the second row of the file manager has at first: back, f
 Still open: the try forgets everything when the app closes. Once apps save it, the settings of Workspace could also have a page that restores the standard of every app. That needs a change in Workspace. A button that has no room also leaves in the edit mode, and nothing says so yet.
 
 Later, there could be profiles that make the file manager look and work like others. That is only an idea so far.
+
+## 26. How smooth is what moves?
+
+Decided: everything that moves is drawn at the full rate of the screen (C14), with the power mode "balanced" and with "performance". The kit drew a spinner 30 times a second to save power, and Silas saw that right away.
+
+It costs little. The page with all parts of the kit has a dozen things that move at once. At 30 frames a second it took 8% of one core, and at 60 it takes 12%. Both are on a Ryzen with 24 threads and a Radeon RX 7900, on a hidden screen with 60 Hz. The graphics card was busy 0.7% and 1.3% of the time, and its power didn't change measurably.
+
+Still open: what happens with the power saver. I suggest about 30 frames a second, and the kit does that for now. People turn it on because they want the battery to last.
 
 ## Where I would push back
 

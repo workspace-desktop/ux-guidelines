@@ -5,14 +5,13 @@
 // Parts are from Filespace (https://github.com/workspace-desktop/filespace, commit 62f173e),
 // Apache-2.0. Changed for this crate.
 
-use crate::look::look;
+use crate::look::{self, look};
 use crate::{icon, outside, parts, style};
 use egui::{
     Context, FocusDirection, FontId, Frame, Id, Key, Margin, Modifiers, Order, Popup, Rect,
     Response, RichText, Role, Sense, Tooltip, Ui, Vec2, WidgetInfo, WidgetText, vec2,
 };
 use std::sync::Arc;
-use std::time::Duration;
 
 pub trait Tip {
     /// Show this while the pointer rests here, or while the keyboard has moved here.
@@ -123,7 +122,7 @@ impl Hint {
             let time = match look(ui.ctx()).is_calm {
                 true => *still,
                 false => {
-                    ui.ctx().request_repaint_after(Duration::from_millis(33));
+                    look::moves(ui, rect);
                     since(ui.ctx(), Id::unique("kit-hint").with(&self.title))
                 }
             };
